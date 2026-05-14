@@ -390,3 +390,7 @@ MIT License — bebas dipakai, dimodifikasi, dan didistribusikan. Lihat detail d
 ## Disclaimer
 
 Bot ini dibuat untuk tujuan edukasi dan eksperimen pribadi. **Tidak ada jaminan profit.** Pasar kripto sangat volatil. Gunakan dengan modal yang siap kamu kehilangan sepenuhnya. Tanggung jawab atas keputusan trading sepenuhnya pada penggunanya.
+
+---
+
+<sub>Created by **Gereggi** · Built with Claude</sub>
