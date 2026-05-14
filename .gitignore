@@ -35,6 +35,9 @@ ehthumbs.db
 *.swo
 *~
 
+# ─── Archive — file lama / one-off yang dipertahankan lokal saja ─────────────
+_archive/
+
 # ─── Tool artifacts ───────────────────────────────────────────────────────────
 .claude/
 node
