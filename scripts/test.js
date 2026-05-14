@@ -1,0 +1,212 @@
+require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
+
+// Pastikan data dir ada
+const dataDir = path.join(__dirname, '..', 'data');
+if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir);
+
+let passed = 0;
+let failed = 0;
+
+function test(name, fn) {
+  try {
+    fn();
+    console.log(`  ✅ ${name}`);
+    passed++;
+  } catch (err) {
+    console.log(`  ❌ ${name}: ${err.message}`);
+    failed++;
+  }
+}
+
+function assert(condition, msg) {
+  if (!condition) throw new Error(msg || 'Assertion gagal');
+}
+
+// ─── Test: Utils ──────────────────────────────────────────────────────────────
+console.log('\n[Utils]');
+
+const { toFloat, formatIDR, formatPercent, calcPnlPercent, clamp } = require('../utils/number');
+
+test('toFloat string angka', () => assert(toFloat('123.45') === 123.45));
+test('toFloat string invalid', () => assert(toFloat('abc', 99) === 99));
+test('formatIDR', () => assert(formatIDR(100000).includes('100')));
+test('formatPercent', () => assert(formatPercent(0.1052) === '10.52%'));
+test('calcPnlPercent profit', () => assert(Math.abs(calcPnlPercent(1000, 1100) - 0.1) < 0.0001));
+test('calcPnlPercent loss', () => assert(calcPnlPercent(1000, 900) === -0.1));
+test('calcPnlPercent zero entry', () => assert(calcPnlPercent(0, 100) === 0));
+test('clamp', () => { assert(clamp(5, 0, 10) === 5); assert(clamp(-1, 0, 10) === 0); assert(clamp(15, 0, 10) === 10); });
+
+// ─── Test: Config ─────────────────────────────────────────────────────────────
+console.log('\n[Config]');
+
+const { getConfig, updateConfig } = require('../config');
+
+test('getConfig returns defaults', () => {
+  const c = getConfig();
+  assert(c.maxPositions >= 1, 'maxPositions harus >= 1');
+  assert(c.stopLoss < 0, 'stopLoss harus negatif');
+  assert(c.takeProfit > 0, 'takeProfit harus positif');
+});
+
+test('updateConfig & getConfig', () => {
+  updateConfig('maxIterations', 12);
+  const c = getConfig();
+  assert(c.maxIterations === 12, `Expected 12 got ${c.maxIterations}`);
+  // Reset
+  updateConfig('maxIterations', 15);
+});
+
+test('updateConfig key tidak dikenal throw', () => {
+  let threw = false;
+  try { updateConfig('keyTidakAda', 99); } catch { threw = true; }
+  assert(threw, 'Harus throw untuk key tidak dikenal');
+});
+
+// ─── Test: State ──────────────────────────────────────────────────────────────
+console.log('\n[State]');
+
+// Reset state dulu
+fs.writeFileSync(path.join(dataDir, 'state.json'), JSON.stringify({ positions: [], cooldowns: {}, sessionLocks: [] }, null, 2));
+
+const state = require('../state');
+
+test('addPosition & getPosition', () => {
+  const pos = state.addPosition({
+    pair: 'TEST/IDR', strategy: 'UNIT_TEST',
+    entryPrice: 1000, amountCoin: 1, amountIDR: 1000,
+    stopLoss: -0.1, takeProfit: 0.1, orderId: 'test_123',
+  });
+  assert(pos.pair === 'TEST/IDR');
+  const fetched = state.getPosition('TEST/IDR');
+  assert(fetched !== null, 'getPosition harus return posisi');
+  assert(fetched.status === 'active');
+});
+
+test('updatePositionPrice & PnL calc', () => {
+  const updated = state.updatePositionPrice('TEST/IDR', 1100);
+  assert(Math.abs(updated.pnlPercent - 0.1) < 0.0001, `PnL harus 10%, got ${updated.pnlPercent}`);
+  assert(updated.pnlIDR === 100, `PnL IDR harus 100, got ${updated.pnlIDR}`);
+});
+
+test('checkExitConditions — take profit', () => {
+  const pos = state.getPosition('TEST/IDR');
+  const exits = state.checkExitConditions(pos, { stopLoss: -0.1, takeProfit: 0.1, trailingTpTrigger: 0.05, trailingTpRetracement: 0.02, maxHoldDurationHours: 72 });
+  assert(exits.length > 0, 'Harus ada exit trigger');
+  assert(exits[0].trigger === 'TAKE_PROFIT');
+});
+
+test('checkExitConditions — stop loss', () => {
+  state.updatePositionPrice('TEST/IDR', 850);
+  const pos = state.getPosition('TEST/IDR');
+  const exits = state.checkExitConditions(pos, { stopLoss: -0.1, takeProfit: 0.1, trailingTpTrigger: 0.05, trailingTpRetracement: 0.02, maxHoldDurationHours: 72 });
+  assert(exits.some((e) => e.trigger === 'STOP_LOSS'), 'Harus trigger STOP_LOSS');
+});
+
+test('closePosition', () => {
+  const closed = state.closePosition('TEST/IDR', 850, 'test_exit');
+  assert(closed.status === 'closed');
+  assert(closed.exitPrice === 850);
+  assert(state.getPosition('TEST/IDR') === null, 'getPosition harus null setelah ditutup');
+});
+
+test('cooldown', () => {
+  state.addCooldown('COOL/IDR', 60);
+  assert(state.isInCooldown('COOL/IDR') === true);
+  assert(state.isInCooldown('OTHER/IDR') === false);
+});
+
+test('session locks', () => {
+  state.lockPair('LOCK/IDR');
+  assert(state.isLocked('LOCK/IDR') === true);
+  assert(state.isLocked('OTHER/IDR') === false);
+  state.clearSessionLocks();
+  assert(state.isLocked('LOCK/IDR') === false);
+});
+
+// ─── Test: Decision Log ───────────────────────────────────────────────────────
+console.log('\n[Decision Log]');
+
+fs.writeFileSync(path.join(dataDir, 'decisions.json'), '[]');
+const decLog = require('../decision-log');
+
+test('record & getRecent', () => {
+  decLog.record({ actor: 'TEST', action: 'buy', pair: 'BTC/IDR', reasoning: 'Unit test entry signal', outcome: 'OK' });
+  const recent = decLog.getRecent(1);
+  assert(recent.length === 1);
+  assert(recent[0].actor === 'TEST');
+  assert(recent[0].pair === 'BTC/IDR');
+});
+
+test('sanitize panjang reasoning', () => {
+  const longText = 'a'.repeat(500);
+  decLog.record({ actor: 'TEST', action: 'skip', reasoning: longText, outcome: '' });
+  const recent = decLog.getRecent(1);
+  assert(recent[0].reasoning.length <= 280, 'Reasoning harus dipotong di 280 char');
+});
+
+test('formatForContext returns string', () => {
+  const ctx = decLog.formatForContext(3);
+  assert(typeof ctx === 'string' && ctx.length > 0);
+});
+
+// ─── Test: Lessons ────────────────────────────────────────────────────────────
+console.log('\n[Lessons]');
+
+fs.writeFileSync(path.join(dataDir, 'lessons.json'), JSON.stringify({ lessons: [], tradeHistory: [] }, null, 2));
+const lessons = require('../lessons');
+
+test('addLesson & getLessonsForContext', () => {
+  lessons.addLesson({ content: 'Test lesson untuk screener', role: 'SCREENER', pinned: false });
+  const ctx = lessons.getLessonsForContext('SCREENER');
+  assert(ctx.includes('Test lesson'), 'Lesson harus muncul di context');
+});
+
+test('pinned lesson selalu muncul', () => {
+  lessons.addLesson({ content: 'Pinned lesson penting', role: 'ALL', pinned: true });
+  const ctx = lessons.getLessonsForContext('MANAGER');
+  assert(ctx.includes('Pinned lesson'), 'Pinned lesson harus muncul untuk semua role');
+});
+
+test('recordTradeOutcome & getStats', () => {
+  lessons.recordTradeOutcome({
+    pair: 'SOL/IDR', strategy: 'TEST', entryPrice: 1000, exitPrice: 1100,
+    pnlPercent: 0.1, pnlIDR: 100, entryTime: new Date(Date.now() - 3600000).toISOString(),
+    exitTime: new Date().toISOString(), stopLoss: -0.1, takeProfit: 0.1,
+  });
+  const stats = lessons.getStats();
+  assert(stats.total === 1, `Total harus 1, got ${stats.total}`);
+  assert(stats.wins === 1, 'Harus 1 win');
+  assert(stats.winRate === '100.0%');
+});
+
+// ─── Test: Tools Definitions ──────────────────────────────────────────────────
+console.log('\n[Tool Definitions]');
+
+const { tools, getToolsForRole } = require('../tools/definitions');
+
+test('tools array tidak kosong', () => assert(tools.length > 0));
+test('getToolsForRole SCREENER', () => {
+  const t = getToolsForRole('SCREENER');
+  assert(t.some((x) => x.name === 'place_buy_order'), 'SCREENER harus punya place_buy_order');
+  assert(!t.some((x) => x.name === 'place_sell_order'), 'SCREENER tidak boleh punya place_sell_order');
+});
+test('getToolsForRole MANAGER', () => {
+  const t = getToolsForRole('MANAGER');
+  assert(t.some((x) => x.name === 'place_sell_order'), 'MANAGER harus punya place_sell_order');
+  assert(!t.some((x) => x.name === 'place_buy_order'), 'MANAGER tidak boleh punya place_buy_order');
+});
+test('getToolsForRole GENERAL punya semua tool', () => {
+  const t = getToolsForRole('GENERAL');
+  assert(t.length === tools.length, `GENERAL harus punya semua ${tools.length} tool`);
+});
+
+// ─── Summary ──────────────────────────────────────────────────────────────────
+console.log(`\n${'─'.repeat(40)}`);
+console.log(`  Passed : ${passed}`);
+console.log(`  Failed : ${failed}`);
+console.log(`  Total  : ${passed + failed}`);
+console.log('─'.repeat(40));
+
+if (failed > 0) process.exit(1);

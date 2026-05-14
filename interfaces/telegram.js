@@ -1,0 +1,234 @@
+const { Telegraf } = require('telegraf');
+const { telegramConfig, isDryRun } = require('../config');
+const { runAgent } = require('../agent');
+const { getPositions } = require('../state');
+const { getStats } = require('../lessons');
+const { getBalance } = require('../tools/exchange');
+const { executeTool } = require('../tools/executor');
+const { formatIDR, formatPercent } = require('../utils/number');
+const logger = require('../utils/logger');
+
+let bot = null;
+let _sharedAppState = null;
+
+function setSharedAppState(state) {
+  _sharedAppState = state;
+}
+
+async function initTelegram() {
+  if (!telegramConfig.token || !telegramConfig.chatId) {
+    throw new Error('TELEGRAM_BOT_TOKEN atau TELEGRAM_CHAT_ID tidak dikonfigurasi');
+  }
+
+  // Stop previous bot before reinitializing
+  if (bot) {
+    try { bot.stop('REINIT'); } catch { /* ignore */ }
+    bot = null;
+  }
+
+  bot = new Telegraf(telegramConfig.token);
+
+  bot.on('text', async (ctx) => {
+    const chatId = String(ctx.chat.id);
+
+    // Security: hanya terima dari chat ID yang terdaftar
+    if (chatId !== String(telegramConfig.chatId)) {
+      logger.warn(`[telegram] Pesan ditolak dari chat ID: ${chatId}`);
+      return;
+    }
+
+    const text = (ctx.message.text || '').trim();
+    logger.info(`[telegram] Pesan diterima: ${text}`);
+
+    await handleCommand(chatId, text).catch((err) => {
+      logger.error(`[telegram] Unhandled error di handleCommand: ${err.message}`);
+    });
+  });
+
+  bot.catch((err) => {
+    logger.error(`[telegram] Bot error: ${err.message}`);
+  });
+
+  // Launch polling (non-blocking)
+  // dropPendingUpdates: skip pesan lama yang menumpuk saat bot mati/restart
+  bot.launch({ dropPendingUpdates: true }).catch((err) => {
+    logger.error(`[telegram] Launch gagal: ${err.message}`);
+  });
+
+  // Graceful shutdown hooks untuk telegraf
+  process.once('SIGINT',  () => { try { bot.stop('SIGINT');  } catch {} });
+  process.once('SIGTERM', () => { try { bot.stop('SIGTERM'); } catch {} });
+
+  // Kirim notifikasi startup
+  await notify(`🤖 APEX Bot aktif${isDryRun ? ' [DRY-RUN]' : ''}`);
+
+  return { notify };
+}
+
+async function handleCommand(chatId, text) {
+  const send = (msg) => bot.telegram.sendMessage(chatId, msg, { parse_mode: 'Markdown' });
+
+  try {
+    if (text === '/start' || text === '/help') {
+      return send([
+        '*APEX Trading Bot*',
+        '',
+        '`/status` — Lihat posisi aktif',
+        '`/balance` — Lihat saldo',
+        '`/stats` — Statistik trading',
+        '`/history` — 10 trade terakhir',
+        '`/stop PAIR` — Paksa jual posisi (misal: `/stop DOGE/IDR`)',
+        '`/pause` — Pause bot',
+        '`/resume` — Lanjutkan bot',
+        '`/screen` — Screener manual',
+        '`/manage` — Manager manual',
+        '',
+        'Atau ketik pesan bebas untuk tanya ke AI.',
+      ].join('\n'));
+    }
+
+    if (text === '/status') {
+      const positions = getPositions().filter((p) => p.status === 'active');
+      if (!positions.length) return send('Tidak ada posisi aktif saat ini.');
+
+      const lines = positions.map((p) => {
+        const pnlSign = p.pnlPercent >= 0 ? '+' : '';
+        return `*${p.pair}* [${p.strategy}]\nEntry: ${formatIDR(p.entryPrice)} | P&L: ${pnlSign}${formatPercent(p.pnlPercent)}\nSL: ${formatPercent(p.stopLoss)} | TP: ${formatPercent(p.takeProfit)}`;
+      });
+      return send(lines.join('\n\n'));
+    }
+
+    if (text === '/balance') {
+      send('⏳ Mengambil saldo...');
+      const bal = await getBalance();
+      const coinLines = Object.entries(bal.coins || {})
+        .filter(([, v]) => v.available > 0)
+        .map(([k, v]) => `  ${k}: ${v.available}`);
+      return send([`IDR: *${formatIDR(bal.idr)}*`, ...coinLines].join('\n'));
+    }
+
+    if (text === '/stats') {
+      const stats = getStats();
+      return send([
+        '*Statistik Trading APEX*',
+        `Total trades: ${stats.total}`,
+        `Wins: ${stats.wins} | Losses: ${stats.losses}`,
+        `Win rate: *${stats.winRate || 'N/A'}*`,
+        `Total P&L: *${formatIDR(stats.totalPnlIDR || 0)}*`,
+        `Avg P&L: ${stats.avgPnlPercent || 'N/A'}`,
+        `Lessons tersimpan: ${stats.lessonCount}`,
+      ].join('\n'));
+    }
+
+    if (text === '/pause') {
+      // Pakai appState dari entry point yang aktif (index.js atau server.js)
+      // require('../index') bekerja di kedua mode karena Node.js module cache
+      // memberi object yang sama jika sudah di-require sebelumnya.
+      // Jika server.js yang jalan, server.js sudah require index tidak langsung
+      // tapi appState di-share via setSharedAppState saat initTelegram.
+      if (_sharedAppState) _sharedAppState.paused = true;
+      return send('⏸ Bot di-pause. Ketik /resume untuk melanjutkan.');
+    }
+
+    if (text === '/resume') {
+      if (_sharedAppState) _sharedAppState.paused = false;
+      return send('▶️ Bot dilanjutkan.');
+    }
+
+    if (text === '/screen') {
+      if (_sharedAppState?.isRunning) return send('⚠️ Screener sedang berjalan — coba lagi sebentar.');
+      send('🔍 Menjalankan screener...');
+      _sharedAppState && (_sharedAppState.isRunning = true);
+      try {
+        const result = await runAgent('SCREENER');
+        // Sync subscriptions agar posisi baru langsung terpantau exit poller
+        _sharedAppState?.syncPriceSubscriptions?.();
+        return send(result || 'Screener selesai.');
+      } finally {
+        _sharedAppState && (_sharedAppState.isRunning = false);
+      }
+    }
+
+    if (text === '/manage') {
+      if (_sharedAppState?.managerBusy) return send('⚠️ Manager sedang berjalan — coba lagi sebentar.');
+      send('📊 Menjalankan manager...');
+      _sharedAppState && (_sharedAppState.managerBusy = true);
+      try {
+        const result = await runAgent('MANAGER');
+        return send(result || 'Manager selesai.');
+      } finally {
+        _sharedAppState && (_sharedAppState.managerBusy = false);
+      }
+    }
+
+    // /stop PAIR — paksa jual posisi tertentu
+    if (text.startsWith('/stop')) {
+      const pair = text.replace('/stop', '').trim().toUpperCase();
+      if (!pair) {
+        const active = getPositions().filter((p) => p.status === 'active');
+        if (!active.length) return send('Tidak ada posisi aktif.');
+        return send('Gunakan: `/stop BTC/IDR`\n\nPosisi aktif:\n' + active.map((p) => `• ${p.pair}`).join('\n'));
+      }
+      // Normalisasi: BTCIDR → BTC/IDR, BTC/IDR → BTC/IDR, BTC → invalid
+      let normalPair = pair;
+      if (!pair.includes('/')) {
+        if (pair.endsWith('IDR'))  normalPair = pair.slice(0, -3) + '/IDR';
+        else if (pair.endsWith('USDT')) normalPair = pair.slice(0, -4) + '/USDT';
+        else return send(`Format pair tidak valid. Gunakan: \`/stop BTC/IDR\` atau \`/stop BTCIDR\``);
+      }
+      const pos = getPositions().find((p) => p.status === 'active' && p.pair === normalPair);
+      if (!pos) return send(`Tidak ada posisi aktif untuk *${normalPair}*`);
+      send(`⏳ Menjual *${normalPair}*...`);
+      const result = await executeTool('place_sell_order', { pair: normalPair, reason: 'MANUAL_STOP' }, 'TELEGRAM');
+      // Kirim hasil apapun ke user — termasuk kalau DITOLAK
+      return send(result);
+    }
+
+    // /history — 10 trade terakhir
+    if (text === '/history') {
+      const { getTradeHistory } = require('../lessons');
+      const history = (getTradeHistory?.() || []).slice(0, 10);
+      if (!history.length) return send('Belum ada riwayat trade.');
+      const reasonLabel = {
+        STOP_LOSS   : 'SL',
+        TAKE_PROFIT : 'TP',
+        TRAILING_TP : 'Trailing',
+        ROI_TABLE   : 'ROI',
+        MAX_HOLD    : 'MaxHold',
+        PARTIAL_TP  : 'Partial',
+        MANUAL_STOP : 'Manual',
+      };
+      const lines = history.map((t) => {
+        const pnlSign  = (t.pnlPercent || 0) >= 0 ? '🟢 +' : '🔴 ';
+        const reason   = reasonLabel[t.exitReason] || t.exitReason || '?';
+        const pnlIdr   = t.pnlIDR != null ? ` (${t.pnlIDR >= 0 ? '+' : ''}${formatIDR(t.pnlIDR)})` : '';
+        const date     = t.closedAt ? new Date(t.closedAt).toLocaleDateString('id-ID', { day:'2-digit', month:'short' }) : '';
+        return `${pnlSign}${formatPercent(t.pnlPercent || 0)}${pnlIdr} *${t.pair}* [${reason}] ${date}`;
+      });
+      return send('*10 Trade Terakhir:*\n' + lines.join('\n'));
+    }
+
+    // Free-text → GENERAL agent
+    if (text && !text.startsWith('/')) {
+      send('⏳ Memproses...');
+      const result = await runAgent('GENERAL', text);
+      return send(result || 'Selesai.');
+    }
+
+    return send('Perintah tidak dikenal. Ketik /help untuk bantuan.');
+  } catch (err) {
+    logger.error(`[telegram] Handler error: ${err.message}`);
+    await send(`❌ Error: ${err.message}`).catch(() => {});
+  }
+}
+
+async function notify(message) {
+  if (!bot || !telegramConfig.chatId) return;
+  try {
+    await bot.telegram.sendMessage(telegramConfig.chatId, message);
+  } catch (err) {
+    logger.warn(`[telegram] Gagal kirim notifikasi: ${err.message}`);
+  }
+}
+
+module.exports = { initTelegram, notify, setSharedAppState };

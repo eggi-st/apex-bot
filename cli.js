@@ -1,0 +1,937 @@
+#!/usr/bin/env node
+require('dotenv').config();
+
+const fs = require('fs');
+const path = require('path');
+const readline = require('readline');
+const { C, version, printLogo } = require('./utils/banner');
+
+// Pastikan data dir ada sebelum module lain di-load
+const dataDir = path.join(__dirname, 'data');
+if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir);
+
+const { getConfig, updateConfig, isDryRun } = require('./config');
+const { getPositions, clearSessionLocks } = require('./state');
+const { getRecent: getRecentDecisions } = require('./decision-log');
+const { getStats, addLesson } = require('./lessons');
+const { formatIDR, formatPercent } = require('./utils/number');
+const logger = require('./utils/logger');
+
+// Suppress logger ke console saat CLI berjalan interaktif (kecuali verbose mode)
+const isVerbose = process.argv.includes('--verbose') || process.argv.includes('-v');
+if (!isVerbose) {
+  logger.transports.forEach((t) => {
+    if (t.name === 'console') t.silent = true;
+  });
+}
+
+const COMMANDS = {
+  status:   'Lihat posisi aktif dan ringkasan portfolio',
+  balance:  'Lihat saldo exchange',
+  screen:   'Jalankan screener sekali (cari pair terbaik)',
+  manage:   'Jalankan manager sekali (cek semua posisi)',
+  ask:      'Kirim perintah bebas ke GENERAL agent',
+  history:  'Lihat decision log terakhir',
+  stats:    'Statistik trading (win rate, P&L, dll)',
+  insights: 'Analisis pola entry dari histori — jam terbaik, RSI optimal, dll',
+  lessons:  'Lihat semua lessons tersimpan',
+  config:   'Lihat atau ubah konfigurasi',
+  pairs:    'Scan pasangan trading yang tersedia',
+  ticker:   'Lihat harga dan market summary pair tertentu',
+  chart:    'Lihat indikator teknikal pair tertentu',
+  buy:      'Beli manual (dengan konfirmasi)',
+  sell:     'Jual posisi manual (dengan konfirmasi)',
+  run:      'Jalankan bot dalam mode interactive (CTRL+C untuk stop)',
+  help:     'Tampilkan bantuan ini',
+};
+
+async function main() {
+  const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+  const command = args[0];
+  const params = args.slice(1);
+
+  if (!command || command === 'help') {
+    printHelp();
+    return;
+  }
+
+  switch (command) {
+    case 'status':   return cmdStatus();
+    case 'balance':  return cmdBalance();
+    case 'screen':   return cmdScreen();
+    case 'manage':   return cmdManage();
+    case 'ask':      return cmdAsk(params.join(' '));
+    case 'history':  return cmdHistory(params[0]);
+    case 'stats':    return cmdStats();
+    case 'insights': return cmdInsights();
+    case 'lessons':  return cmdLessons(params[0]);
+    case 'config':   return cmdConfig(params[0], params[1]);
+    case 'pairs':    return cmdPairs(params[0]);
+    case 'ticker':   return cmdTicker(params[0]);
+    case 'chart':    return cmdChart(params[0], params[1]);
+    case 'buy':      return cmdBuy(params[0], params[1]);
+    case 'sell':     return cmdSell(params[0]);
+    case 'run':      return cmdRun();
+    default:
+      print(`[ERR] Perintah tidak dikenal: "${command}"\nJalankan "apex help" untuk daftar perintah.`);
+  }
+}
+
+// ─── Commands ──────────────────────────────────────────────────────────────────
+
+async function cmdStatus() {
+  const positions = getPositions().filter((p) => p.status === 'active');
+  const config = getConfig();
+
+  printHeader('PORTFOLIO STATUS');
+  print(`  Mode         ${isDryRun ? `${C.yellow}DRY-RUN${C.reset}` : `${C.green}LIVE TRADING${C.reset}`}`);
+  const posColor = positions.length >= config.maxPositions ? C.red : C.white;
+  print(`  Posisi aktif ${posColor}${positions.length}${C.reset}${C.dim}/${config.maxPositions}${C.reset}`);
+  print('');
+
+  if (!positions.length) {
+    print('Tidak ada posisi aktif.');
+    return;
+  }
+
+  print('');
+  for (const p of positions) {
+    const holdHours = ((Date.now() - new Date(p.entryTime).getTime()) / 3600000).toFixed(1);
+    const pnlSign = p.pnlPercent >= 0 ? '+' : '';
+    const pnlClr  = p.pnlPercent >= 0 ? C.green : C.red;
+    const dot     = p.pnlPercent >= 0 ? `${C.green}●${C.reset}` : `${C.red}●${C.reset}`;
+
+    print(`  ${dot} ${C.bold}${p.pair.padEnd(12)}${C.reset}${C.dim}[${p.strategy}]${C.reset}`);
+    print(`    Entry    ${C.white}${formatIDR(p.entryPrice)}${C.reset}`);
+    print(`    Sekarang ${C.white}${formatIDR(p.currentPrice || p.entryPrice)}${C.reset}`);
+    print(`    P&L      ${pnlClr}${pnlSign}${formatPercent(p.pnlPercent)}${C.reset}${C.dim} (${pnlSign}${formatIDR(p.pnlIDR || 0)})${C.reset}`);
+    print(`    SL / TP  ${C.dim}${formatPercent(p.stopLoss)} / ${formatPercent(p.takeProfit)}${C.reset}`);
+    print(`    Hold     ${C.dim}${holdHours} jam${C.reset}`);
+    print('');
+  }
+}
+
+async function cmdBalance() {
+  printHeader('SALDO EXCHANGE');
+  const { getBalance } = require('./tools/exchange');
+
+  try {
+    const bal = await getBalance();
+    print(`IDR Tersedia : ${formatIDR(bal.idr)}`);
+    print(`IDR Frozen   : ${formatIDR(bal.idrFrozen)}`);
+
+    const coins = Object.entries(bal.coins).filter(([, v]) => v.available > 0 || v.frozen > 0);
+    if (coins.length) {
+      print('');
+      print('Koin:');
+      for (const [k, v] of coins) {
+        print(`  ${k.padEnd(8)} ${v.available} ${v.frozen > 0 ? `(frozen: ${v.frozen})` : ''}`);
+      }
+    }
+  } catch (err) {
+    print(`[ERR] Gagal ambil saldo: ${err.message}`);
+    print('Pastikan INDODAX_API_KEY dan INDODAX_API_SECRET sudah diset di .env');
+  }
+}
+
+async function cmdScreen() {
+  printHeader('SCREENER');
+  print('Menjalankan SCREENER agent\n');
+  // In run mode the logger transport is already patched to use print(); toggle only in direct CLI.
+  const needsToggle = !_runRl && !isVerbose;
+  if (needsToggle) logger.transports.forEach((t) => { if (t.name === 'console') t.silent = false; });
+
+  const { runAgent } = require('./agent');
+  clearSessionLocks();
+  try {
+    const result = await runAgent('SCREENER');
+    if (result) { print(''); print('─'.repeat(50)); print(result); }
+  } catch (err) {
+    print(`[ERR] ${err.message}`);
+  } finally {
+    if (needsToggle) logger.transports.forEach((t) => { if (t.name === 'console') t.silent = true; });
+  }
+}
+
+async function cmdManage() {
+  printHeader('MANAGER');
+  const positions = getPositions().filter((p) => p.status === 'active');
+  if (!positions.length) { print('Tidak ada posisi aktif untuk di-manage.'); return; }
+
+  print(`Memeriksa ${positions.length} posisi aktif\n`);
+  const needsToggle = !_runRl && !isVerbose;
+  if (needsToggle) logger.transports.forEach((t) => { if (t.name === 'console') t.silent = false; });
+
+  const { runAgent } = require('./agent');
+  try {
+    const result = await runAgent('MANAGER');
+    if (result) { print(''); print(result); }
+  } catch (err) {
+    print(`[ERR] ${err.message}`);
+  } finally {
+    if (needsToggle) logger.transports.forEach((t) => { if (t.name === 'console') t.silent = true; });
+  }
+}
+
+async function cmdAsk(message) {
+  if (!message) {
+    message = await askInput('Perintah untuk APEX: ');
+  }
+  if (!message) { print('Perintah kosong.'); return; }
+
+  printHeader('GENERAL AGENT');
+  print(`Perintah: "${message}"\n`);
+  const needsToggle = !_runRl && !isVerbose;
+  if (needsToggle) logger.transports.forEach((t) => { if (t.name === 'console') t.silent = false; });
+
+  const { runAgent } = require('./agent');
+  try {
+    const result = await runAgent('GENERAL', message);
+    if (result) { print(''); print('─'.repeat(50)); print(result); }
+  } catch (err) {
+    print(`[ERR] ${err.message}`);
+  } finally {
+    if (needsToggle) logger.transports.forEach((t) => { if (t.name === 'console') t.silent = true; });
+  }
+}
+
+async function cmdHistory(countStr) {
+  const count = parseInt(countStr) || 10;
+  printHeader(`DECISION LOG (${count} terakhir)`);
+
+  const decisions = getRecentDecisions(count);
+  if (!decisions.length) { print('Belum ada keputusan tercatat.'); return; }
+
+  for (const d of decisions) {
+    const icon = d.action === 'buy' ? `${C.green}[B]${C.reset}` : d.action === 'sell' ? `${C.red}[S]${C.reset}` : `${C.dim}[-]${C.reset}`;
+    print(`${icon} [${d.timestamp.slice(0, 16)}] ${d.actor} → ${d.action.toUpperCase()} ${d.pair || ''}`);
+    const reasoning = d.reasoning || '';
+    print(`   ${reasoning}`);
+    if (d.outcome) print(`   → ${d.outcome}`);
+    print('');
+  }
+}
+
+async function cmdStats() {
+  printHeader('STATISTIK TRADING');
+  const stats = getStats();
+
+  if (!stats.total) { print('Belum ada trade yang selesai.'); return; }
+
+  print(`Total trades   : ${stats.total}`);
+  print(`Wins / Losses  : ${stats.wins} / ${stats.losses}`);
+  print(`Win rate       : ${stats.winRate}`);
+  print(`Total P&L      : ${formatIDR(stats.totalPnlIDR || 0)}`);
+  print(`Avg P&L/trade  : ${stats.avgPnlPercent}`);
+  print(`Lessons        : ${stats.lessonCount} tersimpan`);
+  print(`\n${C.dim}Jalankan ${C.reset}${C.white}apex insights${C.reset}${C.dim} untuk analisis pola entry${C.reset}`);
+}
+
+async function cmdInsights() {
+  printHeader('ENTRY PATTERN INSIGHTS');
+
+  const db = require('./utils/db');
+  const analytics = db.getIndicatorAnalytics();
+
+  if (!analytics) {
+    print(`${C.dim}Data belum cukup atau SQLite belum tersedia.${C.reset}`);
+    print(`${C.dim}Insight otomatis tersedia setelah 10+ trade dengan snapshot indikator.${C.reset}`);
+    return;
+  }
+
+  print(`${C.dim}Sampel: ${analytics.sampleSize} trade dengan snapshot indikator${C.reset}\n`);
+
+  const wr = (s) => s.total > 0 ? `${(s.wins / s.total * 100).toFixed(0)}%` : '—';
+  const bar = (s) => {
+    const pct = s.total > 0 ? s.wins / s.total : 0;
+    const filled = Math.round(pct * 10);
+    const clr = pct >= 0.6 ? C.green : pct >= 0.4 ? C.yellow : C.red;
+    return `${clr}${'█'.repeat(filled)}${C.dim}${'░'.repeat(10 - filled)}${C.reset}`;
+  };
+
+  // ── Jam WIB terbaik & terburuk ──────────────────────────────────────────
+  print(`  ${C.bold}${C.cyan}Win Rate per Jam WIB${C.reset}`);
+  const hours = Object.entries(analytics.hourly)
+    .filter(([, s]) => s.total >= 2)
+    .sort(([a], [b]) => parseInt(a) - parseInt(b));
+
+  if (hours.length) {
+    for (const [h, s] of hours) {
+      const label = `${String(h).padStart(2, '0')}:00`;
+      const wrStr = wr(s).padStart(4);
+      const n     = `(${s.total})`;
+      print(`    ${C.dim}${label}${C.reset}  ${bar(s)} ${wrStr} ${C.dim}${n}${C.reset}`);
+    }
+  } else {
+    print(`    ${C.dim}Belum cukup data per jam.${C.reset}`);
+  }
+
+  // ── RSI ranges ──────────────────────────────────────────────────────────
+  print(`\n  ${C.bold}${C.cyan}Win Rate per RSI Range (1H)${C.reset}`);
+  const rsiOrder = ['<30', '30-40', '40-50', '50-60', '60-70', '>70'];
+  for (const lbl of rsiOrder) {
+    const s = analytics.rsiRanges[lbl];
+    if (!s || s.total < 2) continue;
+    const wrStr = wr(s).padStart(4);
+    print(`    ${C.white}RSI ${lbl.padEnd(6)}${C.reset}  ${bar(s)} ${wrStr} ${C.dim}(${s.total} trade)${C.reset}`);
+  }
+
+  // ── MA Signal ────────────────────────────────────────────────────────────
+  print(`\n  ${C.bold}${C.cyan}Win Rate per MA Signal (1H)${C.reset}`);
+  for (const [sig, s] of Object.entries(analytics.maSignals)) {
+    if (s.total < 2) continue;
+    const wrStr = wr(s).padStart(4);
+    print(`    ${C.white}${sig.padEnd(10)}${C.reset}  ${bar(s)} ${wrStr} ${C.dim}(${s.total})${C.reset}`);
+  }
+
+  // ── Fear & Greed ─────────────────────────────────────────────────────────
+  if (Object.keys(analytics.fgSignals).length > 0) {
+    print(`\n  ${C.bold}${C.cyan}Win Rate per Fear & Greed${C.reset}`);
+    for (const [sig, s] of Object.entries(analytics.fgSignals)) {
+      if (s.total < 2) continue;
+      const wrStr = wr(s).padStart(4);
+      print(`    ${C.white}${sig.padEnd(14)}${C.reset}  ${bar(s)} ${wrStr} ${C.dim}(${s.total})${C.reset}`);
+    }
+  }
+
+  print('');
+}
+
+async function cmdLessons(filter) {
+  printHeader('LESSONS TERSIMPAN');
+  const { load } = getLessonsRaw();
+  const data = load();
+  let lessons = data.lessons || [];
+
+  if (filter) {
+    const f = filter.toLowerCase();
+    lessons = lessons.filter((l) =>
+      (l.content || '').toLowerCase().includes(f) ||
+      (l.role || '').toLowerCase() === f
+    );
+    print(`Filter: "${filter}" — ${lessons.length} hasil\n`);
+  }
+
+  if (!lessons.length) { print('Belum ada lessons.'); return; }
+
+  for (const l of lessons) {
+    const pin = l.pinned ? `${C.yellow}*${C.reset} ` : '  ';
+    print(`${pin} [${l.role.padEnd(8)}] ${l.content}`);
+    print(`      Dibuat: ${(l.createdAt || '').slice(0, 10) || '—'} | Dipakai: ${l.useCount || 0}x`);
+    print('');
+  }
+}
+
+function getLessonsRaw() {
+  const lessonsPath = path.join(__dirname, 'data', 'lessons.json');
+  return {
+    load: () => {
+      try { return JSON.parse(fs.readFileSync(lessonsPath, 'utf8')); } catch { return { lessons: [], tradeHistory: [] }; }
+    },
+  };
+}
+
+async function cmdConfig(key, value) {
+  printHeader('KONFIGURASI');
+  const config = getConfig();
+
+  if (!key) {
+    const groups = [
+      { title: 'Risk Management',
+        keys: ['maxPositions', 'maxDeploymentIDR', 'minDeploymentIDR', 'minBalanceReserve', 'dailyLossLimitIDR'] },
+      { title: 'Exit Conditions',
+        keys: ['stopLoss', 'takeProfit', 'trailingTpTrigger', 'trailingTpRetracement', 'breakevenTrigger', 'maxHoldDurationHours', 'roiTable'] },
+      { title: 'Partial Take Profit',
+        keys: ['partialTpEnabled', 'partialTpTrigger', 'partialTpFraction'] },
+      { title: 'ATR Dynamic SL/TP',
+        keys: ['atrDynamicSlTp', 'atrSlMultiplier', 'atrTpMultiplier', 'atrSlMin', 'atrSlMax', 'atrTpMin', 'atrTpMax'] },
+      { title: 'Order & Slippage',
+        keys: ['limitOrderEntry', 'limitOrderSlipCap', 'slippageGuardThreshold'] },
+      { title: 'Perlindungan',
+        keys: ['stoplossGuardMaxHits', 'stoplossGuardWindowHours', 'equityCurveDrawdownLimit',
+               'autoBlacklistMinTrades', 'autoBlacklistMaxWinRate', 'cooldownAfterSlMinutes', 'cooldownAfterTpMinutes'] },
+      { title: 'Screening',
+        keys: ['minVolume24hIDR', 'maxSpread', 'minVolatilityDay', 'maxVolatilityDay', 'minPriceChangePercent',
+               'maxVolumeSpike', 'maxDailyPriceChange', 'minMarketCapUSD', 'maxMarketCapUSD', 'noEntryHoursWIB'] },
+      { title: 'Grid Trading',
+        keys: ['gridStopLossPercent'] },
+      { title: 'Jadwal (menit)',
+        keys: ['managerIntervalMinutes', 'screenerIntervalMinutes', 'healthCheckIntervalMinutes'] },
+      { title: 'Model AI',
+        keys: ['model', 'fallbackModel', 'temperature', 'maxTokens', 'maxIterations'] },
+      { title: 'Pair & Korelasi',
+        keys: ['exchange', 'whitelistPairs', 'blacklistPairs', 'correlationGroups', 'maxPerCorrelationGroup'] },
+    ];
+
+    const idrKeys = ['maxDeploymentIDR', 'minDeploymentIDR', 'minBalanceReserve', 'dailyLossLimitIDR', 'minVolume24hIDR'];
+    const pctKeys = ['stopLoss', 'takeProfit', 'trailingTpTrigger', 'trailingTpRetracement', 'breakevenTrigger',
+                     'maxSpread', 'minVolatilityDay', 'maxVolatilityDay', 'autoBlacklistMaxWinRate',
+                     'equityCurveDrawdownLimit', 'partialTpTrigger', 'partialTpFraction',
+                     'atrSlMin', 'atrSlMax', 'atrTpMin', 'atrTpMax', 'limitOrderSlipCap', 'slippageGuardThreshold',
+                     'gridStopLossPercent'];
+
+    for (const g of groups) {
+      print(`\n  ${C.bold}${C.cyan}${g.title}${C.reset}`);
+      for (const k of g.keys) {
+        const val = config[k];
+        let display;
+        if (Array.isArray(val)) {
+          if (val.length === 0) {
+            display = `${C.dim}(kosong)${C.reset}`;
+          } else if (typeof val[0] === 'object') {
+            // Array of arrays/objects (mis. correlationGroups, roiTable) — ringkas
+            const json = JSON.stringify(val);
+            display = `${C.dim}${json.length > 70 ? json.slice(0, 67) + '...' : json}${C.reset}`;
+          } else {
+            display = `[${val.join(', ')}]`;
+          }
+        } else if (typeof val === 'boolean') {
+          display = val ? `${C.green}true${C.reset}` : `${C.dim}false${C.reset}`;
+        } else if (idrKeys.includes(k)) {
+          display = formatIDR(val);
+        } else if (pctKeys.includes(k)) {
+          display = formatPercent(val);
+        } else {
+          display = String(val ?? '—');
+        }
+        print(`    ${C.dim}${k.padEnd(32)}${C.reset}${C.white}${display}${C.reset}`);
+      }
+    }
+    print('');
+    print(`  ${C.dim}Untuk ubah: ${C.reset}${C.white}apex config <key> <value>${C.reset}`);
+    print(`  ${C.dim}Contoh   :  ${C.reset}${C.white}apex config stopLoss -0.08${C.reset}`);
+    print(`  ${C.dim}Boolean  :  ${C.reset}${C.white}apex config partialTpEnabled true${C.reset}\n`);
+    return;
+  }
+
+  if (!value) { print(`Nilai untuk "${key}" tidak disediakan.\nContoh: apex config ${key} <value>`); return; }
+
+  try {
+    let parsed;
+    if (value === 'true')       parsed = true;
+    else if (value === 'false') parsed = false;
+    else if (value.includes(',')) parsed = value.split(',').map((s) => s.trim()).filter(Boolean);
+    else {
+      const numValue = parseFloat(value);
+      parsed = isNaN(numValue) ? value : numValue;
+    }
+    updateConfig(key, parsed);
+    print(`${C.green}[ok]${C.reset} Config diperbarui: ${key} = ${JSON.stringify(parsed)}`);
+  } catch (err) {
+    print(`[ERR] ${err.message}`);
+  }
+}
+
+async function cmdPairs(filter) {
+  printHeader('PAIR TERSEDIA');
+  const { discoverPairs } = require('./tools/screening');
+  print('Scanning pairs\n');
+
+  try {
+    const pairs = await discoverPairs();
+
+    let filtered = pairs;
+    if (filter) {
+      filtered = pairs.filter((p) => p.pair.toUpperCase().includes(filter.toUpperCase()));
+    }
+
+    if (!filtered.length) { print('Tidak ada pair yang memenuhi kriteria.'); return; }
+
+    print(`Ditemukan ${filtered.length} pair${filter ? ` (filter: "${filter}")` : ''}:\n`);
+    print('Pair       Vol 24h (M)    Spread    Harga');
+    print('─'.repeat(55));
+    for (const p of filtered.slice(0, 20)) {
+      const vol = (p.ticker.volume / 1000000).toFixed(0).padStart(10);
+      const spread = (p.spread * 100).toFixed(3).padStart(8) + '%';
+      const harga = formatIDR(p.ticker.last).padStart(16);
+      print(`${p.pair.padEnd(10)} ${vol}M  ${spread}  ${harga}`);
+    }
+    if (filtered.length > 20) print(`\n... dan ${filtered.length - 20} pair lainnya`);
+  } catch (err) {
+    print(`[ERR] Gagal scan pairs: ${err.message}`);
+  }
+}
+
+async function cmdTicker(pair) {
+  if (!pair) { print('Usage: apex ticker <PAIR>\nContoh: apex ticker SOL/IDR'); return; }
+
+  printHeader(`MARKET: ${pair.toUpperCase()}`);
+  const { getTicker, getOrderBook } = require('./tools/exchange');
+
+  try {
+    const [ticker, ob] = await Promise.all([
+      getTicker(pair),
+      getOrderBook(pair),
+    ]);
+
+    print(`Harga terakhir : ${formatIDR(ticker.last)}`);
+    print(`Bid / Ask      : ${formatIDR(ticker.buy)} / ${formatIDR(ticker.sell)}`);
+    print(`High 24h       : ${formatIDR(ticker.high)}`);
+    print(`Low  24h       : ${formatIDR(ticker.low)}`);
+    print(`Volume 24h     : ${formatIDR(ticker.volume)}`);
+    print(`Spread         : ${(ob.spread * 100).toFixed(3)}%`);
+  } catch (err) {
+    print(`[ERR] Gagal ambil ticker: ${err.message}`);
+  }
+}
+
+async function cmdChart(pair, timeframe) {
+  if (!pair) { print('Usage: apex chart <PAIR> [timeframe]\nContoh: apex chart SOL/IDR 1h'); return; }
+
+  const tf = timeframe || '1h';
+  printHeader(`CHART: ${pair.toUpperCase()} (${tf})`);
+
+  const { getIndicators, formatIndicatorsForLLM } = require('./tools/indicators');
+
+  try {
+    print('Mengambil data\n');
+    const ind = await getIndicators(pair, tf);
+    print(formatIndicatorsForLLM(ind));
+  } catch (err) {
+    print(`[ERR] Gagal ambil indikator: ${err.message}`);
+  }
+}
+
+async function cmdBuy(pair, amountStr) {
+  if (!pair) { print('Usage: apex buy <PAIR> [jumlah_idr]\nContoh: apex buy SOL/IDR 100000'); return; }
+
+  // Auto-koreksi: 'SOL' → 'SOL/IDR'
+  pair = pair.toUpperCase().includes('/') ? pair.toUpperCase() : `${pair.toUpperCase()}/IDR`;
+
+  const config = getConfig();
+  const amount = parseFloat(amountStr) || config.maxDeploymentIDR;
+
+  printHeader(`MANUAL BUY: ${pair.toUpperCase()}`);
+
+  // Tampilkan info dulu
+  try {
+    const { getTicker } = require('./tools/exchange');
+    const ticker = await getTicker(pair);
+    print(`Harga saat ini : ${formatIDR(ticker.last)}`);
+    print(`Modal          : ${formatIDR(amount)}`);
+    print(`Estimasi koin  : ~${(amount / ticker.last).toFixed(6)}`);
+    print(`Stop Loss      : ${formatPercent(config.stopLoss)}`);
+    print(`Take Profit    : ${formatPercent(config.takeProfit)}`);
+    print(`Mode           : ${isDryRun ? `${C.yellow}[DRY-RUN]${C.reset}` : `${C.green}[LIVE]${C.reset}`}`);
+    print('');
+
+    const confirm = await askConfirm(`Lanjutkan beli ${pair} senilai ${formatIDR(amount)}? (y/N)`);
+    if (!confirm) { print('Dibatalkan.'); return; }
+
+    const reasoning = await askInput('Alasan entry (wajib): ');
+    if (!reasoning || reasoning.length < 10) { print('Alasan terlalu pendek. Dibatalkan.'); return; }
+
+    const needsToggle = !_runRl && !isVerbose;
+    if (needsToggle) logger.transports.forEach((t) => { if (t.name === 'console') t.silent = false; });
+
+    const { executeTool } = require('./tools/executor');
+    const result = await executeTool('place_buy_order', {
+      pair: pair.toUpperCase(),
+      amount_idr: amount,
+      strategy: 'MANUAL',
+      stop_loss_percent: config.stopLoss,
+      take_profit_percent: config.takeProfit,
+      reasoning,
+    }, 'GENERAL');
+
+    if (needsToggle) logger.transports.forEach((t) => { if (t.name === 'console') t.silent = true; });
+    print('');
+    print(result);
+  } catch (err) {
+    print(`[ERR] ${err.message}`);
+  }
+}
+
+async function cmdSell(pair) {
+  if (!pair) {
+    // Tampilkan posisi aktif untuk dipilih
+    const positions = getPositions().filter((p) => p.status === 'active');
+    if (!positions.length) { print('Tidak ada posisi aktif.'); return; }
+
+    print('Posisi aktif:');
+    positions.forEach((p, i) => {
+      const pnlSign = p.pnlPercent >= 0 ? '+' : '';
+      print(`  ${i + 1}. ${p.pair} — P&L: ${pnlSign}${formatPercent(p.pnlPercent)}`);
+    });
+    print('');
+    print('Usage: apex sell <PAIR>\nContoh: apex sell SOL/IDR');
+    return;
+  }
+
+  const { getPosition } = require('./state');
+  // Auto-koreksi format: 'SOL' → 'SOL/IDR' agar user tidak perlu ingat format
+  const normalizedPair = pair.toUpperCase().includes('/')
+    ? pair.toUpperCase()
+    : `${pair.toUpperCase()}/IDR`;
+  const pos = getPosition(normalizedPair);
+  if (!pos) {
+    const active = getPositions().filter((p) => p.status === 'active');
+    const hint = active.length
+      ? `\nPosisi aktif: ${active.map((p) => p.pair).join(', ')}`
+      : '\nTidak ada posisi aktif.';
+    print(`[ERR] Tidak ada posisi aktif untuk ${normalizedPair}${hint}`);
+    return;
+  }
+  // Gunakan normalizedPair untuk semua operasi selanjutnya
+  pair = normalizedPair;
+
+  printHeader(`MANUAL SELL: ${pair.toUpperCase()}`);
+
+  try {
+    const { getTicker } = require('./tools/exchange');
+    const ticker = await getTicker(pair);
+    if (!pos.entryPrice || pos.entryPrice <= 0) {
+      print('[ERR] Harga entry tidak valid — tidak bisa hitung P&L.');
+      return;
+    }
+    // Hitung P&L dengan fee (fee-adjusted) menggunakan harga live
+    let pnl;
+    try {
+      const { calcUnrealizedPnl } = require('./utils/fees');
+      const unrealized = calcUnrealizedPnl(
+        pos.entryPrice, ticker.last,
+        pos.amountCoin, pos.amountIDR,
+        pos.buyFeeType || 'taker', pos.sellFeeType || 'taker',
+      );
+      pnl = unrealized ? unrealized.pnlPercent : ((ticker.last - pos.entryPrice) / pos.entryPrice);
+    } catch {
+      pnl = ((ticker.last - pos.entryPrice) / pos.entryPrice);
+    }
+    const pnlSign = pnl >= 0 ? '+' : '';
+
+    print(`Entry          : ${formatIDR(pos.entryPrice)}`);
+    print(`Harga saat ini : ${formatIDR(ticker.last)}`);
+    const pnlClr = pnl >= 0 ? C.green : C.red;
+    print(`Estimasi P&L   : ${pnlClr}${pnlSign}${formatPercent(pnl)}${C.reset}`);
+    print(`Mode           : ${isDryRun ? `${C.yellow}[DRY-RUN]${C.reset}` : `${C.green}[LIVE]${C.reset}`}`);
+    print('');
+
+    const confirm = await askConfirm(`Jual semua posisi ${pair}? (y/N)`);
+    if (!confirm) { print('Dibatalkan.'); return; }
+
+    const reason = await askInput('Alasan exit: ') || 'MANUAL';
+
+    const needsToggle = !_runRl && !isVerbose;
+    if (needsToggle) logger.transports.forEach((t) => { if (t.name === 'console') t.silent = false; });
+
+    const { executeTool } = require('./tools/executor');
+    const result = await executeTool('place_sell_order', {
+      pair: pair.toUpperCase(),
+      reason,
+    }, 'GENERAL');
+
+    if (needsToggle) logger.transports.forEach((t) => { if (t.name === 'console') t.silent = true; });
+    print('');
+    print(result);
+  } catch (err) {
+    print(`[ERR] ${err.message}`);
+  }
+}
+
+async function cmdRun() {
+  print('');
+  printLogo();
+  print(`  Mode  : ${isDryRun ? `${C.yellow}DRY-RUN${C.reset}` : `${C.green}LIVE TRADING${C.reset}`}`);
+  print(`  Ketik ${C.white}help${C.reset} untuk daftar perintah, ${C.white}quit${C.reset} untuk keluar`);
+  print('');
+
+  const PROMPT = `\n${isDryRun ? C.yellow : C.green}apex${C.reset}${C.dim}>${C.reset} `;
+  _runPrompt = PROMPT;
+
+  _runRl = readline.createInterface({ input: process.stdin, output: process.stdout });
+
+  // Patch the logger's Console transport so its output goes through print() instead of
+  // writing directly to stdout (which would corrupt the readline input area mid-typing).
+  const _consoleTp = logger.transports.find((t) => t.name === 'console');
+  let _origTpLog = null;
+  if (_consoleTp) {
+    _consoleTp.silent = false;
+    _origTpLog = _consoleTp.log.bind(_consoleTp);
+    _consoleTp.log = function(info, cb) {
+      setImmediate(() => this.emit('logged', info));
+      const msg = info[Symbol.for('message')] ?? `${info.level}: ${info.message}`;
+      print(msg);
+      if (cb) cb();
+    };
+  }
+
+  if (process.stdout.isTTY) {
+    process.stdout.write('\x1b[?2004h');
+    process.on('exit', () => { try { process.stdout.write('\x1b[?2004l'); } catch {} });
+  }
+
+  let isProcessing = false;
+
+  const doPrompt = () => process.stdout.write(PROMPT);
+
+  const runCmd = async (cmd, rest, full) => {
+    try {
+      switch (cmd) {
+        case 'status':  await cmdStatus(); break;
+        case 'balance': await cmdBalance(); break;
+        case 'screen':  await cmdScreen(); break;
+        case 'manage':  await cmdManage(); break;
+        case 'history': await cmdHistory(rest[0]); break;
+        case 'stats':    await cmdStats(); break;
+        case 'insights': await cmdInsights(); break;
+        case 'ticker':  await cmdTicker(rest[0]); break;
+        case 'chart':   await cmdChart(rest[0], rest[1]); break;
+        case 'config':  await cmdConfig(rest[0], rest[1]); break;
+        case 'pairs':   await cmdPairs(rest[0]); break;
+        case 'lessons': await cmdLessons(rest[0]); break;
+        case 'buy':     await cmdBuy(rest[0], rest[1]); break;
+        case 'sell':    await cmdSell(rest[0]); break;
+        case 'help':    printRunHelp(); break;
+        default:        await cmdAsk(full); break;
+      }
+    } catch (err) {
+      print(`[ERR] Error: ${err.message}`);
+    }
+  };
+
+  // Semua input masuk sini — termasuk jawaban untuk askConfirm/askInput
+  _runRl.on('line', (rawInput) => {
+    const input = rawInput.replace(/\x1b\[200~/g, '').replace(/\x1b\[201~/g, '').trim();
+
+    // Jika ada askConfirm/askInput menunggu, route ke resolver-nya
+    if (_lineResolver) {
+      const resolve = _lineResolver;
+      _lineResolver = null;
+      resolve(input);
+      return;
+    }
+
+    if (!input) { doPrompt(); return; }
+
+    if (input === 'quit' || input === 'exit') {
+      print(`\n${C.dim}Sampai jumpa!${C.reset}\n`);
+      _runRl.close();
+      process.exit(0);
+    }
+
+    if (isProcessing) {
+      print(`${C.dim}  [!] Bot sedang memproses — coba lagi setelah selesai${C.reset}`);
+      doPrompt();
+      return;
+    }
+
+    const parts = input.split(/\s+/);
+    const cmd   = parts[0];
+    const rest  = parts.slice(1);
+
+    isProcessing = true;
+
+    // screen & manage = long-running → fire-and-forget (prompt langsung, output belakangan via logger)
+    // buy & sell = interaktif → sequential (pakai _lineResolver, jangan ada 2 reader aktif)
+    // semua lain = cepat → sequential agar output tidak nabrak prompt
+    const isFireAndForget = cmd === 'screen' || cmd === 'manage';
+    const isInteractive   = cmd === 'buy'    || cmd === 'sell';
+
+    if (isFireAndForget) {
+      doPrompt();
+      runCmd(cmd, rest, input).finally(() => { isProcessing = false; });
+    } else if (isInteractive) {
+      runCmd(cmd, rest, input).finally(() => { isProcessing = false; doPrompt(); });
+    } else {
+      // Sequential: tunggu output selesai, baru prompt
+      runCmd(cmd, rest, input).finally(() => { isProcessing = false; doPrompt(); });
+    }
+  });
+
+  _runRl.on('close', () => {
+    if (_consoleTp && _origTpLog) _consoleTp.log = _origTpLog;
+    process.exit(0);
+  });
+  doPrompt();
+}
+
+function printRunHelp() {
+  const cmds = [
+    ['status',            'Posisi aktif dan ringkasan portfolio'],
+    ['balance',           'Saldo IDR dan koin di Indodax'],
+    ['screen',            'Jalankan satu siklus screener'],
+    ['manage',            'Jalankan satu siklus manager'],
+    ['ticker <pair>',     'Harga dan summary pasar'],
+    ['chart <pair> [tf]', 'Indikator teknikal (RSI, BB, MACD, dll)'],
+    ['pairs [filter]',    'Scan pasangan trading terbaik'],
+    ['buy <pair> [idr]',  'Beli manual dengan konfirmasi'],
+    ['sell <pair>',       'Jual posisi aktif dengan konfirmasi'],
+    ['history [n]',       'Decision log (default: 10 terakhir)'],
+    ['stats',             'Win rate, total P&L, lessons tersimpan'],
+    ['insights',          'Analisis pola entry — RSI, jam, MA, Fear&Greed'],
+    ['lessons [filter]',  'Semua lessons yang tersimpan'],
+    ['config [key] [v]',  'Lihat atau ubah konfigurasi'],
+    ['ask "<teks>"',      'Kirim perintah bebas ke AI agent'],
+    ['help',              'Tampilkan daftar perintah ini'],
+    ['quit',              'Keluar dari mode run'],
+  ];
+  print('');
+  print(`  ${C.bold}${C.cyan}Perintah tersedia:${C.reset}`);
+  for (const [cmd, desc] of cmds) {
+    print(`    ${C.white}${cmd.padEnd(22)}${C.reset}${C.dim}${desc}${C.reset}`);
+  }
+  print('');
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+// Shared readline instance saat di dalam cmdRun — mencegah konflik multiple rl pada stdin
+let _runRl = null;
+// Current prompt string in run mode — used by print() to redraw after output
+let _runPrompt = '';
+// Resolver aktif dari askConfirm/askInput — intercept baris berikutnya dari rl.on('line')
+let _lineResolver = null;
+
+function printHeader(title) {
+  print(`\n${C.cyan}┌─${C.reset}${C.bold} ${title} ${C.reset}${C.cyan}${'─'.repeat(Math.max(0, 46 - title.length))}${C.reset}`);
+}
+
+// Readline-safe print: clears the current input line, writes msg, then redraws the prompt+input.
+// Without this, any stdout.write while readline waits for input corrupts the terminal display.
+function print(msg = '') {
+  if (_runRl && process.stdout.isTTY) {
+    // Move to start of current line and clear to end (removes the prompt + any typed chars)
+    process.stdout.write('\r\x1b[K');
+    process.stdout.write(msg + '\n');
+    // Only redraw the prompt+input when the user has already started typing.
+    // For sequential commands, doPrompt() handles the prompt after the command finishes.
+    // For fire-and-forget (screen/manage), this preserves the user's in-progress input
+    // even when log lines stream in during background execution.
+    const line = _runRl.line || '';
+    if (line.length > 0) {
+      process.stdout.write(_runPrompt + line);
+      const backBy = line.length - (_runRl.cursor ?? line.length);
+      if (backBy > 0) process.stdout.write(`\x1b[${backBy}D`);
+    }
+  } else {
+    process.stdout.write(msg + '\n');
+  }
+}
+
+// Tanya yes/no — dalam REPL mode, intercept line berikutnya via _lineResolver
+async function askConfirm(question) {
+  if (_runRl) {
+    process.stdout.write(question + ' ');
+    const answer = await new Promise((res) => { _lineResolver = res; });
+    return answer.toLowerCase() === 'y' || answer.toLowerCase() === 'yes';
+  }
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await new Promise((res) => rl.question(question + ' ', (a) => { rl.close(); res(a.trim().toLowerCase()); }));
+  return answer === 'y' || answer === 'yes';
+}
+
+// Input teks bebas — dalam REPL mode, intercept line berikutnya via _lineResolver
+async function askInput(question) {
+  if (_runRl) {
+    process.stdout.write(question);
+    return new Promise((res) => { _lineResolver = (a) => res(a); });
+  }
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise((res) => rl.question(question, (a) => { rl.close(); res(a.trim()); }));
+}
+
+function printHelp() {
+  print('');
+  printLogo();
+  print(`  ${C.dim}Usage:${C.reset}  ${C.white}apex <command> [options]${C.reset}`);
+  print('');
+
+  const groups = [
+    {
+      title: 'Informasi',
+      items: [
+        ['status',           'Posisi aktif dan ringkasan portfolio'],
+        ['balance',          'Saldo IDR dan koin di Indodax'],
+        ['stats',            'Win rate, total P&L, lessons tersimpan'],
+        ['history [n]',      'Decision log (default: 10 terakhir)'],
+        ['lessons [filter]', 'Semua lessons yang tersimpan'],
+      ],
+    },
+    {
+      title: 'Pasar',
+      items: [
+        ['pairs [filter]',   'Scan pasangan trading terbaik'],
+        ['ticker <pair>',    'Harga dan summary pasar'],
+        ['chart <pair> [tf]','Indikator teknikal (RSI, BB, MACD, dll)'],
+      ],
+    },
+    {
+      title: 'Trading',
+      items: [
+        ['buy <pair> [idr]', 'Beli manual dengan konfirmasi'],
+        ['sell <pair>',      'Jual posisi aktif dengan konfirmasi'],
+        ['screen',           'Jalankan satu siklus screener'],
+        ['manage',           'Jalankan satu siklus manager'],
+        ['ask "<teks>"',     'Kirim perintah bebas ke AI agent'],
+      ],
+    },
+    {
+      title: 'Konfigurasi',
+      items: [
+        ['config',           'Tampilkan semua nilai konfigurasi'],
+        ['config <key> <v>', 'Ubah satu nilai konfigurasi'],
+      ],
+    },
+    {
+      title: 'Mode Bot',
+      items: [
+        ['run',              'Bot interaktif loop (CTRL+C untuk berhenti)'],
+      ],
+    },
+  ];
+
+  for (const g of groups) {
+    print(`  ${C.bold}${C.cyan}${g.title}${C.reset}`);
+    for (const [cmd, desc] of g.items) {
+      print(`    ${C.white}${cmd.padEnd(22)}${C.reset}${C.dim}${desc}${C.reset}`);
+    }
+    print('');
+  }
+
+  print(`  ${C.dim}Options:${C.reset}`);
+  print(`    ${C.white}--verbose, -v${C.reset}${C.dim}           Tampilkan log detail dari agent${C.reset}`);
+  print('');
+
+  // ── Quick Reference ──────────────────────────────────────────────────────
+  print(`  ${C.bold}${C.cyan}>> Quick Reference${C.reset}`);
+  print(`  ${C.dim}${'─'.repeat(52)}${C.reset}`);
+  const quick = [
+    ['apex status',                   'Cek posisi & P&L sekarang'],
+    ['apex balance',                   'Saldo IDR + koin di Indodax'],
+    ['apex ticker BTC/IDR',            'Harga BTC saat ini'],
+    ['apex buy SOL/IDR 100000',        'Beli SOL senilai Rp 100.000'],
+    ['apex sell SOL/IDR',              'Jual posisi SOL'],
+    ['apex config stopLoss -0.08',     'Set stop loss ke -8%'],
+    ['apex config maxPositions 5',     'Izinkan 5 posisi sekaligus'],
+    ['apex screen --verbose',          'Scan pasar + tampilkan log'],
+    ['apex ask "pair terbaik hari ini"','Tanya langsung ke AI agent'],
+    ['apex run',                       'Mode bot interaktif'],
+  ];
+  for (const [cmd, desc] of quick) {
+    print(`    ${C.gray}$${C.reset} ${C.white}${cmd.padEnd(36)}${C.reset}${C.dim}${desc}${C.reset}`);
+  }
+  print('');
+
+  // ── apex run shortcuts ───────────────────────────────────────────────────
+  print(`  ${C.bold}${C.cyan}>> Shortcut dalam apex run${C.reset}`);
+  print(`  ${C.dim}${'─'.repeat(52)}${C.reset}`);
+  const shortcuts = [
+    ['status',    'Ringkasan portfolio'],
+    ['balance',   'Cek saldo'],
+    ['screen',    'Jalankan screener sekarang'],
+    ['manage',    'Jalankan manager sekarang'],
+    ['ticker X',  'Harga pair X'],
+    ['history',   'Log keputusan terakhir'],
+    ['stats',     'Statistik trading'],
+    ['quit',      'Keluar dari mode run'],
+  ];
+  for (const [key, desc] of shortcuts) {
+    print(`    ${C.cyan}${key.padEnd(14)}${C.reset}${C.dim}${desc}${C.reset}`);
+  }
+  print('');
+}
+
+main().catch((err) => {
+  process.stdout.write(`\n[ERR] Fatal error: ${err.message}\n`);
+  process.exit(1);
+});

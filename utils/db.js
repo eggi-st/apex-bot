@@ -1,0 +1,445 @@
+/**
+ * SQLite wrapper — penyimpanan trade history yang efisien dan bisa di-query.
+ *
+ * Mengapa SQLite bukan JSON:
+ *   - JSON: baca file penuh setiap query, tidak bisa filter/aggregate
+ *   - SQLite: index, query per pair/tanggal, tidak ada file-read O(n)
+ *   - better-sqlite3: synchronous API, tidak ada callback hell, performa tinggi
+ *
+ * Install: npm install better-sqlite3
+ *
+ * File database: data/apex.db
+ * Backward-compatible: jika module belum diinstall, semua fungsi return null/[]
+ * sehingga lessons.js tetap berjalan dengan fallback ke JSON.
+ */
+
+const path   = require('path');
+const logger = require('./logger');
+
+const DB_PATH = path.join(__dirname, '..', 'data', 'apex.db');
+
+let _db = null;
+
+// BUG-8 FIX: cache kolom yang sudah di-ensure agar PRAGMA tidak dijalankan tiap insertTrade
+const _ensuredColumnsCache = new Set();
+
+function getDb() {
+  if (_db) return _db;
+
+  let Database;
+  try {
+    Database = require('better-sqlite3');
+  } catch {
+    // Module belum diinstall — graceful degradation
+    return null;
+  }
+
+  try {
+    _db = new Database(DB_PATH);
+    _db.pragma('journal_mode = WAL');   // Write-Ahead Logging: lebih cepat & safe untuk concurrent reads
+    _db.pragma('foreign_keys = ON');
+    _db.pragma('synchronous = NORMAL'); // trade off: sedikit lebih cepat, masih crash-safe
+    _migrate(_db);
+    logger.info('[db] SQLite aktif: data/apex.db');
+  } catch (err) {
+    logger.error(`[db] Gagal inisialisasi SQLite: ${err.message}`);
+    _db = null;
+  }
+
+  return _db;
+}
+
+function _migrate(db) {
+  db.exec(`
+    -- Trade history (migrasi dari lessons.json tradeHistory)
+    CREATE TABLE IF NOT EXISTS trades (
+      id                  TEXT    PRIMARY KEY,
+      pair                TEXT    NOT NULL,
+      strategy            TEXT,
+      entry_price         REAL,
+      exit_price          REAL,
+      pnl_percent         REAL,
+      pnl_idr             REAL,
+      hold_hours          REAL,
+      outcome             TEXT,   -- GREAT | GOOD | NEUTRAL | POOR | BAD
+      exit_reason         TEXT,   -- STOP_LOSS | TAKE_PROFIT | TRAILING_TP | MANUAL | ...
+      stop_loss           REAL,
+      take_profit         REAL,
+      entry_time          TEXT,
+      closed_at           TEXT    NOT NULL,
+      indicator_snapshot  TEXT,   -- JSON blob: rsi_1h, ma_signal_1h, adx, vwap, hour_wib, dll
+      created_at          TEXT    DEFAULT (datetime('now'))
+    );
+
+    -- Index untuk query umum
+    CREATE INDEX IF NOT EXISTS idx_trades_pair      ON trades(pair);
+    CREATE INDEX IF NOT EXISTS idx_trades_closed_at ON trades(closed_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_trades_outcome   ON trades(outcome);
+    CREATE INDEX IF NOT EXISTS idx_trades_pnl       ON trades(pnl_percent);
+
+    -- Lessons (migrasi dari lessons.json lessons)
+    CREATE TABLE IF NOT EXISTS lessons (
+      id         TEXT    PRIMARY KEY,
+      content    TEXT    NOT NULL,
+      role       TEXT    NOT NULL DEFAULT 'ALL',
+      pinned     INTEGER NOT NULL DEFAULT 0,
+      auto       INTEGER NOT NULL DEFAULT 0,
+      use_count  INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT    NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_lessons_role   ON lessons(role);
+    CREATE INDEX IF NOT EXISTS idx_lessons_pinned ON lessons(pinned DESC);
+
+    -- Signal log: sinyal yang aktif saat entry
+    CREATE TABLE IF NOT EXISTS signal_log (
+      position_id TEXT NOT NULL,
+      signal      TEXT NOT NULL,
+      entry_time  TEXT NOT NULL
+    );
+
+    -- Signal history: outcome per sinyal (untuk weight calculation)
+    CREATE TABLE IF NOT EXISTS signal_history (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      signal     TEXT    NOT NULL,
+      won        INTEGER NOT NULL, -- 0 atau 1
+      recorded_at TEXT   NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_signal_history_signal ON signal_history(signal);
+    CREATE INDEX IF NOT EXISTS idx_signal_history_time   ON signal_history(recorded_at DESC);
+  `);
+}
+
+// ─── Trade CRUD ───────────────────────────────────────────────────────────────
+
+function insertTrade(record) {
+  const db = getDb();
+  if (!db) return null;
+  try {
+    // ALTER TABLE untuk database lama yang belum punya kolom baru (idempotent)
+    _ensureColumns(db, 'trades', [
+      { name: 'exit_reason',        def: 'TEXT' },
+      { name: 'indicator_snapshot', def: 'TEXT' },
+    ]);
+
+    const stmt = db.prepare(`
+      INSERT OR IGNORE INTO trades
+        (id, pair, strategy, entry_price, exit_price, pnl_percent, pnl_idr,
+         hold_hours, outcome, exit_reason, stop_loss, take_profit,
+         entry_time, closed_at, indicator_snapshot)
+      VALUES
+        (@id, @pair, @strategy, @entry_price, @exit_price, @pnl_percent, @pnl_idr,
+         @hold_hours, @outcome, @exit_reason, @stop_loss, @take_profit,
+         @entry_time, @closed_at, @indicator_snapshot)
+    `);
+    stmt.run({
+      id                 : record.id,
+      pair               : record.pair,
+      strategy           : record.strategy || null,
+      entry_price        : record.entryPrice ?? null,
+      exit_price         : record.exitPrice  ?? null,
+      pnl_percent        : record.pnlPercent ?? 0,
+      pnl_idr            : record.pnlIDR     ?? 0,
+      hold_hours         : record.holdHours  ?? 0,
+      outcome            : record.outcome    ?? null,
+      exit_reason        : record.exitReason ?? null,
+      stop_loss          : record.stopLoss   ?? null,
+      take_profit        : record.takeProfit ?? null,
+      entry_time         : record.entryTime  || null,
+      closed_at          : record.closedAt   || new Date().toISOString(),
+      indicator_snapshot : record.indicatorSnapshot
+                             ? JSON.stringify(record.indicatorSnapshot)
+                             : null,
+    });
+    return record.id;
+  } catch (err) {
+    logger.error(`[db] insertTrade gagal: ${err.message}`);
+    return null;
+  }
+}
+
+/**
+ * Pastikan kolom ada di tabel — ALTER TABLE IF NOT EXISTS (SQLite tidak support ini,
+ * jadi kita cek dulu lewat PRAGMA, lalu ALTER jika belum ada).
+ * Idempotent — aman dipanggil setiap kali insertTrade.
+ */
+function _ensureColumns(db, table, columns) {
+  // Cek cache dulu — hanya jalankan PRAGMA sekali per session per kombinasi kolom
+  const cacheKey = `${table}:${columns.map((c) => c.name).join(',')}`;
+  if (_ensuredColumnsCache.has(cacheKey)) return;
+
+  try {
+    const existing = db.pragma(`table_info(${table})`).map((c) => c.name);
+    for (const { name, def } of columns) {
+      if (!existing.includes(name)) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`);
+        logger.info(`[db] Kolom ditambahkan: ${table}.${name}`);
+      }
+    }
+    _ensuredColumnsCache.add(cacheKey); // tandai sudah selesai — skip PRAGMA di call berikutnya
+  } catch (err) {
+    // Non-fatal — jika gagal, insertTrade akan tetap berjalan dengan kolom lama
+    logger.warn(`[db] _ensureColumns gagal: ${err.message}`);
+  }
+}
+
+function getTrades({ limit = 200, pair = null, outcome = null, since = null } = {}) {
+  const db = getDb();
+  if (!db) return null; // null = fallback ke JSON
+
+  try {
+    const conditions = [];
+    const params     = {};
+
+    if (pair)    { conditions.push('pair = @pair');           params.pair    = pair; }
+    if (outcome) { conditions.push('outcome = @outcome');     params.outcome = outcome; }
+    if (since)   { conditions.push('closed_at >= @since');    params.since   = since; }
+
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    params.limit = limit;
+
+    return db.prepare(`
+      SELECT * FROM trades ${where} ORDER BY closed_at DESC LIMIT @limit
+    `).all(params);
+  } catch (err) {
+    logger.error(`[db] getTrades gagal: ${err.message}`);
+    return null;
+  }
+}
+
+function getTradeStats({ since = null } = {}) {
+  const db = getDb();
+  if (!db) return null;
+
+  try {
+    const where  = since ? 'WHERE closed_at >= ?' : '';
+    const params = since ? [since] : [];
+
+    return db.prepare(`
+      SELECT
+        COUNT(*)                                   AS total,
+        SUM(CASE WHEN pnl_percent > 0 THEN 1 END) AS wins,
+        SUM(pnl_idr)                               AS total_pnl_idr,
+        AVG(pnl_percent)                           AS avg_pnl_percent,
+        AVG(hold_hours)                            AS avg_hold_hours,
+        MIN(pnl_percent)                           AS worst_trade,
+        MAX(pnl_percent)                           AS best_trade
+      FROM trades ${where}
+    `).get(...params);
+  } catch (err) {
+    logger.error(`[db] getTradeStats gagal: ${err.message}`);
+    return null;
+  }
+}
+
+function getPairStats() {
+  const db = getDb();
+  if (!db) return null;
+
+  try {
+    return db.prepare(`
+      SELECT
+        pair,
+        COUNT(*)                                   AS total,
+        SUM(CASE WHEN pnl_percent > 0 THEN 1 END) AS wins,
+        SUM(pnl_idr)                               AS total_pnl_idr,
+        AVG(pnl_percent)                           AS avg_pnl_percent,
+        MAX(closed_at)                             AS last_trade
+      FROM trades
+      GROUP BY pair
+      ORDER BY total DESC
+    `).all();
+  } catch (err) {
+    logger.error(`[db] getPairStats gagal: ${err.message}`);
+    return null;
+  }
+}
+
+// Pair stats hanya untuk trade dalam N hari terakhir (rolling window)
+function getPairStatsRecent(windowDays = 30) {
+  const db = getDb();
+  if (!db) return null;
+
+  const since = new Date(Date.now() - windowDays * 86400000).toISOString();
+  try {
+    return db.prepare(`
+      SELECT
+        pair,
+        COUNT(*)                                   AS total,
+        SUM(CASE WHEN pnl_percent > 0 THEN 1 END) AS wins,
+        SUM(pnl_idr)                               AS total_pnl_idr,
+        AVG(pnl_percent)                           AS avg_pnl_percent,
+        MAX(closed_at)                             AS last_trade
+      FROM trades
+      WHERE closed_at >= ?
+      GROUP BY pair
+      ORDER BY total DESC
+    `).all(since);
+  } catch (err) {
+    logger.error(`[db] getPairStatsRecent gagal: ${err.message}`);
+    return null;
+  }
+}
+
+// ─── Migration dari JSON ──────────────────────────────────────────────────────
+
+/**
+ * Import trade history dari lessons.json ke SQLite (one-time migration).
+ * Idempotent: menggunakan INSERT OR REPLACE sehingga aman dijalankan berulang.
+ * @returns {{ migrated: number, skipped: number }}
+ */
+function migrateFromJSON(tradeHistory = []) {
+  const db = getDb();
+  if (!db || !tradeHistory.length) return { migrated: 0, skipped: 0 };
+
+  let migrated = 0;
+  let skipped  = 0;
+
+  const insertMany = db.transaction((records) => {
+    const stmt = db.prepare(`
+      INSERT OR IGNORE INTO trades
+        (id, pair, strategy, entry_price, exit_price, pnl_percent, pnl_idr,
+         hold_hours, outcome, stop_loss, take_profit, entry_time, closed_at)
+      VALUES
+        (@id, @pair, @strategy, @entry_price, @exit_price, @pnl_percent, @pnl_idr,
+         @hold_hours, @outcome, @stop_loss, @take_profit, @entry_time, @closed_at)
+    `);
+
+    for (const r of records) {
+      if (!r.id || !r.pair || !r.closedAt) { skipped++; continue; }
+      const info = stmt.run({
+        id         : r.id,
+        pair       : r.pair,
+        strategy   : r.strategy   || null,
+        entry_price: r.entryPrice || null,
+        exit_price : r.exitPrice  || null,
+        pnl_percent: r.pnlPercent || 0,
+        pnl_idr    : r.pnlIDR     || 0,
+        hold_hours : r.holdHours  || 0,
+        outcome    : r.outcome    || null,
+        stop_loss  : r.stopLoss   || null,
+        take_profit: r.takeProfit || null,
+        entry_time : r.entryTime  || null,   // BUG-S8 FIX: entryTime hilang di migrasi sebelumnya
+        closed_at  : r.closedAt,
+      });
+      if (info.changes > 0) migrated++; else skipped++;
+    }
+  });
+
+  try {
+    insertMany(tradeHistory);
+    logger.info(`[db] Migrasi selesai: ${migrated} trade diimport, ${skipped} sudah ada`);
+  } catch (err) {
+    logger.error(`[db] Migrasi gagal: ${err.message}`);
+  }
+
+  return { migrated, skipped };
+}
+
+/**
+ * Cek apakah SQLite sudah punya data (untuk skip migration).
+ */
+function getTradeCount() {
+  const db = getDb();
+  if (!db) return 0;
+  try {
+    return db.prepare('SELECT COUNT(*) AS n FROM trades').get().n;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Analitik dari indicator_snapshot — menjawab pertanyaan:
+ * "Di kondisi apa bot paling sering profit?"
+ *
+ * Mengembalikan:
+ *   { hourly, rsiRanges, maSignals, regimes }
+ *
+ * Hanya trade yang punya indicator_snapshot yang dianalisis.
+ */
+function getIndicatorAnalytics() {
+  const db = getDb();
+  if (!db) return null;
+
+  try {
+    // Ambil semua trade dengan snapshot
+    const trades = db.prepare(`
+      SELECT pnl_percent, indicator_snapshot
+      FROM trades
+      WHERE indicator_snapshot IS NOT NULL
+      ORDER BY closed_at DESC
+      LIMIT 500
+    `).all();
+
+    if (trades.length < 5) return null;
+
+    const parsed = trades.map((t) => {
+      try { return { pnl: t.pnl_percent, snap: JSON.parse(t.indicator_snapshot) }; }
+      catch { return null; }
+    }).filter(Boolean);
+
+    // ── Hourly win rate ───────────────────────────────────────────────────
+    const hourly = {};
+    for (const { pnl, snap } of parsed) {
+      const h = snap.hour_wib;
+      if (h == null) continue;
+      if (!hourly[h]) hourly[h] = { wins: 0, total: 0, pnlSum: 0 };
+      hourly[h].total++;
+      hourly[h].pnlSum += pnl;
+      if (pnl > 0) hourly[h].wins++;
+    }
+
+    // ── RSI ranges ────────────────────────────────────────────────────────
+    const rsiRanges = {};
+    const rsiLabel = (r) => r < 30 ? '<30' : r < 40 ? '30-40' : r < 50 ? '40-50' : r < 60 ? '50-60' : r < 70 ? '60-70' : '>70';
+    for (const { pnl, snap } of parsed) {
+      if (snap.rsi_1h == null) continue;
+      const lbl = rsiLabel(snap.rsi_1h);
+      if (!rsiRanges[lbl]) rsiRanges[lbl] = { wins: 0, total: 0, pnlSum: 0 };
+      rsiRanges[lbl].total++;
+      rsiRanges[lbl].pnlSum += pnl;
+      if (pnl > 0) rsiRanges[lbl].wins++;
+    }
+
+    // ── MA signal performance ─────────────────────────────────────────────
+    const maSignals = {};
+    for (const { pnl, snap } of parsed) {
+      const sig = snap.ma_signal_1h;
+      if (!sig) continue;
+      if (!maSignals[sig]) maSignals[sig] = { wins: 0, total: 0, pnlSum: 0 };
+      maSignals[sig].total++;
+      maSignals[sig].pnlSum += pnl;
+      if (pnl > 0) maSignals[sig].wins++;
+    }
+
+    // ── Fear & Greed performance ──────────────────────────────────────────
+    const fgSignals = {};
+    for (const { pnl, snap } of parsed) {
+      const sig = snap.fear_greed_signal;
+      if (!sig) continue;
+      if (!fgSignals[sig]) fgSignals[sig] = { wins: 0, total: 0, pnlSum: 0 };
+      fgSignals[sig].total++;
+      fgSignals[sig].pnlSum += pnl;
+      if (pnl > 0) fgSignals[sig].wins++;
+    }
+
+    return { hourly, rsiRanges, maSignals, fgSignals, sampleSize: parsed.length };
+  } catch (err) {
+    logger.error(`[db] getIndicatorAnalytics gagal: ${err.message}`);
+    return null;
+  }
+}
+
+module.exports = {
+  getDb,
+  insertTrade,
+  getTrades,
+  getTradeStats,
+  getPairStats,
+  getPairStatsRecent,
+  migrateFromJSON,
+  getTradeCount,
+  getIndicatorAnalytics,
+};

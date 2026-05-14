@@ -1,0 +1,230 @@
+const ti = require('technicalindicators');
+const { getOHLCV } = require('./exchange');
+const { toFloat } = require('../utils/number');
+
+async function getIndicators(pair, timeframe = '1h') {
+  const candles = await getOHLCV(pair, timeframe, 100);
+  if (!candles || candles.length < 60) {
+    return { error: `Data OHLCV tidak cukup untuk kalkulasi indikator: ${candles?.length ?? 0} candle (min 60)` };
+  }
+
+  const closes = candles.map((c) => toFloat(c.close));
+  const highs = candles.map((c) => toFloat(c.high));
+  const lows = candles.map((c) => toFloat(c.low));
+  const volumes = candles.map((c) => toFloat(c.volume));
+
+  const lastClose = closes[closes.length - 1];
+
+  // RSI
+  const rsiValues = ti.RSI.calculate({ values: closes, period: 14 });
+  const rsi = rsiValues.length ? rsiValues[rsiValues.length - 1] : null;
+
+  // MA
+  const ma20Values = ti.SMA.calculate({ values: closes, period: 20 });
+  const ma50Values = ti.SMA.calculate({ values: closes, period: 50 });
+  const ma20 = ma20Values.length ? ma20Values[ma20Values.length - 1] : null;
+  const ma50 = ma50Values.length ? ma50Values[ma50Values.length - 1] : null;
+
+  // Bollinger Bands
+  const bbValues = ti.BollingerBands.calculate({ values: closes, period: 20, stdDev: 2 });
+  const bb = bbValues.length ? bbValues[bbValues.length - 1] : null;
+
+  // MACD
+  const macdValues = ti.MACD.calculate({
+    values: closes,
+    fastPeriod: 12,
+    slowPeriod: 26,
+    signalPeriod: 9,
+    SimpleMAOscillator: false,
+    SimpleMASignal: false,
+  });
+  const macd = macdValues.length ? macdValues[macdValues.length - 1] : null;
+
+  // Volume MA
+  const volMaValues = ti.SMA.calculate({ values: volumes, period: 20 });
+  const volMa = volMaValues.length ? volMaValues[volMaValues.length - 1] : null;
+  const lastVol = volumes[volumes.length - 1];
+  const volRatio = volMa > 0 ? lastVol / volMa : 1;
+
+  // ATR untuk stop loss dinamis
+  const atrValues = ti.ATR.calculate({ high: highs, low: lows, close: closes, period: 14 });
+  const atr = atrValues.length ? atrValues[atrValues.length - 1] : null;
+
+  // VWAP — typical price × volume / cumulative volume, hanya 24 candle terakhir (≈1 hari)
+  // VWAP adalah indikator intraday — tidak bermakna jika dihitung lintas hari.
+  let vwap = null;
+  try {
+    const vwapCandles = candles.slice(-24);
+    const vwapVols    = volumes.slice(-24);
+    let sumPV = 0, sumV = 0;
+    for (let i = 0; i < vwapCandles.length; i++) {
+      const tp = (toFloat(vwapCandles[i].high) + toFloat(vwapCandles[i].low) + toFloat(vwapCandles[i].close)) / 3;
+      sumPV += tp * vwapVols[i];
+      sumV  += vwapVols[i];
+    }
+    vwap = sumV > 0 ? sumPV / sumV : null;
+  } catch { /* non-fatal */ }
+  const vwapSignal = vwap != null
+    ? (lastClose >= vwap ? 'di atas VWAP (bullish bias)' : 'di bawah VWAP (bearish bias)')
+    : 'N/A';
+
+  // ADX (14) — kekuatan trend
+  // ADX < 20 = ranging/lemah; 20-25 = transisi; > 25 = trend kuat
+  let adx = null;
+  try {
+    const adxValues = ti.ADX.calculate({ high: highs, low: lows, close: closes, period: 14 });
+    const adxRaw = adxValues.length ? adxValues[adxValues.length - 1] : null;
+    if (adxRaw) {
+      adx = {
+        adx : toFloat(adxRaw.adx),
+        pdi : toFloat(adxRaw.pdi),
+        mdi : toFloat(adxRaw.mdi),
+      };
+    }
+  } catch { /* non-fatal */ }
+  const adxSignal = adx
+    ? (adx.adx >= 25
+        ? (adx.pdi > adx.mdi ? 'strong uptrend (+DI > -DI)' : 'strong downtrend (-DI > +DI)')
+        : adx.adx >= 20 ? 'weak trend / transitioning' : 'ranging / no trend')
+    : 'N/A';
+
+  // Analisis sentiment
+  const rsiSignal = rsi == null ? 'N/A' : rsi < 30 ? 'oversold (bullish)' : rsi > 70 ? 'overbought (bearish)' : 'neutral';
+  const maSignal = (ma20 && ma50) ? (lastClose > ma20 && ma20 > ma50 ? 'bullish' : lastClose < ma20 && ma20 < ma50 ? 'bearish' : 'mixed') : 'N/A';
+  const volSignal = volRatio > 1.5 ? 'volume tinggi (konfirmasi kuat)' : volRatio < 0.7 ? 'volume rendah (sinyal lemah)' : 'volume normal';
+
+  return {
+    pair,
+    timeframe,
+    lastClose,
+    rsi: rsi != null ? toFloat(rsi) : null,
+    rsiSignal,
+    ma20: ma20 != null ? toFloat(ma20) : null,
+    ma50: ma50 != null ? toFloat(ma50) : null,
+    maSignal,
+    bb: bb ? {
+      upper: toFloat(bb.upper),
+      middle: toFloat(bb.middle),
+      lower: toFloat(bb.lower),
+      width: bb.middle > 0 ? toFloat((bb.upper - bb.lower) / bb.middle) : null,
+    } : null,
+    macd: macd ? {
+      macd: toFloat(macd.MACD),
+      signal: toFloat(macd.signal),
+      histogram: toFloat(macd.histogram),
+      trend: macd.histogram > 0 ? 'bullish momentum' : 'bearish momentum',
+    } : null,
+    volume: {
+      last: toFloat(lastVol),
+      ma20: toFloat(volMa),
+      ratio: toFloat(volRatio),
+      signal: volSignal,
+    },
+    atr: atr != null ? toFloat(atr) : null,
+    suggestedStopLoss: lastClose > 0 && atr > 0 ? toFloat(lastClose - atr * 2) : null,
+    vwap: vwap != null ? toFloat(vwap) : null,
+    vwapSignal,
+    adx,
+    adxSignal,
+  };
+}
+
+function formatIndicatorsForLLM(ind) {
+  if (!ind || ind.error) return `Error: ${ind?.error || 'Data tidak tersedia'}`;
+
+  const bb = ind.bb
+    ? `BB: Lower ${ind.bb.lower.toLocaleString('id-ID')} / Mid ${ind.bb.middle.toLocaleString('id-ID')} / Upper ${ind.bb.upper.toLocaleString('id-ID')}`
+    : 'BB: tidak tersedia';
+
+  const macd = ind.macd
+    ? `MACD: ${ind.macd.macd} | Signal: ${ind.macd.signal} | Histogram: ${ind.macd.histogram} (${ind.macd.trend})`
+    : 'MACD: tidak tersedia';
+
+  const adxLine = ind.adx
+    ? `ADX(14): ${ind.adx.adx.toFixed(1)} | +DI: ${ind.adx.pdi.toFixed(1)} | -DI: ${ind.adx.mdi.toFixed(1)} → ${ind.adxSignal}`
+    : 'ADX: tidak tersedia';
+
+  const vwapLine = ind.vwap != null
+    ? `VWAP: Rp ${ind.vwap.toLocaleString('id-ID')} → ${ind.vwapSignal}`
+    : 'VWAP: tidak tersedia';
+
+  return [
+    `${ind.pair} Indicators (${ind.timeframe}):`,
+    `- Harga: Rp ${(ind.lastClose || 0).toLocaleString('id-ID')}`,
+    `- RSI(14): ${ind.rsi != null ? ind.rsi.toFixed(1) : 'N/A'} — ${ind.rsiSignal}`,
+    `- MA20: ${ind.ma20 != null ? ind.ma20.toLocaleString('id-ID') : 'N/A'} | MA50: ${ind.ma50 != null ? ind.ma50.toLocaleString('id-ID') : 'N/A'} → ${ind.maSignal}`,
+    `- ${vwapLine}`,
+    `- ${adxLine}`,
+    `- ${bb}`,
+    `- ${macd}`,
+    `- Volume: ${ind.volume?.ratio ?? 'N/A'}x MA — ${ind.volume?.signal ?? 'N/A'}`,
+    ind.suggestedStopLoss ? `- Stop Loss Dinamis (ATR×2): Rp ${ind.suggestedStopLoss.toLocaleString('id-ID')}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+/**
+ * Deteksi market regime berdasarkan BTC/IDR 1D.
+ * Regime: BULL | BEAR | SIDEWAYS | UNKNOWN
+ *
+ * BULL    : MA20 > MA50 AND RSI > 50 (uptrend confirmed)
+ * BEAR    : MA20 < MA50 AND RSI < 45 (downtrend confirmed)
+ * SIDEWAYS: kondisi lainnya
+ */
+async function detectMarketRegime(pair = 'BTC/IDR') {
+  try {
+    const ind = await getIndicators(pair, '1d');
+    if (ind.error) return { regime: 'UNKNOWN', reason: ind.error };
+
+    const { rsi, maSignal, macd, ma20, ma50 } = ind;
+    const bull = maSignal === 'bullish' && rsi != null && rsi > 50;
+    const bear = maSignal === 'bearish' && rsi != null && rsi < 45;
+
+    return {
+      regime   : bull ? 'BULL' : bear ? 'BEAR' : 'SIDEWAYS',
+      rsi      : rsi  != null ? +rsi.toFixed(1)  : null,
+      ma20     : ma20 != null ? +ma20.toFixed(0) : null,
+      ma50     : ma50 != null ? +ma50.toFixed(0) : null,
+      maSignal : maSignal  || 'N/A',
+      macdTrend: macd?.trend || 'N/A',
+      reason   : `${pair} 1D: RSI=${rsi?.toFixed(1) ?? 'N/A'}, MA=${maSignal ?? 'N/A'}, MACD=${macd?.trend ?? 'N/A'}`,
+    };
+  } catch (err) {
+    return { regime: 'UNKNOWN', reason: err.message };
+  }
+}
+
+/**
+ * Hitung SL/TP dinamis berbasis ATR.
+ *
+ * @param {number} entryPrice  - harga entry
+ * @param {number} atr         - ATR(14) dari getIndicators().atr
+ * @param {object} config      - getConfig() — untuk multiplier & batas min/max
+ * @returns {{ stopLoss: number, takeProfit: number, method: string }}
+ *          stopLoss  = negatif (misal -0.075 = -7.5%)
+ *          takeProfit = positif (misal 0.105 = +10.5%)
+ *
+ * Jika ATR tidak tersedia atau config.atrDynamicSlTp = false,
+ * mengembalikan nilai dari config flat.
+ */
+function calcAtrSlTp(entryPrice, atr, config) {
+  // Selalu sediakan nilai flat sebagai fallback
+  const fallback = { stopLoss: config.stopLoss, takeProfit: config.takeProfit, method: 'flat' };
+
+  if (!config.atrDynamicSlTp || !atr || atr <= 0 || !entryPrice || entryPrice <= 0) {
+    return fallback;
+  }
+
+  const atrRatio = atr / entryPrice; // ATR sebagai % dari harga
+
+  const rawSl = -(atrRatio * (config.atrSlMultiplier || 2.5));
+  const rawTp =  (atrRatio * (config.atrTpMultiplier || 3.5));
+
+  // Clamp ke batas keamanan
+  const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+  const stopLoss  = +clamp(rawSl, config.atrSlMin || -0.15, config.atrSlMax || -0.03).toFixed(4);
+  const takeProfit = +clamp(rawTp, config.atrTpMin || 0.03,  config.atrTpMax || 0.25).toFixed(4);
+
+  return { stopLoss, takeProfit, method: `atr(${atrRatio.toFixed(4)})` };
+}
+
+module.exports = { getIndicators, formatIndicatorsForLLM, detectMarketRegime, calcAtrSlTp };

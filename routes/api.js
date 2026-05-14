@@ -1,0 +1,502 @@
+const express = require('express');
+const router = express.Router();
+const { getConfig, getDefaults, updateConfig, isDryRun } = require('../config');
+const { getPositions, getPosition, clearSessionLocks, getDailyLoss, isDailyLossLimitHit } = require('../state');
+const { getRecent: getRecentDecisions } = require('../decision-log');
+const { getStats, getTradeHistory } = require('../lessons');
+const { getActiveGrids, getGridSummary, closeGrid } = require('../tools/grid');
+const { runAgent, runCommandDirect } = require('../agent');
+const { executeTool } = require('../tools/executor');
+const logger = require('../utils/logger');
+
+// Simpan ref ke wsBroadcast agar bisa dipakai di routes
+let broadcast = () => {};
+function setBroadcast(fn) { broadcast = fn; }
+
+// ─── Status & Portfolio ───────────────────────────────────────────────────────
+
+router.get('/status', (req, res) => {
+  const positions = getPositions().filter((p) => p.status === 'active');
+  const config = getConfig();
+  const dailyLoss = getDailyLoss();
+  const circuitBreakerHit = isDailyLossLimitHit(config.dailyLossLimitIDR);
+  res.json({
+    ok: true,
+    dryRun: isDryRun,
+    positions: positions.length,
+    maxPositions: config.maxPositions,
+    paused: req.app.locals.appState?.paused || false,
+    dailyLossIDR: dailyLoss,
+    dailyLossLimitIDR: config.dailyLossLimitIDR || 0,
+    circuitBreakerHit,
+    minBalanceReserve: config.minBalanceReserve || 50000,
+  });
+});
+
+router.get('/positions', (req, res) => {
+  const positions = getPositions().filter((p) => p.status === 'active');
+  res.json({ ok: true, data: positions });
+});
+
+router.get('/positions/all', (req, res) => {
+  res.json({ ok: true, data: getPositions() });
+});
+
+router.get('/balance', async (req, res) => {
+  try {
+    const { getBalance } = require('../tools/exchange');
+    const bal = await getBalance();
+    res.json({ ok: true, data: bal });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+router.get('/reconcile', async (req, res) => {
+  if (isDryRun) return res.json({ ok: true, dryRun: true, data: [], message: 'Dry run — posisi simulasi, tidak ada coin nyata di Indodax.' });
+  try {
+    const { reconcilePositions } = require('../tools/exchange');
+    const positions = getPositions().filter((p) => p.status === 'active');
+    if (!positions.length) return res.json({ ok: true, data: [], message: 'Tidak ada posisi aktif' });
+    const results = await reconcilePositions(positions);
+    res.json({ ok: true, data: results });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+router.get('/stats', (req, res) => {
+  res.json({ ok: true, data: getStats() });
+});
+
+router.get('/trade-history', (req, res) => {
+  const limit = parseInt(req.query.limit) || 200;
+  res.json({ ok: true, data: getTradeHistory(limit) });
+});
+
+router.get('/history', (req, res) => {
+  const count = parseInt(req.query.count) || 20;
+  res.json({ ok: true, data: getRecentDecisions(count) });
+});
+
+router.get('/lessons', (req, res) => {
+  const fs = require('fs');
+  const path = require('path');
+  try {
+    const raw = fs.readFileSync(path.join(__dirname, '..', 'data', 'lessons.json'), 'utf8');
+    const { lessons } = JSON.parse(raw);
+    res.json({ ok: true, data: lessons || [] });
+  } catch {
+    res.json({ ok: true, data: [] });
+  }
+});
+
+router.get('/pnl-calendar', (req, res) => {
+  try {
+    // Pakai getTradeHistory() agar membaca dari SQLite (setelah migrasi),
+    // bukan baca disk JSON langsung yang hanya punya data sebelum migrasi.
+    const tradeHistory = getTradeHistory(2000);
+
+    // Aggregate per hari (WIB: closedAt atau exitTime)
+    const byDay = {};
+    for (const t of tradeHistory) {
+      const dateRaw = t.closedAt || t.exitTime;
+      if (!dateRaw) continue;
+      const day = dateRaw.slice(0, 10); // 'YYYY-MM-DD'
+      if (!byDay[day]) byDay[day] = { pnlIDR: 0, trades: 0, wins: 0 };
+      byDay[day].pnlIDR  += t.pnlIDR || 0;
+      byDay[day].trades  += 1;
+      byDay[day].wins    += (t.pnlIDR || 0) > 0 ? 1 : 0;
+    }
+
+    const data = Object.entries(byDay).map(([date, d]) => ({ date, ...d }));
+    res.json({ ok: true, data });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+// ─── Config ───────────────────────────────────────────────────────────────────
+
+router.get('/config', (req, res) => {
+  res.json({ ok: true, data: getConfig(), defaults: getDefaults() });
+});
+
+router.post('/config', (req, res) => {
+  const { key, value } = req.body;
+  if (!key || value === undefined) return res.json({ ok: false, error: 'key dan value wajib diisi' });
+  try {
+    const stringKeys = ['model', 'fallbackModel', 'exchange'];
+    const arrayKeys  = ['whitelistPairs', 'blacklistPairs', 'noEntryHoursWIB', 'roiTable', 'correlationGroups', 'tpLadder'];
+    const boolKeys   = ['atrDynamicSlTp', 'partialTpEnabled', 'limitOrderEntry'];
+
+    // Bounds untuk nilai numerik yang bisa berbahaya jika diset sembarangan
+    const numericBounds = {
+      stopLoss              : { min: -0.50, max: -0.001 },
+      takeProfit            : { min: 0.001, max: 1.0 },
+      trailingTpTrigger     : { min: 0.001, max: 0.5 },
+      trailingTpRetracement : { min: 0.001, max: 0.2 },
+      maxDeploymentIDR      : { min: 10000, max: 100000000 },
+      minDeploymentIDR      : { min: 10000, max: 10000000 },
+      minBalanceReserve     : { min: 0,     max: 10000000 },
+      maxPositions          : { min: 1,     max: 20 },
+      maxHoldDurationHours  : { min: 1,     max: 720 },
+      minEntryScore         : { min: 1,     max: 15 },
+      dailyLossLimitIDR     : { min: 0,     max: 100000000 },
+      equityCurveDrawdownLimit : { min: 0,  max: 0.9 },
+    };
+
+    let parsed;
+    if (boolKeys.includes(key)) {
+      parsed = value === true || value === 'true';
+    } else if (Array.isArray(value) || arrayKeys.includes(key)) {
+      parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    } else if (typeof value === 'string' && !stringKeys.includes(key)) {
+      parsed = parseFloat(value);
+      if (!isFinite(parsed)) {
+        return res.json({ ok: false, error: `${key} harus berupa angka valid` });
+      }
+    } else {
+      parsed = value;
+    }
+
+    if (typeof parsed === 'number' && numericBounds[key]) {
+      const { min, max } = numericBounds[key];
+      if (parsed < min || parsed > max) {
+        return res.json({ ok: false, error: `${key} harus antara ${min} dan ${max}` });
+      }
+    }
+
+    // Cross-validation: minDeploymentIDR tidak boleh melebihi maxDeploymentIDR
+    if (key === 'minDeploymentIDR' || key === 'maxDeploymentIDR') {
+      const cfg = getConfig();
+      const minVal = key === 'minDeploymentIDR' ? parsed : cfg.minDeploymentIDR;
+      const maxVal = key === 'maxDeploymentIDR' ? parsed : cfg.maxDeploymentIDR;
+      if (minVal != null && maxVal != null && minVal > maxVal) {
+        return res.json({ ok: false, error: `minDeploymentIDR (${minVal}) tidak boleh lebih besar dari maxDeploymentIDR (${maxVal})` });
+      }
+    }
+
+    // Cross-validation: ATR Dynamic SL/TP dan TP Ladder tidak bisa aktif bersamaan
+    if (key === 'atrDynamicSlTp' && parsed === true) {
+      const cfg = getConfig();
+      if (Array.isArray(cfg.tpLadder) && cfg.tpLadder.length > 0) {
+        return res.json({ ok: false, error: 'ATR Dynamic SL/TP tidak bisa diaktifkan saat TP Ladder dikonfigurasi. Kosongkan TP Ladder terlebih dahulu.' });
+      }
+    }
+    if (key === 'tpLadder' && Array.isArray(parsed) && parsed.length > 0) {
+      const cfg = getConfig();
+      if (cfg.atrDynamicSlTp === true) {
+        return res.json({ ok: false, error: 'TP Ladder tidak bisa dikonfigurasi saat ATR Dynamic SL/TP aktif. Nonaktifkan ATR Dynamic SL/TP terlebih dahulu.' });
+      }
+    }
+
+    // Validasi format tpLadder: array of {roi, fraction}, roi naik, fraction 0–1
+    if (key === 'tpLadder') {
+      if (!Array.isArray(parsed)) return res.json({ ok: false, error: 'tpLadder harus berupa array' });
+      for (let i = 0; i < parsed.length; i++) {
+        const t = parsed[i];
+        if (typeof t.roi !== 'number' || !isFinite(t.roi) || t.roi <= 0)
+          return res.json({ ok: false, error: `tpLadder[${i}].roi harus angka positif (misal 0.05 = 5%)` });
+        if (typeof t.fraction !== 'number' || t.fraction <= 0 || t.fraction >= 1)
+          return res.json({ ok: false, error: `tpLadder[${i}].fraction harus antara 0 dan 1 (exclusive)` });
+        if (i > 0 && t.roi <= parsed[i - 1].roi)
+          return res.json({ ok: false, error: `tpLadder[${i}].roi harus lebih besar dari tier sebelumnya (urutan naik)` });
+      }
+    }
+
+    updateConfig(key, parsed);
+    broadcast({ type: 'config_updated', key, value });
+    res.json({ ok: true });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+// ─── Market Data ──────────────────────────────────────────────────────────────
+
+router.get('/ticker/:pair', async (req, res) => {
+  try {
+    const { getTicker, getOrderBook } = require('../tools/exchange');
+    const pair = req.params.pair.replace('-', '/');
+    const [ticker, ob] = await Promise.all([getTicker(pair), getOrderBook(pair)]);
+    res.json({ ok: true, data: { ...ticker, spread: ob.spread } });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+router.get('/chart/:pair', async (req, res) => {
+  try {
+    const { getIndicators } = require('../tools/indicators');
+    const pair = req.params.pair.replace('-', '/');
+    const timeframe = req.query.tf || '1h';
+    const ind = await getIndicators(pair, timeframe);
+    res.json({ ok: true, data: ind });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+router.get('/pairs', async (req, res) => {
+  try {
+    const { discoverPairs } = require('../tools/screening');
+    const pairs = await discoverPairs();
+    res.json({ ok: true, data: pairs.slice(0, 30) });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+// ─── Agent Actions ────────────────────────────────────────────────────────────
+
+let _screenRunning = false;
+router.post('/screen', async (req, res) => {
+  // Cek kedua flag: _screenRunning (API-level) DAN appState.isRunning (scheduler-level)
+  // Agar tidak double-run jika cron dan manual button terpicu bersamaan
+  if (_screenRunning || req.app.locals.appState?.isRunning) {
+    return res.json({ ok: false, error: 'Screener sudah berjalan' });
+  }
+  res.json({ ok: true, message: 'Screener dimulai' });
+  _screenRunning = true;
+  clearSessionLocks();
+  try {
+    broadcast({ type: 'agent_start', role: 'SCREENER' });
+    const result = await runAgent('SCREENER');
+    broadcast({ type: 'agent_done', role: 'SCREENER', result });
+  } catch (err) {
+    broadcast({ type: 'agent_error', role: 'SCREENER', error: err.message });
+  } finally {
+    _screenRunning = false;
+  }
+});
+
+let _manageRunning = false;
+router.post('/manage', async (req, res) => {
+  if (_manageRunning) return res.json({ ok: false, error: 'Manager sudah berjalan' });
+  res.json({ ok: true, message: 'Manager dimulai' });
+  _manageRunning = true;
+  try {
+    broadcast({ type: 'agent_start', role: 'MANAGER' });
+    const result = await runAgent('MANAGER');
+    broadcast({ type: 'agent_done', role: 'MANAGER', result });
+  } catch (err) {
+    broadcast({ type: 'agent_error', role: 'MANAGER', error: err.message });
+  } finally {
+    _manageRunning = false;
+  }
+});
+
+router.post('/ask', async (req, res) => {
+  const { message } = req.body;
+  if (!message) return res.json({ ok: false, error: 'message wajib diisi' });
+  try {
+    broadcast({ type: 'agent_start', role: 'GENERAL' });
+    const result = await runCommandDirect(message);
+    broadcast({ type: 'agent_done', role: 'GENERAL', result });
+    res.json({ ok: true, result });
+  } catch (err) {
+    broadcast({ type: 'agent_error', role: 'GENERAL', error: err.message });
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+// ─── Trading ──────────────────────────────────────────────────────────────────
+
+router.post('/buy', async (req, res) => {
+  const { pair, amount_idr, reasoning, stop_loss_percent, take_profit_percent } = req.body;
+  if (!pair || !amount_idr || !reasoning) {
+    return res.json({ ok: false, error: 'pair, amount_idr, dan reasoning wajib diisi' });
+  }
+  // Strict numeric validation — Number() reject "100 abc", parseFloat() accept it
+  const parsedAmount = Number(amount_idr);
+  if (!isFinite(parsedAmount) || parsedAmount <= 0) {
+    return res.json({ ok: false, error: 'amount_idr harus berupa angka positif' });
+  }
+  try {
+    const config = getConfig();
+    const result = await executeTool('place_buy_order', {
+      pair,
+      amount_idr: parsedAmount,
+      strategy: 'MANUAL_WEB',
+      stop_loss_percent: stop_loss_percent || config.stopLoss,
+      take_profit_percent: take_profit_percent || config.takeProfit,
+      reasoning,
+    }, 'GENERAL');
+    broadcast({ type: 'trade', action: 'buy', pair, result });
+    res.json({ ok: true, result });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+router.post('/sell', async (req, res) => {
+  const { pair, reason } = req.body;
+  if (!pair) return res.json({ ok: false, error: 'pair wajib diisi' });
+  try {
+    const result = await executeTool('place_sell_order', {
+      pair,
+      reason: reason || 'MANUAL_WEB',
+    }, 'GENERAL');
+    broadcast({ type: 'trade', action: 'sell', pair, result });
+    res.json({ ok: true, result });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+// ─── Bot Control ──────────────────────────────────────────────────────────────
+
+// ─── Grid Trading ─────────────────────────────────────────────────────────────
+
+router.get('/grids', (req, res) => {
+  try {
+    const grids = getActiveGrids().map((g) => getGridSummary(g));
+    res.json({ ok: true, data: grids });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+router.post('/grids', async (req, res) => {
+  try {
+    const { pair, total_capital_idr, grid_count, lower_price, upper_price, reasoning } = req.body;
+    const result = await executeTool('setup_grid', { pair, total_capital_idr, grid_count, lower_price, upper_price, reasoning }, 'GENERAL');
+    // executeTool mengembalikan string 'DITOLAK: ...' untuk validasi gagal — bukan throw
+    if (typeof result === 'string' && result.startsWith('DITOLAK:')) {
+      return res.json({ ok: false, error: result });
+    }
+    broadcast({ type: 'grid_created', pair });
+    res.json({ ok: true, result });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+router.delete('/grids/:id', async (req, res) => {
+  try {
+    const result = await executeTool('close_grid', { grid_id: req.params.id }, 'GENERAL');
+    broadcast({ type: 'grid_closed', id: req.params.id });
+    res.json({ ok: true, result });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ─── Backtest ─────────────────────────────────────────────────────────────────
+
+router.post('/backtest', async (req, res) => {
+  const { pair, days, tf, stop_loss, take_profit, min_score } = req.body;
+  if (!pair) return res.json({ ok: false, error: 'pair wajib diisi' });
+
+  const VALID_TF = ['15m', '30m', '1h', '4h', '1d'];
+  const parsedDays = parseInt(days) || 30;
+  const parsedTf   = tf || '1h';
+  if (parsedDays < 1 || parsedDays > 365)   return res.json({ ok: false, error: 'days harus antara 1–365' });
+  if (!VALID_TF.includes(parsedTf))          return res.json({ ok: false, error: `tf harus salah satu dari: ${VALID_TF.join(', ')}` });
+
+  const sl = stop_loss   != null ? parseFloat(stop_loss)   : null;
+  const tp = take_profit != null ? parseFloat(take_profit) : null;
+  if (sl !== null && (sl < 0.1 || sl > 50)) return res.json({ ok: false, error: 'stop_loss harus antara 0.1%–50%' });
+  if (tp !== null && (tp < 0.1 || tp > 100)) return res.json({ ok: false, error: 'take_profit harus antara 0.1%–100%' });
+
+  try {
+    const { runBacktest } = require('../tools/backtest');
+    const result = await runBacktest({
+      pair      : pair.replace('-', '/'),
+      days      : parsedDays,
+      tf        : parsedTf,
+      stopLoss  : sl != null ? sl / 100 : undefined,
+      takeProfit: tp != null ? tp / 100 : undefined,
+      minScore  : Math.min(Math.max(parseInt(min_score) || 3, 1), 15),
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+router.post('/backtest/learn', async (req, res) => {
+  const { trades, stats, pair } = req.body;
+  if (!trades || !trades.length) return res.json({ ok: false, error: 'Tidak ada trade untuk dipelajari' });
+  try {
+    const { learnFromBacktest } = require('../lessons');
+    const result = learnFromBacktest(trades, { pair: pair || stats?.pair || '?', stats: stats || {} });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+router.get('/backtest/top-pairs', async (req, res) => {
+  const n = Math.min(parseInt(req.query.n) || 10, 30);
+  try {
+    const { getTopPairsByVolume } = require('../tools/backtest');
+    const { pairs, meta } = await getTopPairsByVolume(n);
+    res.json({ ok: true, pairs, meta });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+router.post('/backtest/auto', async (req, res) => {
+  const { pairs, days, tf, sl_values, tp_values, score_values } = req.body;
+  if (!pairs || !pairs.length) return res.json({ ok: false, error: 'pairs wajib diisi' });
+  try {
+    const { runAutoBacktest } = require('../tools/backtest');
+    const slValues    = (sl_values    || [5, 7, 10]).map(Number).filter(n => n > 0 && n < 100).slice(0, 8);
+    const tpValues    = (tp_values    || [10, 12, 15]).map(Number).filter(n => n > 0 && n < 100).slice(0, 8);
+    const scoreValues = (score_values || [3, 4]).map(Number).filter(n => n >= 1 && n <= 10).slice(0, 5);
+    const safePairs   = pairs.slice(0, 20); // maks 20 pair per run
+    if (!slValues.length || !tpValues.length || !scoreValues.length)
+      return res.json({ ok: false, error: 'Nilai SL/TP/skor tidak valid' });
+    logger.info(`[backtest/auto] ${safePairs.length} pairs × ${slValues.length} SL × ${tpValues.length} TP × ${scoreValues.length} score = ${safePairs.length * slValues.length * tpValues.length * scoreValues.length} kombinasi`);
+    const results = await runAutoBacktest({
+      pairs: safePairs,
+      days      : parseInt(days) || 30,
+      tf        : tf || '1h',
+      slValues,
+      tpValues,
+      scoreValues,
+    });
+    res.json({ ok: true, results, total: results.length });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+router.get('/market-health', async (req, res) => {
+  try {
+    const { getMarketHealth, invalidateCache } = require('../tools/marketHealth');
+    if (req.query.refresh === '1') invalidateCache();
+    const health = await getMarketHealth();
+    res.json({ ok: true, data: health });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+router.post('/lessons/repair', (req, res) => {
+  try {
+    const { cleanupLessons, getStats } = require('../lessons');
+    const result = cleanupLessons();
+    const stats  = getStats();
+    res.json({ ok: true, ...result, lessonCount: stats.lessonCount });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+router.post('/pause', (req, res) => {
+  if (req.app.locals.appState) req.app.locals.appState.paused = true;
+  broadcast({ type: 'bot_paused' });
+  res.json({ ok: true });
+});
+
+router.post('/resume', (req, res) => {
+  if (req.app.locals.appState) req.app.locals.appState.paused = false;
+  broadcast({ type: 'bot_resumed' });
+  res.json({ ok: true });
+});
+
+module.exports = { router, setBroadcast };

@@ -1,0 +1,625 @@
+const axios = require('axios');
+const { getConfig, llmConfig } = require('./config');
+const { getToolsForRole } = require('./tools/definitions');
+const { executeTool } = require('./tools/executor');
+const { buildSystemPrompt } = require('./prompt');
+const { sleep } = require('./utils/retry');
+const logger = require('./utils/logger');
+
+// ─── COMMAND: kumpulkan data dulu, LLM jawab tanpa tools ──────────────────────
+async function runCommandDirect(userMessage) {
+  const config = getConfig();
+
+  // Kumpulkan semua data konteks yang relevan
+  const contextParts = [];
+  try {
+    const balance = await executeTool('get_balance', {}, 'GENERAL');
+    contextParts.push(`SALDO:\n${balance}`);
+  } catch {}
+  try {
+    const positions = await executeTool('get_my_positions', {}, 'GENERAL');
+    contextParts.push(`POSISI AKTIF:\n${positions}`);
+  } catch {}
+  try {
+    const sentiment = await executeTool('get_sentiment', {}, 'GENERAL');
+    contextParts.push(`SENTIMEN MARKET:\n${String(sentiment).slice(0, 300)}`);
+  } catch {}
+
+  const contextBlock = contextParts.join('\n\n');
+
+  const systemPrompt = `Kamu adalah APEX, AI trading assistant untuk Indodax.
+Jawab pertanyaan user secara langsung, ringkas, dan dalam bahasa Indonesia.
+Gunakan data konteks di bawah untuk menjawab. Jangan meminta data tambahan.`;
+
+  const userPrompt = contextBlock
+    ? `DATA KONTEKS:\n${contextBlock}\n\nPERTANYAAN USER:\n${userMessage}`
+    : userMessage;
+
+  const messages = [{ role: 'user', content: userPrompt }];
+
+  let response;
+  try {
+    response = await callLLM({ systemPrompt, messages, tools: [], config });
+  } catch (err) {
+    logger.error(`[command] LLM error: ${err.message}`);
+    return 'Gagal mendapat respons dari AI.';
+  }
+
+  const textBlocks = (response.content || []).filter((b) => b.type === 'text');
+  return textBlocks.filter((b) => b.text).map((b) => b.text).join('\n').trim() || 'Tidak ada respons.';
+}
+
+// ─── Rule engine: hitung skor entry deterministik dari indikator ──────────────
+// Max 15 pts: 1H (RSI+MA+MACD+Vol+VWAP+ADX+BB=9) + 4H konfirmasi (MA+RSI+MACD=6)
+function calcEntryScore(ind1h, ind4h) {
+  if (!ind1h || ind1h.error) return { total: 0, max: 15, breakdown: ['1H N/A'] };
+
+  let total = 0;
+  const breakdown = [];
+
+  // ── 1H signals ──────────────────────────────────────────────────────────────
+  if (ind1h.rsi != null) {
+    if (ind1h.rsi < 35)      { total += 2; breakdown.push(`RSI ${ind1h.rsi.toFixed(1)}<35 +2`); }
+    else if (ind1h.rsi < 45) { total += 1; breakdown.push(`RSI ${ind1h.rsi.toFixed(1)}<45 +1`); }
+  }
+  if (ind1h.maSignal === 'bullish')              { total += 2; breakdown.push('MA1H bullish +2'); }
+  if (ind1h.macd?.trend === 'bullish momentum')  { total += 1; breakdown.push('MACD1H +1'); }
+  if ((ind1h.volume?.ratio ?? 0) > 1.5)          { total += 1; breakdown.push(`Vol ${(ind1h.volume.ratio).toFixed(1)}x +1`); }
+  if (ind1h.vwapSignal?.includes('di atas'))     { total += 1; breakdown.push('VWAP+ +1'); }
+
+  // ADX — kekuatan trend (pair ranging = signal MA tidak reliable)
+  if (ind1h.adx?.adx != null) {
+    if (ind1h.adx.adx >= 25 && ind1h.adx.pdi > ind1h.adx.mdi) {
+      total += 2; breakdown.push(`ADX ${ind1h.adx.adx.toFixed(0)} uptrend +2`);
+    } else if (ind1h.adx.adx >= 20) {
+      total += 1; breakdown.push(`ADX ${ind1h.adx.adx.toFixed(0)} weak trend +1`);
+    }
+    // ADX < 20: 0 poin — pair ranging, sinyal tidak reliable
+  }
+
+  // Bollinger Bands — harga dekat lower band = oversold
+  if (ind1h.bb?.lower != null && ind1h.bb?.upper != null && ind1h.lastClose != null) {
+    const bbRange = ind1h.bb.upper - ind1h.bb.lower;
+    if (bbRange > 0) {
+      const bbPos = (ind1h.lastClose - ind1h.bb.lower) / bbRange;
+      if (bbPos < 0.2) { total += 1; breakdown.push(`BB lower bounce +1`); }
+    }
+  }
+
+  // ── 4H confirmation ─────────────────────────────────────────────────────────
+  if (ind4h && !ind4h.error) {
+    if (ind4h.maSignal === 'bullish')             { total += 2; breakdown.push('MA4H bullish +2'); }
+    // RSI 4H: zona 35-60 = bullish tanpa overbought (lebih diskriminatif dari < 70)
+    if (ind4h.rsi != null && ind4h.rsi >= 35 && ind4h.rsi < 60) {
+      total += 2; breakdown.push(`RSI4H ${ind4h.rsi.toFixed(1)} zona bullish +2`);
+    } else if (ind4h.rsi != null && ind4h.rsi < 35) {
+      total += 1; breakdown.push(`RSI4H ${ind4h.rsi.toFixed(1)} oversold +1`);
+    }
+    if (ind4h.macd?.trend === 'bullish momentum') { total += 2; breakdown.push('MACD4H +2'); }
+  }
+
+  return { total, max: 15, breakdown };
+}
+
+// Amount sizing dari skor (fallback jika tidak ada Kelly data)
+function _scoreToAmount(score, config) {
+  const min = config.minDeploymentIDR || Math.round(config.maxDeploymentIDR * 0.5);
+  const max = config.maxDeploymentIDR;
+  if (score >= 8) return max;
+  if (score >= 6) return Math.round(min + (max - min) * 0.75);
+  return min;
+}
+
+// ─── SCREENER: hardcoded data collection, LLM hanya untuk keputusan ──────────
+async function runScreenerDirect(config, extraContext = '') {
+  const { detectMarketRegime, getIndicators, formatIndicatorsForLLM } = require('./tools/indicators');
+  const { getBTCFundingRate } = require('./tools/sentiment');
+  const { getPairStatsRecent } = require('./lessons');
+
+  // ── Pre-step: paralel — regime 1D + BTC 1H momentum + funding rate ──────────
+  logger.info('[screener] Pre-step: regime, BTC 1H, funding rate');
+  const [regimeResult, btc1hResult, fundingResult] = await Promise.allSettled([
+    detectMarketRegime('BTC/IDR'),
+    getIndicators('BTC/IDR', '1h'),
+    getBTCFundingRate(),
+  ]);
+
+  const regime  = regimeResult.status  === 'fulfilled' ? regimeResult.value  : { regime: 'UNKNOWN', reason: 'fetch gagal' };
+  const btc1h   = btc1hResult.status   === 'fulfilled' ? btc1hResult.value   : null;
+  const funding = fundingResult.status === 'fulfilled' ? fundingResult.value : null;
+
+  logger.info(`[screener] Regime: ${regime.regime} — ${regime.reason}`);
+  if (funding) logger.info(`[screener] Funding rate BTC: ${funding.ratePercent} (${funding.signal})`);
+
+  // ── BTC 1H Crash Guard — block semua entry jika BTC sedang crash ─────────────
+  // Kondisi: MA bearish AND RSI < 38 (downtrend kuat jangka pendek)
+  // Tambahan: funding VERY_POSITIVE juga blokir (pasar terlalu long, risiko dump)
+  const btc1hCrash = btc1h && !btc1h.error
+    && btc1h.maSignal === 'bearish'
+    && btc1h.rsi != null && btc1h.rsi < 38;
+  const fundingBlock = funding && funding.signal === 'VERY_POSITIVE'; // >0.03% = pump bubble
+
+  if (btc1hCrash) {
+    const info = `RSI=${btc1h.rsi.toFixed(1)}, MA=${btc1h.maSignal}, MACD=${btc1h.macd?.trend || 'N/A'}`;
+    logger.warn(`[screener] BTC 1H crash guard aktif (${info}) — semua entry diblokir`);
+    return `SCREENER skip: BTC/IDR 1H downtrend kuat (${info}). Entry semua pair ditahan — tunggu BTC stabil.`;
+  }
+  if (fundingBlock) {
+    logger.warn(`[screener] Funding rate block aktif (${funding.ratePercent}) — risiko long squeeze tinggi`);
+    return `SCREENER skip: Funding rate BTC ${funding.ratePercent} (${funding.signal}). ${funding.advice}`;
+  }
+
+  // ── Pre-step: Pair stats untuk Kelly sizing ──────────────────────────────────
+  let pairStats = [];
+  try {
+    pairStats = getPairStatsRecent(30);
+  } catch (err) {
+    logger.warn(`[screener] getPairStats gagal: ${err.message}`);
+  }
+
+  // Langkah 1: ambil kandidat
+  logger.info('[screener] Langkah 1: ambil top candidates');
+  let candidatesRaw;
+  try {
+    candidatesRaw = await executeTool('get_top_candidates', { limit: 5, regime1D: regime.regime }, 'SCREENER');
+  } catch (err) {
+    logger.error(`[screener] get_top_candidates gagal: ${err.message}`);
+    return 'Gagal ambil kandidat.';
+  }
+
+  // Parse nama pair dari hasil (format: "1. XRP/IDR\n   Harga...")
+  const pairMatches = [...String(candidatesRaw).matchAll(/\d+\.\s+(\S+\/IDR)/g)];
+  const topPairs = pairMatches.slice(0, 3).map((m) => m[1]);
+
+  if (!topPairs.length) {
+    logger.info('[screener] Tidak ada kandidat ditemukan, skip siklus ini.');
+    return 'Tidak ada kandidat.';
+  }
+
+  // Langkah 2: ambil indikator 1H dan 4H untuk tiap pair
+  logger.info(`[screener] Langkah 2: ambil indikator 1H+4H untuk ${topPairs.join(', ')}`);
+  const indicatorResults = [];
+  for (const pair of topPairs) {
+    let ind1h = null;
+    let ind4h = null;
+    try {
+      ind1h = await getIndicators(pair, '1h');
+      logger.info(`[screener] Indikator 1H ${pair} OK`);
+    } catch (err) {
+      logger.warn(`[screener] Indikator 1H ${pair} gagal: ${err.message}`);
+    }
+    try {
+      ind4h = await getIndicators(pair, '4h');
+      logger.info(`[screener] Indikator 4H ${pair} OK`);
+    } catch (err) {
+      logger.warn(`[screener] Indikator 4H ${pair} gagal: ${err.message}`);
+    }
+    indicatorResults.push({ pair, ind1h, ind4h });
+  }
+
+  // ── Kelly sizing helper ──────────────────────────────────────────────────────
+  function _kellySuggest(pair) {
+    const stat = pairStats.find((s) => s.pair === pair);
+    if (!stat || stat.total < 5) return null;
+    const wr = stat.winRate || 0;
+    const min = config.minDeploymentIDR || Math.round(config.maxDeploymentIDR * 0.5);
+    const max = config.maxDeploymentIDR;
+    if (wr >= 0.65) return { amount: max,                                       label: 'PENUH', wr };
+    if (wr >= 0.50) return { amount: Math.round(min + (max - min) * 0.75),      label: '75%',   wr };
+    if (wr >= 0.40) return { amount: min,                                        label: 'MIN',   wr };
+    return { amount: min, label: 'HINDARI', wr };
+  }
+
+  // ── Langkah 3: Rule engine — skor entry deterministik ────────────────────────
+  logger.info('[screener] Langkah 3: Rule engine scoring');
+
+  // Naikkan threshold 1 poin saat BEAR
+  const regimePenalty = regime.regime === 'BEAR' ? 1 : 0;
+  const threshold     = (config.minEntryScore ?? 5) + regimePenalty;
+
+  const scored = indicatorResults.map(({ pair, ind1h, ind4h }) => ({
+    pair, ind1h, ind4h, entryScore: calcEntryScore(ind1h, ind4h),
+  }));
+
+  scored.forEach(({ pair, entryScore }) =>
+    logger.info(`[screener] ${pair} score: ${entryScore.total}/${entryScore.max} — ${entryScore.breakdown.join(', ')}`),
+  );
+
+  const qualified = scored
+    .filter(({ entryScore }) => entryScore.total >= threshold)
+    .sort((a, b) => b.entryScore.total - a.entryScore.total);
+
+  if (!qualified.length) {
+    const summary = scored.map(({ pair, entryScore }) => `${pair}:${entryScore.total}pts`).join(' | ');
+    logger.info(`[screener] Tidak ada pair lolos rule engine (threshold ${threshold}) — skip`);
+    return `SCREENER skip: tidak ada kandidat yang memenuhi skor entry (threshold: ${threshold}/15). [${summary}]`;
+  }
+
+  // ── Langkah 4: LLM veto check — hanya untuk pair terbaik ────────────────────
+  const best    = qualified[0];
+  const kelly   = _kellySuggest(best.pair);
+  // HINDARI: WR < 40% — pakai minimum deployment, bukan score-based (score bisa tinggi walau WR rendah)
+  const amount  = kelly?.label === 'HINDARI'
+    ? (config.minDeploymentIDR || Math.round(config.maxDeploymentIDR * 0.5))
+    : (kelly?.amount ?? _scoreToAmount(best.entryScore.total, config));
+
+  const kellyInfo = kelly
+    ? `Kelly: ${kelly.label} (WR ${(kelly.wr * 100).toFixed(0)}%, ${pairStats.find(s => s.pair === best.pair)?.total ?? 0} trades)`
+    : 'Kelly: belum cukup data historis';
+
+  const fundingLine = funding
+    ? `Funding Rate BTC: ${funding.ratePercent} (${funding.signal}) — ${funding.advice}`
+    : '';
+
+  const vetoPrompt = `PAIR LOLOS RULE ENGINE — VETO CHECK
+
+Pair   : ${best.pair}
+Skor   : ${best.entryScore.total}/${best.entryScore.max} (threshold: ${threshold})
+Sinyal : ${best.entryScore.breakdown.join(' | ')}
+Regime : ${regime.regime} — ${regime.reason}
+${fundingLine}
+${kellyInfo} → amount: Rp ${amount.toLocaleString('id-ID')}
+
+INDIKATOR 1H:
+${best.ind1h && !best.ind1h.error ? formatIndicatorsForLLM(best.ind1h) : '1H: N/A'}
+
+INDIKATOR 4H:
+${best.ind4h && !best.ind4h.error ? formatIndicatorsForLLM(best.ind4h) : '4H: N/A'}
+
+TUGASMU (pilih salah satu):
+1. Ada alasan kontekstual/fundamental untuk TIDAK entry? → tulis "VETO: [alasan singkat]" dan BERHENTI.
+2. Tidak ada keberatan → LANGSUNG panggil place_buy_order:
+   - pair: "${best.pair}"
+   - amount_idr: ${amount}
+   - reasoning: jelaskan sinyal yang terlihat (min 20 karakter)
+   JANGAN isi stop_loss_percent atau take_profit_percent.`;
+
+  const systemPrompt = buildSystemPrompt('SCREENER', extraContext);
+  const tools        = getToolsForRole('SCREENER').filter((t) => t.name === 'place_buy_order');
+  const messages     = [{ role: 'user', content: vetoPrompt }];
+  const sessionLocks = new Set();
+
+  logger.info(`[screener] Langkah 4: LLM veto check — ${best.pair} (score ${best.entryScore.total}/${best.entryScore.max})`);
+
+  for (let iteration = 1; iteration <= 2; iteration++) {
+    let response;
+    try {
+      response = await callLLM({ systemPrompt, messages, tools, config });
+    } catch (err) {
+      logger.error(`[screener] LLM error: ${err.message}`);
+      return `SCREENER gagal: ${err.message}`;
+    }
+
+    const { content = [] } = response;
+    const textBlocks = content.filter((b) => b.type === 'text');
+    const toolBlocks = content.filter((b) => b.type === 'tool_use');
+
+    for (const block of textBlocks) {
+      if (block.text?.trim()) logger.info(`[screener] LLM: ${block.text.slice(0, 200)}`);
+    }
+
+    // LLM memilih VETO — tidak ada tool call
+    if (!toolBlocks.length) {
+      const finalText = textBlocks.filter((b) => b.text).map((b) => b.text.trim()).join('\n').trim();
+      logger.info(`[screener] VETO / skip: ${finalText.length > 200 ? finalText.slice(0, 200) + '…' : finalText}`);
+      return finalText;
+    }
+
+    messages.push({ role: 'assistant', content });
+
+    const toolResults = [];
+    for (const tool of toolBlocks) {
+      if (tool.name === 'place_buy_order') {
+        const pair = tool.input?.pair;
+        if (pair && sessionLocks.has(`buy_${pair}`)) {
+          toolResults.push({ type: 'tool_result', tool_use_id: tool.id, content: `DITOLAK: buy ${pair} sudah dilakukan` });
+          continue;
+        }
+        if (pair) sessionLocks.add(`buy_${pair}`);
+      }
+      const inputStr = JSON.stringify(tool.input || {});
+      logger.info(`[screener] Tool: ${tool.name}(${inputStr.length > 80 ? inputStr.slice(0, 80) + '…' : inputStr})`);
+      let result;
+      try {
+        result = await executeTool(tool.name, tool.input || {}, 'SCREENER');
+      } catch (err) {
+        result = `Error: ${err.message}`;
+      }
+      logger.info(`[screener] Result: ${String(result).slice(0, 150)}`);
+      toolResults.push({ type: 'tool_result', tool_use_id: tool.id, content: String(result) });
+    }
+    messages.push({ role: 'user', content: toolResults });
+  }
+
+  return 'SCREENER selesai.';
+}
+
+async function runAgent(role = 'GENERAL', userMessage = '', extraContext = '') {
+  const config = getConfig();
+
+  // SCREENER pakai flow hardcoded — tidak bergantung LLM untuk urutan tool calls
+  if (role === 'SCREENER' && !userMessage) {
+    return runScreenerDirect(config, extraContext);
+  }
+
+  const tools = getToolsForRole(role);
+  const systemPrompt = buildSystemPrompt(role, extraContext);
+  const sessionLocks = new Set();
+
+  const messages = [];
+  if (userMessage) {
+    messages.push({ role: 'user', content: userMessage });
+  } else {
+    // Default trigger per role
+    const defaultMessages = {
+      SCREENER: 'Jalankan siklus screening. Cari pair terbaik dan deploy jika kondisi memenuhi kriteria.',
+      MANAGER: 'Cek semua posisi aktif. Evaluasi apakah perlu exit atau tetap hold.',
+      GENERAL: 'Siap menerima perintah.',
+    };
+    messages.push({ role: 'user', content: defaultMessages[role] || 'Mulai.' });
+  }
+
+  logger.info(`[agent] Menjalankan ${role} agent`);
+
+  // Data sesi — simpan hasil candidates agar bisa di-inject ulang saat LLM looping
+  const sessionData = {};
+  // Tools yang tersedia per iterasi — bisa dikurangi setelah tool tertentu dipanggil
+  let activeTools = [...tools];
+
+  // Deduplication: catat tool+args yang sudah dipanggil agar tidak looping
+  const calledToolKeys = new Map(); // key -> call count
+
+  for (let iteration = 1; iteration <= config.maxIterations; iteration++) {
+    logger.info(`[agent] Iterasi ${iteration}/${config.maxIterations}`);
+
+    let response;
+    try {
+      response = await callLLM({ systemPrompt, messages, tools: activeTools, config });
+    } catch (err) {
+      logger.error(`[agent] LLM error: ${err.message}`);
+      await sleep(2000);
+      continue;
+    }
+
+    const { content = [], stop_reason } = response;
+    if (!response.content || content.length === 0) {
+      logger.warn(`[agent] LLM response kosong (stop_reason=${stop_reason}) — retry`);
+      await sleep(1000);
+      continue;
+    }
+
+    // Kumpulkan text dan tool_use dari response
+    const textBlocks = content.filter((b) => b.type === 'text');
+    const toolBlocks = content.filter((b) => b.type === 'tool_use');
+
+    // Log text dari LLM
+    for (const block of textBlocks) {
+      if (block.text?.trim()) {
+        const t = block.text;
+        logger.info(`[agent] LLM: ${t.length > 200 ? t.slice(0, 200) + '…' : t}`);
+      }
+    }
+
+    // Kalau tidak ada tool call, loop selesai
+    if (!toolBlocks.length) {
+      const finalText = textBlocks.filter((b) => b.text).map((b) => b.text).join('\n').trim();
+      logger.info(`[agent] ${role} selesai${finalText ? `: ${finalText}` : ''}`);
+      return finalText;
+    }
+
+    // Tambah assistant message ke history
+    messages.push({ role: 'assistant', content });
+
+    // Eksekusi semua tool call
+    const toolResults = [];
+    for (const tool of toolBlocks) {
+
+      // ── Hard lock: get_top_candidates hanya boleh 1x per sesi SCREENER ──────
+      if (role === 'SCREENER' && tool.name === 'get_top_candidates') {
+        if (sessionLocks.has('get_top_candidates')) {
+          // Seharusnya tidak tercapai karena tool sudah dihapus dari activeTools,
+          // tapi jaga-jaga kalau model hallucinate tool call
+          logger.warn('[agent] get_top_candidates dipanggil lagi — DIBLOKIR');
+          const topPair = sessionData.topPair || 'XRP/IDR';
+          toolResults.push({
+            type: 'tool_result',
+            tool_use_id: tool.id,
+            content: `DITOLAK. Panggil get_technical_indicators({"pair":"${topPair}","timeframe":"1h"}) sekarang.`,
+          });
+          continue;
+        }
+        sessionLocks.add('get_top_candidates');
+      }
+
+      // ── Hard lock: get_technical_indicators maks 3x per sesi ────────────────
+      if (role === 'SCREENER' && tool.name === 'get_technical_indicators') {
+        sessionData.indicatorCount = (sessionData.indicatorCount || 0) + 1;
+        if (sessionData.indicatorCount > 3) {
+          logger.warn('[agent] get_technical_indicators >3x — DIBLOKIR');
+          toolResults.push({
+            type: 'tool_result',
+            tool_use_id: tool.id,
+            content: 'DITOLAK: sudah 3x get_technical_indicators. Tidak ada kandidat yang lolos. BERHENTI sekarang dan tulis kesimpulan.',
+          });
+          continue;
+        }
+      }
+
+      // ── Deduplication: blokir tool+args yang persis sama dipanggil >2x ────────
+      // Keyed by name+args agar tools yang sama dengan args berbeda tidak saling blokir
+      const toolKey = `${tool.name}:${JSON.stringify(tool.input || {})}`;
+      const callCount = (calledToolKeys.get(toolKey) || 0) + 1;
+      calledToolKeys.set(toolKey, callCount);
+      if (callCount > 2) {
+        logger.warn(`[agent] ${tool.name} dipanggil ${callCount}x dengan args sama — DIBLOKIR, paksa text response`);
+        toolResults.push({
+          type: 'tool_result',
+          tool_use_id: tool.id,
+          content: `DITOLAK: tool ini sudah dipanggil ${callCount - 1}x dengan argumen yang sama dan hasilnya tidak berubah. Kamu HARUS memberikan jawaban teks sekarang berdasarkan data yang sudah kamu terima. Jangan panggil tool apapun lagi.`,
+        });
+        // Hapus tool dari activeTools hanya jika SEMUA arg-variant sudah >2x
+        // (jangan blokir tool lain yang belum pernah dipanggil)
+        continue;
+      }
+
+      // ── Hard lock: place_buy_order 1x per pair per sesi ──────────────────────
+      if (tool.name === 'place_buy_order') {
+        const pair = tool.input?.pair;
+        if (pair && sessionLocks.has(`buy_${pair}`)) {
+          logger.warn(`[agent] place_buy_order ${pair} di-lock dalam sesi ini`);
+          toolResults.push({ type: 'tool_result', tool_use_id: tool.id, content: `DITOLAK: buy ${pair} sudah dilakukan dalam sesi ini` });
+          continue;
+        }
+        if (pair) sessionLocks.add(`buy_${pair}`);
+      }
+
+      const agentInputStr = JSON.stringify(tool.input || {});
+      logger.info(`[agent] Tool: ${tool.name}(${agentInputStr.length > 80 ? agentInputStr.slice(0, 80) + '…' : agentInputStr})`);
+
+      let result;
+      try {
+        result = await executeTool(tool.name, tool.input || {}, role);
+      } catch (err) {
+        result = `Error: ${err.message}`;
+        logger.error(`[agent] Tool ${tool.name} error: ${err.message}`);
+      }
+
+      // Simpan top pair dan hapus get_top_candidates dari tools aktif
+      if (tool.name === 'get_top_candidates') {
+        const match = String(result).match(/1\.\s+(\S+\/IDR)/);
+        if (match && !sessionData.topPair) sessionData.topPair = match[1];
+        // Hapus dari activeTools agar model tidak bisa memanggilnya lagi
+        activeTools = activeTools.filter((t) => t.name !== 'get_top_candidates');
+        logger.info(`[agent] get_top_candidates dihapus dari tools aktif — top pair: ${sessionData.topPair || '?'}`);
+      }
+
+      const agentResultStr = String(result);
+      logger.info(`[agent] Tool result: ${agentResultStr}`);
+      toolResults.push({ type: 'tool_result', tool_use_id: tool.id, content: String(result) });
+    }
+
+    // Tambah tool results ke history
+    messages.push({ role: 'user', content: toolResults });
+  }
+
+  logger.warn(`[agent] ${role} mencapai batas iterasi ${config.maxIterations}`);
+  return `Agent ${role} mencapai batas iterasi.`;
+}
+
+async function callLLM({ systemPrompt, messages, tools, config }) {
+  // Determine provider
+  const useOpenRouter = !!llmConfig.openrouterKey;
+  const useLmStudio = !!llmConfig.lmStudioUrl;
+
+  if (!useOpenRouter && !useLmStudio) {
+    throw new Error('Tidak ada LLM provider yang dikonfigurasi. Set OPENROUTER_API_KEY atau LM_STUDIO_BASE_URL di .env');
+  }
+
+  const baseUrl = useLmStudio && !useOpenRouter
+    ? `${llmConfig.lmStudioUrl}/chat/completions`
+    : 'https://openrouter.ai/api/v1/chat/completions';
+
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(useOpenRouter ? { 'Authorization': `Bearer ${llmConfig.openrouterKey}` } : {}),
+  };
+
+  // Format untuk OpenRouter/OpenAI-compatible
+  // System prompt harus masuk ke messages[0] — bukan field terpisah (itu format Anthropic)
+  const messagesWithSystem = [
+    { role: 'system', content: systemPrompt },
+    ...messages,
+  ];
+
+  const mappedTools = tools.map((t) => ({
+    type: 'function',
+    function: {
+      name: t.name,
+      description: t.description,
+      parameters: t.input_schema,
+    },
+  }));
+
+  const body = {
+    model: config.model,
+    temperature: config.temperature,
+    max_tokens: config.maxTokens,
+    messages: messagesWithSystem,
+    ...(mappedTools.length ? { tools: mappedTools, tool_choice: 'auto' } : {}),
+  };
+
+  try {
+    const res = await axios.post(baseUrl, body, { headers, timeout: 60000 });
+    return parseOpenAIResponse(res.data);
+  } catch (err) {
+    const status = err?.response?.status;
+    const errBody = JSON.stringify(err?.response?.data || {}).slice(0, 300);
+    logger.error(`[agent] LLM error detail — status: ${status} | model: ${body.model} | body: ${errBody}`);
+
+    // Fallback ke model gratis via OpenRouter — termasuk network errors (status=undefined)
+    // Selalu gunakan OpenRouter untuk fallback (model fallback adalah OpenRouter model ID)
+    if (!status || status >= 500 || status === 429) {
+      if (!llmConfig.openrouterKey) {
+        logger.warn('[agent] Fallback dilewati — OPENROUTER_API_KEY tidak dikonfigurasi');
+        throw err;
+      }
+      logger.warn(`[agent] Provider error (${status}), fallback ke ${config.fallbackModel} via OpenRouter`);
+      body.model = config.fallbackModel;
+      const fallbackUrl = 'https://openrouter.ai/api/v1/chat/completions';
+      const fallbackHeaders = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${llmConfig.openrouterKey}` };
+      try {
+        const fallbackRes = await axios.post(fallbackUrl, body, { headers: fallbackHeaders, timeout: 60000 });
+        return parseOpenAIResponse(fallbackRes.data);
+      } catch (fallbackErr) {
+        const fs = fallbackErr?.response?.status;
+        const fb = JSON.stringify(fallbackErr?.response?.data || {}).slice(0, 300);
+        logger.error(`[agent] Fallback juga gagal — status: ${fs} | body: ${fb}`);
+        throw fallbackErr;
+      }
+    }
+    throw err;
+  }
+}
+
+function parseOpenAIResponse(data) {
+  const choice = data.choices?.[0];
+  if (!choice) throw new Error('LLM response kosong');
+
+  const msg = choice.message;
+  if (!msg) throw new Error('LLM response tidak memiliki message field');
+  const stop_reason = choice.finish_reason;
+
+  // Convert ke format Anthropic-like untuk konsistensi internal
+  const content = [];
+
+  if (msg.content) {
+    content.push({ type: 'text', text: msg.content });
+  }
+
+  if (msg.tool_calls?.length) {
+    for (const tc of msg.tool_calls) {
+      if (!tc.function) {
+        logger.warn(`[agent] tool_call tanpa function field: ${JSON.stringify(tc)}`);
+        continue;
+      }
+      let input = {};
+      try {
+        input = JSON.parse(tc.function.arguments || '{}');
+      } catch {
+        // Coba repair JSON
+        try {
+          input = JSON.parse((tc.function.arguments || '{}').replace(/,\s*}/, '}').replace(/,\s*]/, ']'));
+        } catch {
+          logger.warn(`[agent] Gagal parse tool args: ${tc.function.arguments}`);
+        }
+      }
+      // tc.id bisa undefined dari beberapa OpenRouter model — generate fallback agar message history valid
+      const toolId = tc.id || `tool_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      content.push({ type: 'tool_use', id: toolId, name: tc.function.name, input });
+    }
+  }
+
+  return { content, stop_reason };
+}
+
+module.exports = { runAgent, runCommandDirect };

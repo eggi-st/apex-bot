@@ -1,0 +1,542 @@
+/**
+ * bot/scheduler.js — Shared bot scheduler untuk index.js dan server.js.
+ *
+ * FIX BUG-3: Sebelumnya index.js dan server.js masing-masing punya salinan
+ * exit poller yang INDEPENDEN (variabel _processingPairs, _trailingConfirm,
+ * _streamUnsubs terpisah). Jika keduanya aktif bersamaan, bisa terjadi double-sell.
+ *
+ * Fix: Semua state scheduler ada di sini (satu instance per proses).
+ * index.js dan server.js cukup memanggil createScheduler() dan start().
+ *
+ * Penggunaan:
+ *   const { createScheduler } = require('./bot/scheduler');
+ *   const sched = createScheduler({ appState, broadcast });
+ *   await sched.start();
+ *   // saat shutdown:
+ *   sched.stop();
+ */
+
+'use strict';
+
+const cron       = require('node-cron');
+const priceStream = require('../utils/priceStream');
+const logger     = require('../utils/logger');
+const { sleep }  = require('../utils/retry');
+
+const { getConfig, isDryRun }          = require('../config');
+const { runAgent }                      = require('../agent');
+const {
+  getPositions, updatePositionPrice, checkExitConditions,
+  activateTrailingTp, activateBreakeven, clearSessionLocks,
+  markLadderTierHit,
+} = require('../state');
+const { executeTool }                   = require('../tools/executor');
+const { getTicker }                     = require('../tools/exchange');
+const { monitorGrids }                  = require('../tools/grid');
+const { getStats }                      = require('../lessons');
+const { getBalance }                    = require('../tools/exchange');
+const { recordEquityPeak }              = require('../state');
+const { createBackup, pruneOldBackups } = require('../scripts/backup');
+
+/**
+ * Factory — buat satu instance scheduler per proses.
+ *
+ * @param {object}   opts
+ * @param {object}   opts.appState    - { paused, isRunning } — di-mutasi dari Telegram
+ * @param {function} [opts.broadcast] - WebSocket broadcast (opsional, hanya dari server.js)
+ * @param {function} [opts.notify]    - Telegram notify (opsional, untuk laporan & alert)
+ * @param {number}   [opts.startDelayMs] - delay sebelum screener pertama (default 0)
+ */
+function createScheduler({ appState, broadcast = null, notify = null, startDelayMs = 0 }) {
+  const _emit = broadcast || (() => {});  // no-op jika tidak ada WebSocket
+
+  // ── State EXIT POLLER — satu per proses, tidak duplikasi ─────────────────
+  /** pair → { triggeredAt, positionId } — pending trailing TP confirmation */
+  const _trailingConfirmPending = new Map();
+  const TRAILING_CONFIRM_MS     = 10000; // 10 detik konfirmasi sebelum eksekusi
+
+  /** pair → { triggeredAt, positionId } — pending breakeven confirmation (60s window) */
+  const _breakevenConfirmPending = new Map();
+  const BREAKEVEN_CONFIRM_MS     = 60000; // 60 detik — cegah spike singkat memicu BE
+
+  /** pair → fungsi unsubscribe priceStream */
+  const _streamUnsubs = new Map();
+
+  /** Lock agar satu pair tidak diproses paralel di exit poller */
+  const _processingPairs = new Set();
+
+  /** Pair yang sudah dapat notifikasi breakeven — reset saat posisi tutup */
+  const _notifiedBreakeven = new Set();
+
+  /** Cooldown notifikasi screener block — { reason: lastSentMs } agar tidak spam */
+  const _screenerBlockNotified = new Map();
+  const SCREENER_BLOCK_COOLDOWN_MS = 4 * 3600 * 1000; // 4 jam
+
+  /** cronTask[] — untuk cleanup saat stop() */
+  const _cronTasks = [];
+
+  // ── Exit poller — dipanggil setiap tick harga dari priceStream ──────────
+
+  async function _onPriceTick(price, pair) {
+    if (appState.paused)            return;
+    if (_processingPairs.has(pair)) return;
+    _processingPairs.add(pair);
+
+    try {
+      const config  = getConfig();
+      const updated = updatePositionPrice(pair, price);
+      if (!updated) {
+        // Posisi sudah tutup — unsubscribe otomatis
+        _unsubscribePair(pair);
+        return;
+      }
+
+      // Broadcast update harga ke dashboard (hanya server.js)
+      _emit({ type: 'position_update', data: updated });
+
+      // Breakeven confirmation window (60 detik)
+      // Setelah BE aktif (dari disk), kirim notifikasi sekali
+      if (updated.breakevenActive && !_notifiedBreakeven.has(pair)) {
+        _breakevenConfirmPending.delete(pair); // sudah aktif, bersihkan pending
+        _notifiedBreakeven.add(pair);
+        const pnlPct = (updated.pnlPercent * 100).toFixed(2);
+        const msg = `🛡 Breakeven aktif: *${pair}*\nSL dipindah ke harga entry (${isDryRun ? '[DRY-RUN] ' : ''}0%)\nPnL saat ini: +${pnlPct}%`;
+        logger.info(`[exit-poll] Breakeven notifikasi dikirim: ${pair}`);
+        if (notify) Promise.resolve(notify(msg)).catch(() => {});
+      } else if (!updated.breakevenActive) {
+        const cfg = getConfig();
+        const breakevenTrigger = cfg.breakevenTrigger ?? 0.025;
+        if (updated.pnlPercent >= breakevenTrigger) {
+          // Harga di atas threshold — mulai atau lanjutkan penghitungan
+          const pending = _breakevenConfirmPending.get(pair);
+          if (!pending || pending.positionId !== updated.id) {
+            _breakevenConfirmPending.set(pair, { triggeredAt: Date.now(), positionId: updated.id });
+            logger.info(`[exit-poll] Breakeven pending ${pair} @ pnl ${(updated.pnlPercent * 100).toFixed(2)}% — tunggu ${BREAKEVEN_CONFIRM_MS / 1000}s`);
+          } else if (Date.now() - pending.triggeredAt >= BREAKEVEN_CONFIRM_MS) {
+            // Sudah 60 detik di atas threshold — aktifkan
+            _breakevenConfirmPending.delete(pair);
+            activateBreakeven(pair);
+            logger.info(`[exit-poll] Breakeven dikonfirmasi ${pair} setelah ${BREAKEVEN_CONFIRM_MS / 1000}s — SL dipindah ke 0%`);
+          }
+        } else {
+          // Harga turun kembali di bawah threshold — reset pending
+          if (_breakevenConfirmPending.has(pair)) {
+            _breakevenConfirmPending.delete(pair);
+            logger.info(`[exit-poll] Breakeven pending dibatalkan ${pair} — harga turun ke ${(updated.pnlPercent * 100).toFixed(2)}%`);
+          }
+        }
+      }
+
+      // Aktifkan trailing TP jika threshold tercapai.
+      // Saat tpLadder aktif: hanya aktifkan setelah SEMUA tier ladder selesai.
+      const _ladder = config.tpLadder;
+      const _ladderEnabled = Array.isArray(_ladder) && _ladder.length > 0;
+      const _ladderComplete = !_ladderEnabled || (updated.tpLadderHit ?? 0) >= _ladder.length;
+      if (!updated.trailingTpActive && _ladderComplete && updated.pnlPercent >= (config.trailingTpTrigger ?? 0.08)) {
+        activateTrailingTp(pair, price);
+        logger.info(`[exit-poll] Trailing TP aktif: ${pair} @ ${(updated.pnlPercent * 100).toFixed(2)}%`);
+        const msg = `📈 Trailing TP aktif: *${pair}*\nPnL saat ini: +${(updated.pnlPercent * 100).toFixed(2)}%\nBot akan jual jika turun ${((config.trailingTpRetracement ?? 0.025) * 100).toFixed(1)}% dari puncak`;
+        if (notify) Promise.resolve(notify(msg)).catch(() => {});
+      }
+
+      const exits = checkExitConditions(updated, config);
+      if (!exits.length) {
+        _trailingConfirmPending.delete(pair);
+        return;
+      }
+
+      const trigger = exits[0];
+
+      // TP Ladder — jual sebagian bertahap, posisi tetap terbuka sampai tier terakhir
+      if (trigger.trigger === 'LADDER_TP') {
+        _trailingConfirmPending.delete(pair);
+        logger.info(`[exit-poll] LADDER_TP tier ${trigger.tierNum}/${trigger.totalTiers} ${pair}: ${trigger.reason}`);
+        const result = await executeTool('place_partial_sell', {
+          pair,
+          reason    : trigger.reason,
+          isLadder  : true,
+          tierIndex : trigger.tierIndex,
+          tierNum   : trigger.tierNum,
+          totalTiers: trigger.totalTiers,
+          fraction  : trigger.fraction,
+          isLastTier: trigger.isLastTier,
+        }, 'EXIT_POLL');
+        if (typeof result !== 'string' || !result.startsWith('DITOLAK:')) {
+          _emit({ type: 'trade', action: 'partial_sell', pair, result });
+        } else {
+          logger.warn(`[exit-poll] Ladder TP ${pair} tier ${trigger.tierNum} ditolak: ${result}`);
+        }
+        return; // posisi masih aktif
+      }
+
+      // Partial TP (legacy) — jual sebagian, posisi tetap terbuka
+      if (trigger.trigger === 'PARTIAL_TP') {
+        _trailingConfirmPending.delete(pair);
+        logger.info(`[exit-poll] PARTIAL_TP ${pair}: ${trigger.reason}`);
+        const result = await executeTool('place_partial_sell', { pair, reason: trigger.reason }, 'EXIT_POLL');
+        // Hanya broadcast jika sell benar-benar terjadi (bukan DITOLAK karena lock)
+        if (typeof result !== 'string' || !result.startsWith('DITOLAK:')) {
+          _emit({ type: 'trade', action: 'partial_sell', pair, result });
+        } else {
+          logger.warn(`[exit-poll] Partial sell ${pair} ditolak executor — tidak broadcast: ${result}`);
+        }
+        return; // jangan unsubscribe — posisi masih aktif
+      }
+
+      // Trailing TP: tunggu 10 detik konfirmasi untuk filter spike palsu
+      if (trigger.trigger === 'TRAILING_TP') {
+        const pending = _trailingConfirmPending.get(pair);
+        if (!pending || pending.positionId !== updated.id) {
+          _trailingConfirmPending.set(pair, {
+            triggeredAt: Date.now(),
+            positionId : updated.id,
+            reason     : trigger.reason,
+          });
+          logger.info(`[exit-poll] Trailing TP pending ${pair} — tunggu ${TRAILING_CONFIRM_MS / 1000}s`);
+          return;
+        }
+        if (Date.now() - pending.triggeredAt < TRAILING_CONFIRM_MS) return;
+        _trailingConfirmPending.delete(pair);
+      } else {
+        _trailingConfirmPending.delete(pair);
+      }
+
+      // Eksekusi sell — deterministik, bypass AI
+      logger.info(`[exit-poll] ${trigger.trigger} ${pair}: ${trigger.reason}`);
+      const result = await executeTool('place_sell_order', { pair, reason: trigger.trigger }, 'EXIT_POLL');
+
+      // BUG FIX: Jangan broadcast/unsubscribe kalau sell DITOLAK (misalnya karena
+      // manager cycle sedang memegang lock pair yang sama). Jika di-emit, UI akan
+      // menampilkan notifikasi "SELL X" berulang-ulang padahal posisi belum ditutup.
+      // syncPriceSubscriptions() akan re-subscribe jika posisi masih aktif, sehingga
+      // exit poller tetap berjalan di tick berikutnya tanpa loop notifikasi palsu.
+      const isDitolak = typeof result === 'string' && result.startsWith('DITOLAK:');
+      if (isDitolak) {
+        logger.warn(`[exit-poll] Sell ${pair} ditolak — tidak unsubscribe, akan dicoba di tick berikutnya: ${result}`);
+      } else {
+        _emit({ type: 'trade', action: 'sell', pair, result });
+        _unsubscribePair(pair);
+      }
+
+    } catch (err) {
+      logger.error(`[exit-poll] Error ${pair}: ${err.message}`);
+    } finally {
+      _processingPairs.delete(pair);
+    }
+  }
+
+  function _subscribePair(pair) {
+    if (_streamUnsubs.has(pair)) return;
+    const unsub = priceStream.subscribe(pair, (p) => _onPriceTick(p, pair));
+    _streamUnsubs.set(pair, unsub);
+    logger.info(`[exit-poll] Subscribe: ${pair}`);
+  }
+
+  function _unsubscribePair(pair) {
+    const unsub = _streamUnsubs.get(pair);
+    if (unsub) {
+      unsub();
+      _streamUnsubs.delete(pair);
+      logger.info(`[exit-poll] Unsubscribe: ${pair}`);
+    }
+    _notifiedBreakeven.delete(pair);
+    _breakevenConfirmPending.delete(pair);
+  }
+
+  /**
+   * Sinkronisasi priceStream subscriptions dengan posisi aktif.
+   * Dipanggil setiap 10 detik oleh setInterval.
+   */
+  function syncPriceSubscriptions() {
+    const activePairs = new Set(
+      getPositions().filter((p) => p.status === 'active').map((p) => p.pair)
+    );
+    for (const pair of activePairs) {
+      if (!_streamUnsubs.has(pair)) _subscribePair(pair);
+    }
+    for (const pair of _streamUnsubs.keys()) {
+      if (!activePairs.has(pair)) _unsubscribePair(pair);
+    }
+  }
+
+  // ── Manager cycle ─────────────────────────────────────────────────────────
+
+  async function runManagerCycle() {
+    if (appState.paused || appState.managerBusy) return;
+    appState.managerBusy = true;
+    try {
+      const config = getConfig();
+
+      // Grid monitoring
+      try { await monitorGrids({ notify }); } catch (err) {
+        logger.error(`[manager] Grid monitor error: ${err.message}`);
+      }
+
+      const positions = getPositions().filter((p) => p.status === 'active');
+      if (!positions.length) return;
+
+      logger.info('[scheduler] Menjalankan MANAGER cycle');
+
+      for (const pos of positions) {
+        try {
+          // Pakai harga dari priceStream dulu — hemat HTTP call
+          const streamPrice = priceStream.getLastPrice(pos.pair);
+          const price = streamPrice || (await getTicker(pos.pair)).last;
+
+          if (!price || !isFinite(price) || price <= 0) {
+            logger.warn(`[manager] Harga tidak valid untuk ${pos.pair} (${price}), skip update`);
+            continue;
+          }
+
+          const updated = updatePositionPrice(pos.pair, price);
+          if (!updated) continue;
+
+          _emit({ type: 'position_update', data: updated });
+
+          if (!updated.trailingTpActive && updated.pnlPercent >= (config.trailingTpTrigger ?? 0.08)) {
+            activateTrailingTp(pos.pair, price);
+            logger.info(`[manager] Trailing TP aktif: ${pos.pair}`);
+          }
+
+          const exits = checkExitConditions(updated, config);
+          if (exits.length) {
+            const trigger = exits[0];
+            // TRAILING_TP membutuhkan 10-detik confirmation window di exit poller untuk
+            // filter spike palsu — manager melewatkannya dan membiarkan exit poller yang eksekusi.
+            if (trigger.trigger === 'TRAILING_TP') {
+              logger.info(`[manager] TRAILING_TP ${pos.pair} — diserahkan ke exit poller (confirmation window)`);
+            } else if (trigger.trigger === 'PARTIAL_TP') {
+              logger.info(`[manager] Exit trigger ${pos.pair}: ${trigger.trigger} — ${trigger.reason}`);
+              const result = await executeTool('place_partial_sell', { pair: pos.pair, reason: trigger.reason }, 'MANAGER');
+              if (typeof result !== 'string' || !result.startsWith('DITOLAK:')) {
+                _emit({ type: 'trade', action: 'partial_sell', pair: pos.pair, result });
+              } else {
+                logger.warn(`[manager] Partial sell ${pos.pair} ditolak — tidak broadcast: ${result}`);
+              }
+            } else {
+              logger.info(`[manager] Exit trigger ${pos.pair}: ${trigger.trigger} — ${trigger.reason}`);
+              const result = await executeTool('place_sell_order', { pair: pos.pair, reason: trigger.trigger }, 'MANAGER');
+              if (typeof result !== 'string' || !result.startsWith('DITOLAK:')) {
+                _emit({ type: 'trade', action: 'sell', pair: pos.pair, result });
+              } else {
+                logger.warn(`[manager] Sell ${pos.pair} ditolak — tidak broadcast: ${result}`);
+              }
+            }
+          }
+        } catch (err) {
+          logger.error(`[manager] Error cek posisi ${pos.pair}: ${err.message}`);
+        }
+      }
+    } finally {
+      appState.managerBusy = false;
+    }
+  }
+
+  // ── Screener cycle ────────────────────────────────────────────────────────
+
+  async function runScreenerCycle() {
+    if (appState.paused) return;
+    if (appState.isRunning) {
+      logger.warn('[scheduler] Screener sudah berjalan, skip');
+      return;
+    }
+
+    const config = getConfig();
+    const activePositions = getPositions().filter((p) => p.status === 'active');
+    if (activePositions.length >= config.maxPositions) {
+      logger.info(`[scheduler] Skip screener: ${activePositions.length}/${config.maxPositions} posisi aktif`);
+      return;
+    }
+
+    appState.isRunning = true;
+    clearSessionLocks();
+    _emit({ type: 'agent_start', role: 'SCREENER' });
+
+    try {
+      logger.info('[scheduler] Menjalankan SCREENER cycle');
+      const result = await runAgent('SCREENER');
+      _emit({ type: 'agent_done', role: 'SCREENER', result });
+
+      // Notifikasi Telegram untuk hard block — cooldown 4 jam agar tidak spam
+      if (notify && typeof result === 'string' && result.startsWith('SCREENER skip:')) {
+        const blockReason = result.slice(0, 60); // key untuk cooldown
+        const lastSent = _screenerBlockNotified.get(blockReason) || 0;
+        if (Date.now() - lastSent > SCREENER_BLOCK_COOLDOWN_MS) {
+          _screenerBlockNotified.set(blockReason, Date.now());
+          Promise.resolve(notify(`⚠️ Screener diblokir:\n${result.replace('SCREENER skip: ', '')}`)).catch(() => {});
+        }
+      }
+    } catch (err) {
+      logger.error(`[scheduler] SCREENER error: ${err.message}`);
+      _emit({ type: 'agent_error', role: 'SCREENER', error: err.message });
+      if (notify) Promise.resolve(notify(`❌ Screener error: ${err.message}`)).catch(() => {});
+    } finally {
+      appState.isRunning = false;
+      syncPriceSubscriptions(); // tangkap posisi baru yang baru dibuka
+    }
+  }
+
+  // ── Health check ──────────────────────────────────────────────────────────
+
+  async function runHealthCheck() {
+    try {
+      const bal   = await getBalance();
+      const stats = getStats();
+      recordEquityPeak(bal.idr);
+
+      const streamInfo = priceStream.getSubscriberCount() > 0
+        ? ` | Stream: ${priceStream.getSubscriberCount()} pair`
+        : '';
+
+      logger.info(
+        `[health] IDR: Rp ${bal.idr.toLocaleString('id-ID')} | ` +
+        `Trades: ${stats.total} | Win rate: ${stats.winRate || 'N/A'}${streamInfo}`
+      );
+
+      _emit({ type: 'health', balance: bal, stats });
+    } catch (err) {
+      logger.error(`[health] Gagal: ${err.message}`);
+    }
+  }
+
+  // ── Public API ────────────────────────────────────────────────────────────
+
+  /**
+   * Jalankan semua scheduler (cron, price stream sync, health check).
+   * Dipanggil sekali dari index.js atau server.js.
+   */
+  async function start() {
+    const config = getConfig();
+
+    const managerMin  = Math.max(1, parseInt(config.managerIntervalMinutes)  || 1);
+    const screenerMin = Math.max(1, parseInt(config.screenerIntervalMinutes) || 30);
+    const hcMinutes   = config.healthCheckIntervalMinutes || 60;
+
+    // Price stream sync setiap 10 detik
+    appState.syncInterval = setInterval(syncPriceSubscriptions, 10000);
+    appState.syncPriceSubscriptions = syncPriceSubscriptions; // expose untuk Telegram /screen
+    syncPriceSubscriptions(); // langsung sync posisi yang sudah ada
+    logger.info('[scheduler] Price stream sync aktif: setiap 10 detik');
+
+    // Manager cycle
+    _cronTasks.push(cron.schedule(`*/${managerMin} * * * *`, runManagerCycle));
+    logger.info(`[scheduler] Manager cycle: setiap ${managerMin} menit`);
+
+    // Screener cycle
+    _cronTasks.push(cron.schedule(`*/${screenerMin} * * * *`, runScreenerCycle));
+    logger.info(`[scheduler] Screener cycle: setiap ${screenerMin} menit`);
+
+    // Health check
+    // BUG-9 FIX: cron hourly form hanya valid untuk kelipatan 60.
+    // Untuk interval non-kelipatan (mis. 90 mnt), gunakan minute form atau bulatkan ke jam terdekat.
+    let hcCron;
+    if (hcMinutes < 60) {
+      hcCron = `*/${hcMinutes} * * * *`;
+    } else if (hcMinutes % 60 === 0) {
+      const hours = hcMinutes / 60;
+      hcCron = hours === 1 ? '0 * * * *' : `0 */${hours} * * *`;
+    } else {
+      // Tidak bisa diekspresikan tepat dalam cron — bulatkan ke jam terdekat
+      const hours = Math.max(1, Math.round(hcMinutes / 60));
+      hcCron = hours === 1 ? '0 * * * *' : `0 */${hours} * * *`;
+      logger.warn(`[scheduler] healthCheckIntervalMinutes=${hcMinutes} tidak bisa diekspresikan tepat dalam cron — dibulatkan ke ${hours * 60} menit`);
+    }
+    _cronTasks.push(cron.schedule(hcCron, runHealthCheck));
+    logger.info(`[scheduler] Health check: setiap ${hcMinutes} menit`);
+
+    // Daily stats log + Telegram report jam 08:00 WIB
+    _cronTasks.push(cron.schedule('0 8 * * *', async () => {
+      const stats    = getStats();
+      const config   = getConfig();
+      logger.info(`[daily] Trades: ${stats.total} | Win rate: ${stats.winRate} | Total P&L: Rp ${stats.totalPnlIDR?.toLocaleString('id-ID')}`);
+
+      if (!notify) return;
+      try {
+        const { getBalance } = require('../tools/exchange');
+        const { formatIDR, formatPercent } = require('../utils/number');
+        const bal      = await getBalance();
+        const active   = getPositions().filter((p) => p.status === 'active');
+        const { isDryRun } = require('../config');
+
+        // Kalkulasi P&L hari ini dari daily loss state
+        const { getDailyLoss } = require('../state');
+        const todayLoss = getDailyLoss(); // negatif = rugi
+        const todayPnlStr = todayLoss === 0
+          ? '—'
+          : (todayLoss > 0 ? '+' : '') + formatIDR(todayLoss);
+
+        const lines = [
+          `📊 ${isDryRun ? '[DRY-RUN] ' : ''}Laporan Harian APEX`,
+          `📅 ${new Date().toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long' })}`,
+          ``,
+          `💰 Saldo IDR : ${formatIDR(bal.idr)}`,
+          `📍 Posisi    : ${active.length}/${config.maxPositions} aktif`,
+          ``,
+          `📈 All-time  : ${stats.total} trades | Win rate: ${stats.winRate || '—'}`,
+          `💵 Total P&L : ${formatIDR(stats.totalPnlIDR || 0)}`,
+          `📉 P&L hari ini: ${todayPnlStr}`,
+        ];
+
+        if (active.length > 0) {
+          lines.push(`\nPosisi aktif:`);
+          for (const p of active) {
+            const pnl = p.pnlPercent;
+            lines.push(`  ${p.pair}: ${pnl >= 0 ? '+' : ''}${formatPercent(pnl)}`);
+          }
+        }
+
+        notify(lines.join('\n'));
+      } catch (err) {
+        logger.warn(`[daily] Gagal kirim laporan Telegram: ${err.message}`);
+      }
+    }));
+
+    // Auto backup jam 00:00
+    _cronTasks.push(cron.schedule('0 0 * * *', () => {
+      try {
+        const result = createBackup('auto');
+        pruneOldBackups(7);
+        logger.info(`[backup] Auto backup selesai: ${result.name} (${result.dataCount} files)`);
+      } catch (err) {
+        logger.error(`[backup] Auto backup gagal: ${err.message}`);
+      }
+    }));
+
+    // Health check pertama
+    await runHealthCheck();
+
+    // Delay sebelum screener pertama (index.js: 120s, server.js: 5s)
+    if (startDelayMs > 0) {
+      logger.info(`[scheduler] Screener pertama dalam ${startDelayMs / 1000}s`);
+      await sleep(startDelayMs);
+    }
+
+    // Jalankan screener pertama kali
+    await runScreenerCycle();
+  }
+
+  /**
+   * Bersihkan semua cron task dan price stream subscriptions.
+   * Dipanggil saat SIGINT.
+   */
+  function stop() {
+    if (appState.syncInterval) clearInterval(appState.syncInterval);
+    priceStream.stopAll();
+    for (const task of _cronTasks) {
+      try { task.stop(); } catch { /* ignore */ }
+    }
+    _cronTasks.length = 0;
+    logger.info('[scheduler] Stopped.');
+  }
+
+  return {
+    start,
+    stop,
+    syncPriceSubscriptions,
+    runManagerCycle,
+    runScreenerCycle,
+    runHealthCheck,
+  };
+}
+
+module.exports = { createScheduler };
