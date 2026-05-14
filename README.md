@@ -383,7 +383,7 @@ Setiap trade dicatat ke SQLite. Bot **belajar otomatis**:
 
 ## Lisensi
 
-MIT License — bebas dipakai, dimodifikasi, dan didistribusikan. Lihat detail di [LICENSE](LICENSE) (jika ada) atau gunakan template MIT standar.
+MIT License — bebas dipakai, dimodifikasi, dan didistribusikan. Lihat detail di [LICENSE](LICENSE).
 
 ---
 
