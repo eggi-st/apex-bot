@@ -186,7 +186,20 @@ Isi semua nilai berikut:
 ```env
 # ── Exchange Indodax ──────────────────────────────────────
 # Dapatkan dari: indodax.com → Akun → API Management
-# Izin yang diperlukan: Read Info + Trade (JANGAN centang Withdraw!)
+#
+# REKOMENDASI PERMISSION per FASE:
+#   • Fase DRY-RUN     → centang HANYA "Get Info" (View saja).
+#                        Bot tidak akan kirim order beneran apapun yang terjadi.
+#                        Kalau ternyata DRY_RUN=false bug, order tetap REJECTED
+#                        oleh Indodax karena tidak ada permission Trade.
+#   • Fase LIVE        → centang "Get Info" + "Trade".
+#                        JANGAN PERNAH centang "Withdraw" — bot tidak butuh
+#                        dan kalau API leaked, attacker bisa tarik saldo.
+#
+# Workflow aman:
+#   1. Buat API key dengan View saja → testing dry-run minimal 24-72 jam
+#   2. Setelah yakin → BUAT API KEY BARU dengan View + Trade → ganti di .env
+#   3. Revoke/delete API key lama (yang View-only)
 INDODAX_API_KEY=isi_api_key_indodax
 INDODAX_API_SECRET=isi_api_secret_indodax
 
@@ -345,35 +358,108 @@ Ada **2 cara** mengakses dashboard dari luar VPS — pilih sesuai kebutuhan:
 | **A. SSH Tunnel (Recommended)** | Termius / OpenSSH | Hanya dari device yang punya akses SSH | Aman, port tidak terbuka publik |
 | **B. Nginx + HTTPS** | Public via domain | Siapapun dari internet | Perlu domain + HTTPS + password kuat |
 
-### Pilihan A — SSH Tunnel via Termius
+### Pilihan A — SSH Tunnel via Termius (Recommended)
 
-**Setup di VPS:** Cukup pastikan `HOST=127.0.0.1` di `.env`. Port 3000 tidak perlu dibuka di firewall.
+#### Konsep SSH Tunnel
 
-**Setup di Termius (HP/laptop):**
+SSH Tunnel adalah "terowongan" terenkripsi dari device kamu ke VPS:
 
-1. Buka Termius → edit host VPS Anda
-2. Cari tab **Port Forwarding** atau **Tunnels**
-3. Tambah tunnel baru:
-   ```
-   Type    : Local
-   Local   : 3000   (port di device Anda)
-   Remote  : 127.0.0.1:3000   (port di VPS)
-   ```
-4. Connect ke VPS lewat Termius
-5. Selama session aktif, buka browser: `http://localhost:3000`
+```
+[Device Anda]                            [VPS]
+  Browser                                  Web UI bot
+    │                                      (port 3000, local only)
+    ▼                                          ▲
+  localhost:3000  ◄─── SSH Tunnel ───►  127.0.0.1:3000
+                  (terenkripsi via SSH)
+```
 
-**Keuntungan:**
-- Port 3000 VPS **tidak perlu dibuka** ke publik
-- Koneksi otomatis terenkripsi via SSH
-- Bisa akses dari mana saja (HP, laptop, tablet) selama ada internet
-- Termius tersedia di iOS, Android, Windows, Mac, Linux
+Kamu buka `http://localhost:3000` di browser HP/laptop, tapi yang dilayani sebenarnya adalah bot di VPS — request melewati koneksi SSH yang aman. Dari sisi internet, tidak ada port 3000 yang terbuka.
 
-**Setup di OpenSSH (Linux/Mac terminal):**
+#### Setup di VPS (sekali saja)
+
+Cukup pastikan `HOST=127.0.0.1` di `.env`:
+
+```env
+HOST=127.0.0.1
+PORT=3000
+WEB_PASSWORD=password_kuat_disini
+```
+
+Port 3000 **TIDAK perlu** dibuka di `ufw` firewall. Bot hanya mendengar dari localhost VPS — request dari internet langsung ditolak.
+
+#### Setup di Termius (HP / laptop)
+
+**1. Install Termius** dari App Store / Play Store / [termius.com](https://termius.com) (free tier cukup).
+
+**2. Tambah host VPS** (sekali saja):
+- Termius → **+ New Host**
+- Address: `ip-vps-anda`
+- Username: `user-ssh-anda`
+- Password atau SSH Key
+
+**3. Tambah Port Forwarding rule** di host yang sudah dibuat:
+- Tap host → **Edit**
+- Scroll ke **Port Forwarding** (atau **Tunnels**)
+- **+ Add Rule**:
+  ```
+  Type:        Local
+  Bind:        127.0.0.1
+  Port:        3000          ← port di device Anda
+  Destination: 127.0.0.1
+  Port:        3000          ← port di VPS
+  Label:       APEX Web UI   (opsional)
+  ```
+- **Save**
+
+**4. Connect ke VPS** seperti biasa via Termius (tap host → Connect).
+
+**5. Buka dashboard** — selama session SSH aktif, buka browser HP/laptop:
+```
+http://localhost:3000
+```
+Masukkan `WEB_PASSWORD`. Dashboard akan jalan sama persis seperti diakses dari VPS.
+
+#### Tips Termius
+
+| Skenario | Cara |
+|---|---|
+| Tunnel aktif terus tanpa buka SSH session | Termius PRO punya fitur "Background Tunnels" (berbayar). Free: tunnel hanya hidup selama session SSH terbuka. |
+| Banyak device (HP + laptop) | Tambah host yang sama di semua device dengan rule yang sama. Setiap device punya tunnel sendiri. |
+| Mau port lain di device (kalau 3000 dipakai) | Ubah Bind Port di Termius, contoh `8080`. Browser jadi `http://localhost:8080`. Bot di VPS tetap di 3000. |
+| Akses bot logs cepat tanpa browser | SSH ke VPS → `pm2 logs apex` |
+
+#### Keuntungan dibanding nginx publik
+
+- ✅ Port 3000 VPS **tidak terbuka** ke publik — port scan tidak menemukan apapun
+- ✅ Koneksi otomatis terenkripsi via SSH (tidak butuh setup HTTPS/Certbot)
+- ✅ Bisa diakses dari mana saja yang ada internet (HP / laptop / tablet / cafe wifi)
+- ✅ Tidak perlu domain, IP statis, atau DNS
+- ✅ Tidak perlu pasang Nginx + Certbot
+- ✅ Tetap aman kalau VPS belum punya domain
+
+#### Alternatif: OpenSSH (Linux / Mac / Windows PowerShell)
+
+Kalau tidak mau pakai Termius:
 
 ```bash
+# Buka terminal di device lokal
 ssh -L 3000:127.0.0.1:3000 user@ip-vps
+
+# Jangan tutup terminal — biarkan terbuka selama mau akses dashboard
 # Lalu buka http://localhost:3000 di browser lokal
 ```
+
+Untuk Windows 10/11, OpenSSH sudah built-in di PowerShell — perintah sama persis.
+
+#### Troubleshooting
+
+| Masalah | Solusi |
+|---|---|
+| `http://localhost:3000` → "Connection refused" | Pastikan Termius SSH session AKTIF dan tunnel rule sudah ON di host config |
+| `http://localhost:3000` → "Authentication required" | Normal — masukkan `WEB_PASSWORD` dari `.env` VPS |
+| Port 3000 sudah dipakai aplikasi lain di device | Ubah Bind Port di Termius (mis: 8080) → akses `http://localhost:8080` |
+| Tunnel mati tiap kali HP locked | Termius free: normal. Reconnect saat butuh, atau upgrade PRO untuk background tunnel |
+| Mau akses dari banyak HP / shared dengan tim | Pertimbangkan Pilihan B (Nginx publik) — tunnel personal tidak scalable |
 
 ### Pilihan B — Nginx Reverse Proxy + HTTPS
 
@@ -471,14 +557,23 @@ sudo ufw status
 
 ### Indodax API Key
 
-Di halaman API Management Indodax, aktifkan hanya:
-```
-✅ Get Info (lihat saldo, order history)
-✅ Trade    (beli & jual)
-❌ Withdraw — JANGAN PERNAH diaktifkan
-```
+**Defense-in-depth: permission sesuai fase**
 
-Kalau bisa, tambahkan **IP Whitelist** dengan IP VPS kamu.
+| Fase | Get Info | Trade | Withdraw |
+|---|---|---|---|
+| **DRY-RUN testing** | ✅ Wajib | ❌ Mati | ❌ Mati |
+| **LIVE trading** | ✅ Wajib | ✅ Wajib | ❌ JANGAN PERNAH |
+
+Saat dry-run, kalau API key tidak punya permission Trade, **mustahil** ada order beneran walau bug terjadi — exchange akan REJECT request. Ini layer keamanan ekstra di luar `DRY_RUN=true` flag.
+
+**Cara migrasi dari dry-run ke live (paling aman):**
+1. Login Indodax → API Management
+2. **Buat API key baru** dengan permission: Get Info + Trade
+3. Ganti `INDODAX_API_KEY` & `INDODAX_API_SECRET` di `.env` VPS
+4. Set `DRY_RUN=false`, restart bot
+5. Setelah live trading berjalan stabil, **revoke/delete** API key lama (yang View-only)
+
+**Tambahan keamanan:** kalau Indodax support IP Whitelist, isi dengan IP VPS kamu. API key tidak akan jalan dari IP lain walaupun keynya bocor.
 
 ### Proteksi file sensitif
 
@@ -588,26 +683,31 @@ PERSIAPAN
 [ ] user-config.json sudah disesuaikan dengan modal
 
 DRY-RUN VERIFICATION
+[ ] API key Indodax saat ini: VIEW-ONLY (Get Info saja, tanpa Trade)
 [ ] pm2 start ... --env dry berhasil
 [ ] Banner startup tampil di log tanpa error
 [ ] /balance di Telegram reply dengan saldo benar
 [ ] /status di Telegram reply normal
 [ ] Screener jalan minimal 1 siklus (cek log "[scheduler] Menjalankan SCREENER")
-[ ] Dry-run berjalan minimal 24 jam tanpa crash
+[ ] Dry-run berjalan minimal 24-72 jam tanpa crash
 
 SECURITY
 [ ] WEB_PASSWORD sudah diganti dari default
 [ ] chmod 600 .env sudah dijalankan
-[ ] API key Indodax: Withdraw TIDAK dicentang
 [ ] Firewall (ufw) sudah aktif
-[ ] Port 3000 tidak terbuka dari luar (hanya via nginx)
+[ ] HOST=127.0.0.1 (akses via SSH tunnel) ATAU nginx + HTTPS sudah terpasang
+[ ] Port 3000 tidak terbuka dari luar (hanya lokal atau via nginx)
 
 GO LIVE
+[ ] Buat API KEY BARU di Indodax dengan: Get Info + Trade (TANPA Withdraw)
+[ ] Update INDODAX_API_KEY & INDODAX_API_SECRET di .env dengan key baru
 [ ] DRY_RUN=false di .env
 [ ] pm2 restart apex
 [ ] Pantau log 15 menit pertama: tidak ada error fatal
+[ ] Verifikasi 1 trade kecil berjalan normal (entry + exit)
 [ ] pm2 save + pm2 startup sudah dijalankan
 [ ] Test /balance dan /status sekali lagi
+[ ] Revoke API key lama (yang VIEW-only)
 ```
 
 ---

@@ -103,7 +103,15 @@ File `.env` akan dibuat otomatis.
 1. Login ke [indodax.com](https://indodax.com)
 2. Pergi ke **Profile → API Management**
 3. Klik **Create New API Key**
-4. Centang permission: `View`, `Trade` (jangan centang `Withdraw`!)
+4. Centang permission **sesuai fase pemakaian**:
+
+   | Fase | Get Info | Trade | Withdraw |
+   |---|---|---|---|
+   | **Testing (DRY-RUN)** | ✅ | ❌ | ❌ |
+   | **LIVE trading** | ✅ | ✅ | ❌ **JANGAN PERNAH** |
+
+   > 💡 Saat dry-run, pakai API key **View-only** dulu (Trade tidak dicentang). Ini "double safety": kalau bug membuat `DRY_RUN=false` aktif tanpa sengaja, exchange tetap REJECT order karena permission tidak ada. Setelah dry-run aman selama 24-72 jam, **buat API key baru** dengan Trade aktif untuk go-live, lalu revoke yang lama.
+
 5. Salin API Key dan Secret ke wizard setup
 
 ### 4. Cara dapat OpenRouter API Key
@@ -144,13 +152,21 @@ Masukkan password yang diset di wizard (atau di `WEB_PASSWORD` di `.env`).
 
 ### Akses dari device lain (HP/laptop)
 
-**Cara aman**: SSH Tunnel via Termius — port 3000 VPS tidak perlu dibuka ke publik.
+**Cara aman**: SSH Tunnel via Termius — port 3000 VPS tidak perlu dibuka ke publik. Koneksi terenkripsi via SSH, tidak butuh domain atau HTTPS setup.
 
-1. Di Termius, edit host VPS → **Port Forwarding** → tambah Local Tunnel:
+**Konsep**: kamu buka `http://localhost:3000` di browser HP, request masuk ke Termius → diteruskan via SSH ke VPS → diterima oleh bot. Dari internet, port 3000 VPS tidak terlihat.
+
+**Setup ringkas:**
+1. Pastikan `HOST=127.0.0.1` di `.env` VPS (default sudah benar)
+2. Install Termius (HP/laptop)
+3. Tambah host VPS Anda
+4. Edit host → **Port Forwarding** → Add Rule:
    ```
-   Local:  3000  →  Remote: 127.0.0.1:3000
+   Type: Local | Local Port: 3000 | Remote: 127.0.0.1:3000
    ```
-2. Connect → buka `http://localhost:3000` di browser HP
+5. Connect SSH via Termius → buka `http://localhost:3000` di browser
+
+Bonus: bisa diakses dari mana saja (HP, laptop, tablet) selama Termius bisa konek SSH ke VPS. Detail lengkap (tips multi-device, troubleshooting, OpenSSH alternative): [DEPLOY.md §8](DEPLOY.md#8-akses-dashboard-dari-luar-vps)
 
 ### Background process (produksi)
 
