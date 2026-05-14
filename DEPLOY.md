@@ -1,6 +1,8 @@
 # APEX CEX Bot — Panduan Deploy ke VPS
 
-> Dokumen ini mencakup persiapan lokal, setup VPS, konfigurasi PM2, nginx reverse proxy, dan checklist sebelum go live.
+> Dokumen ini mencakup persiapan lokal, setup VPS, konfigurasi PM2, akses jarak jauh (SSH tunnel/Nginx), dan checklist sebelum go live.
+
+**Last updated:** 2026-05-15
 
 ---
 
@@ -13,8 +15,8 @@
 5. [Konfigurasi .env](#5-konfigurasi-env)
 6. [Konfigurasi Bot (user-config.json)](#6-konfigurasi-bot-user-configjson)
 7. [Jalankan dengan PM2](#7-jalankan-dengan-pm2)
-8. [Nginx Reverse Proxy](#8-nginx-reverse-proxy)
-9. [HTTPS dengan Certbot](#9-https-dengan-certbot)
+8. [Akses Dashboard dari Luar VPS](#8-akses-dashboard-dari-luar-vps)
+9. [Nginx Reverse Proxy + HTTPS](#9-nginx-reverse-proxy--https)
 10. [Security Hardening](#10-security-hardening)
 11. [Operasional Harian](#11-operasional-harian)
 12. [Update Bot](#12-update-bot)
@@ -90,25 +92,22 @@ Ada dua cara, pilih salah satu.
 
 ### Cara A — Git (direkomendasikan)
 
-Cocok kalau bot akan sering diupdate. Buat repo **private** di GitHub/GitLab.
+Cocok kalau bot akan sering diupdate. Repo APEX sudah private di GitHub.
 
-**Di komputer lokal:**
+**Di komputer lokal** (kalau belum push perubahan terbaru):
 ```bash
-cd D:\Projects\cex-bot
-
-git init
 git add .
-git commit -m "initial deploy"
-
-# Ganti URL sesuai repo kamu
-git remote add origin git@github.com:username/apex-bot.git
-git push -u origin main
+git commit -m "perubahan deploy-ready"
+git push
 ```
 
 **Di VPS:**
 ```bash
-# Pastikan SSH key sudah ditambahkan ke GitHub/GitLab
-git clone git@github.com:username/apex-bot.git ~/apex
+# Kalau pakai HTTPS — minta Personal Access Token saat clone
+git clone https://github.com/<username>/apex-bot.git ~/apex
+
+# Atau pakai SSH (perlu tambah SSH key di GitHub Settings → SSH Keys)
+git clone git@github.com:<username>/apex-bot.git ~/apex
 ```
 
 ### Cara B — rsync (tanpa git)
@@ -209,14 +208,17 @@ DRY_RUN=true
 # Rekomendasi: 5-10% dari modal. Contoh modal 500rb → limit 50rb
 DAILY_LOSS_LIMIT_IDR=50000
 
-# Blokir entry baru jika modal turun >= X% dari peak
-EQUITY_CURVE_DRAWDOWN_LIMIT=0.20
+# Aktifkan scheduler di server.js (kalau pakai mode web:bot)
+BOT_SCHEDULER=true
 
 # ── Web Dashboard ─────────────────────────────────────────
 # WAJIB ganti! Jangan biarkan default.
 WEB_PASSWORD=password_kuat_di_sini
 
-HOST=0.0.0.0
+# Pilih salah satu skenario:
+#   HOST=127.0.0.1  → hanya akses lokal, butuh SSH tunnel / nginx untuk akses luar
+#   HOST=0.0.0.0    → terbuka ke publik, WAJIB pakai nginx + HTTPS + WEB_PASSWORD kuat
+HOST=127.0.0.1
 PORT=3000
 
 # ── App ───────────────────────────────────────────────────
@@ -249,17 +251,28 @@ Isi minimal yang perlu disesuaikan:
 
   "stopLoss": -0.08,
   "takeProfit": 0.10,
+  "trailingTpTrigger": 0.05,
+  "breakevenTrigger": 0.03,
   "maxHoldDurationHours": 48,
 
-  "screenerIntervalMinutes": 30,
-  "managerIntervalMinutes": 1,
+  "screenerIntervalMinutes": 15,
+  "managerIntervalMinutes": 2,
+  "healthCheckIntervalMinutes": 60,
 
-  "blacklistPairs": ["USDT/IDR", "USDC/IDR", "BUSD/IDR"]
+  "blacklistPairs": ["USDT/IDR", "USDC/IDR", "BUSD/IDR"],
+  "correlationGroups": [
+    ["BTC/IDR", "ETH/IDR"]
+  ],
+
+  "equityCurveDrawdownLimit": 0.20,
+  "stoplossGuardMaxHits": 3,
+  "stoplossGuardWindowHours": 1
 }
 ```
 
 > Nilai yang tidak ada di sini otomatis pakai default dari `config.js`.
-> Semua nilai bisa diubah kapan saja tanpa restart bot.
+> Semua nilai bisa diubah kapan saja **via web dashboard** (Config page) atau edit file langsung — tidak perlu restart bot.
+> Fitur lanjutan (TP Ladder, ROI Table, ATR Dynamic SL/TP, Correlation Groups) bisa di-setup via visual editor di Config page.
 
 ---
 
@@ -323,9 +336,56 @@ pm2 flush               # hapus semua log PM2
 
 ---
 
-## 8. Nginx Reverse Proxy
+## 8. Akses Dashboard dari Luar VPS
 
-Agar dashboard bisa diakses via `http://ip-vps` (port 80) tanpa `:3000`.
+Ada **2 cara** mengakses dashboard dari luar VPS — pilih sesuai kebutuhan:
+
+| Pilihan | Cara | Akses | Risiko |
+|---|---|---|---|
+| **A. SSH Tunnel (Recommended)** | Termius / OpenSSH | Hanya dari device yang punya akses SSH | Aman, port tidak terbuka publik |
+| **B. Nginx + HTTPS** | Public via domain | Siapapun dari internet | Perlu domain + HTTPS + password kuat |
+
+### Pilihan A — SSH Tunnel via Termius
+
+**Setup di VPS:** Cukup pastikan `HOST=127.0.0.1` di `.env`. Port 3000 tidak perlu dibuka di firewall.
+
+**Setup di Termius (HP/laptop):**
+
+1. Buka Termius → edit host VPS Anda
+2. Cari tab **Port Forwarding** atau **Tunnels**
+3. Tambah tunnel baru:
+   ```
+   Type    : Local
+   Local   : 3000   (port di device Anda)
+   Remote  : 127.0.0.1:3000   (port di VPS)
+   ```
+4. Connect ke VPS lewat Termius
+5. Selama session aktif, buka browser: `http://localhost:3000`
+
+**Keuntungan:**
+- Port 3000 VPS **tidak perlu dibuka** ke publik
+- Koneksi otomatis terenkripsi via SSH
+- Bisa akses dari mana saja (HP, laptop, tablet) selama ada internet
+- Termius tersedia di iOS, Android, Windows, Mac, Linux
+
+**Setup di OpenSSH (Linux/Mac terminal):**
+
+```bash
+ssh -L 3000:127.0.0.1:3000 user@ip-vps
+# Lalu buka http://localhost:3000 di browser lokal
+```
+
+### Pilihan B — Nginx Reverse Proxy + HTTPS
+
+Pakai ini kalau **butuh akses publik permanen** (misal untuk monitor tim atau dari banyak device tanpa setup tunnel).
+
+Set `HOST=0.0.0.0` di `.env`. Pastikan `WEB_PASSWORD` sangat kuat. Lanjut ke section berikutnya untuk setup Nginx + Certbot.
+
+---
+
+## 9. Nginx Reverse Proxy + HTTPS
+
+Agar dashboard bisa diakses via `https://domain.kamu.com` (port 443).
 
 ### Install Nginx
 
@@ -378,11 +438,9 @@ sudo systemctl reload nginx        # apply
 
 Dashboard sekarang bisa diakses di `http://ip-vps`.
 
----
+### HTTPS via Certbot (Let's Encrypt, gratis)
 
-## 9. HTTPS dengan Certbot
-
-Wajib jika punya domain. Gratis via Let's Encrypt.
+Wajib kalau punya domain.
 
 ```bash
 sudo apt install -y certbot python3-certbot-nginx
@@ -394,7 +452,7 @@ sudo certbot --nginx -d domain.kamu.com
 sudo certbot renew --dry-run
 ```
 
-Setelah ini dashboard bisa diakses via `https://domain.kamu.com`.
+Setelah ini dashboard bisa diakses via `https://domain.kamu.com` dengan sertifikat SSL.
 
 ---
 
@@ -480,23 +538,41 @@ Backup otomatis berjalan setiap hari jam 00:00 via cron internal bot.
 
 ## 12. Update Bot
 
+### Cara A — Otomatis (Recommended)
+
 ```bash
 cd ~/apex
+npm run update
+```
 
-# Ambil kode terbaru (jika pakai git)
+Script otomatis:
+1. **Backup** data & config sebelum apapun diubah
+2. **`git pull`** ambil kode terbaru
+3. **`npm install`** dependencies baru (jika ada)
+4. **Migrasi schema** otomatis (kalau ada perubahan SQLite/JSON struct)
+5. **Restart PM2** (kalau bot sedang berjalan)
+
+File yang **tidak pernah ditimpa** update: `.env`, `user-config.json`, `data/`, `logs/`, `backups/`
+
+### Cara B — Manual
+
+```bash
+cd ~/apex
 git pull
-
-# Update dependencies (jika package.json berubah)
 npm install --omit=dev
-
-# Restart bot
 pm2 restart apex
-
-# Verifikasi tidak ada error
-pm2 logs apex --lines 30
+pm2 logs apex --lines 30   # verifikasi tidak ada error
 ```
 
 > Jika ada perubahan `.env.example` saat update, cek apakah ada key baru yang perlu ditambahkan ke `.env`.
+
+### Rollback jika update bermasalah
+
+```bash
+npm run backup -- list                # lihat daftar backup
+npm run backup -- restore <nama>      # restore dari snapshot sebelumnya
+pm2 restart apex
+```
 
 ---
 
