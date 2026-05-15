@@ -953,6 +953,26 @@ function renderDecisionRow(d) {
     detailsHtml = `<div class="decision-outcome">${d.outcome}</div>`;
   }
 
+  // Exit reason badge untuk SELL — visual scan cepat (BE/SL/MaxHold/TP).
+  // Konsisten dengan closed position card supaya warna sama.
+  let exitBadge = '';
+  if (action === 'sell' && d.exitReason) {
+    const exitMap = {
+      STOP_LOSS      : { text: 'SL',       cls: 'badge-red',    title: 'Stop Loss — loss nyata' },
+      BREAKEVEN_STOP : { text: 'BE Exit',  cls: 'badge-yellow', title: 'Breakeven Exit — protection bekerja, exit ~0%' },
+      TAKE_PROFIT    : { text: 'TP',       cls: 'badge-green',  title: 'Take Profit — target tercapai' },
+      TRAILING_TP    : { text: 'Trail TP', cls: 'badge-green',  title: 'Trailing TP — profit terkunci' },
+      PARTIAL_TP     : { text: 'Partial',  cls: 'badge-green',  title: 'Partial Take Profit' },
+      ROI_TABLE      : { text: 'ROI',      cls: 'badge-blue',   title: 'Time-decay exit' },
+      MAX_HOLD       : { text: 'Max Hold', cls: 'badge-yellow', title: 'Batas waktu hold tercapai' },
+      MANUAL         : { text: 'Manual',   cls: 'badge-gray',   title: 'Manual sell' },
+    };
+    const ex = exitMap[d.exitReason];
+    if (ex) {
+      exitBadge = `<span class="badge ${ex.cls}" title="${ex.title}">${ex.text}</span>`;
+    }
+  }
+
   return `
     <div class="decision-row">
       <div class="decision-dot ${dotClass}"></div>
@@ -960,6 +980,7 @@ function renderDecisionRow(d) {
         <div class="decision-meta">
           <span class="decision-action ${txtClass}">${action.toUpperCase()}</span>
           ${d.pair ? `<span class="decision-pair">${d.pair}</span>` : ''}
+          ${exitBadge}
           ${modeBadge}
           ${d.actor ? `<span class="text-gray-700 text-xs">${d.actor}</span>` : ''}
           <span class="decision-time">${time}</span>

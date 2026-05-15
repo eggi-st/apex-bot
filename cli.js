@@ -219,9 +219,29 @@ async function cmdHistory(countStr) {
   const decisions = getRecentDecisions(count);
   if (!decisions.length) { print('Belum ada keputusan tercatat.'); return; }
 
+  // Lazy-load category helper — supaya tidak crash kalau modulnya bermasalah
+  let getCategory = () => null;
+  try { getCategory = require('./utils/category').getCategory; } catch {}
+
+  // Color map per kategori — konsisten dengan apex status
+  const catColor = (cat) =>
+      cat === 'memecoin'  ? C.magenta
+    : cat === 'large_cap' ? C.blue
+    : cat === 'mid_cap'   ? C.cyan
+    : cat === 'small_cap' ? C.yellow
+    : C.dim;
+
   for (const d of decisions) {
     const icon = d.action === 'buy' ? `${C.green}[B]${C.reset}` : d.action === 'sell' ? `${C.red}[S]${C.reset}` : `${C.dim}[-]${C.reset}`;
-    print(`${icon} [${d.timestamp.slice(0, 16)}] ${d.actor} → ${d.action.toUpperCase()} ${d.pair || ''}`);
+
+    // Badge kategori — surface visual cepat saat scan history banyak entry
+    let catBadge = '';
+    if (d.pair) {
+      const cat = getCategory(d.pair);
+      if (cat) catBadge = ` ${catColor(cat)}[${cat}]${C.reset}`;
+    }
+
+    print(`${icon} [${d.timestamp.slice(0, 16)}] ${d.actor} → ${d.action.toUpperCase()} ${d.pair || ''}${catBadge}`);
     const reasoning = d.reasoning || '';
     print(`   ${reasoning}`);
     if (d.outcome) print(`   → ${d.outcome}`);

@@ -453,6 +453,7 @@ async function executeTool(name, args, role) {
         `Pair: ${args.pair} | Harga: ${formatIDR(entryPrice)} | Modal: ${formatIDR(args.amount_idr)}`,
         `SL: ${formatPercent(pos.stopLoss)} | TP: ${formatPercent(pos.takeProfit)}${slTpTag}`,
       ];
+      if (categoryLine)           retLines.push(categoryLine.replace(/^🏷\s*/, 'Kategori: '));
       if (positiveSignals.length) retLines.push(`Syarat terpenuhi (${positiveSignals.length}): ${activeSignals.join(', ')}`);
       if (indSummary)             retLines.push(indSummary);
       retLines.push(`Order ID: ${order.orderId}`);
