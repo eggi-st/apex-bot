@@ -116,12 +116,14 @@ async function runScreenerDirect(config, extraContext = '') {
   const { getBTCFundingRate } = require('./tools/sentiment');
   const { getPairStatsRecent } = require('./lessons');
 
-  // ── Pre-step: paralel | regime 1D + BTC 1H momentum + funding rate ──────────
-  logger.info('[screener] Pre-step: regime, BTC 1H, funding rate');
+  // ── Pre-step: paralel | regime 1D + BTC 1H momentum + funding rate (optional)
+  const { getConfig } = require('./config');
+  const fundingOn = !!getConfig().enableFundingRate;
+  logger.info(`[screener] Pre-step: regime, BTC 1H${fundingOn ? ', funding rate' : ''}`);
   const [regimeResult, btc1hResult, fundingResult] = await Promise.allSettled([
     detectMarketRegime('BTC/IDR'),
     getIndicators('BTC/IDR', '1h'),
-    getBTCFundingRate(),
+    getBTCFundingRate(),  // sudah self-aware feature flag (return null bila disabled)
   ]);
 
   const regime  = regimeResult.status  === 'fulfilled' ? regimeResult.value  : { regime: 'UNKNOWN', reason: 'fetch gagal' };

@@ -194,6 +194,13 @@ const FUNDING_SKIP_MS    = 60 * 60 * 1000;        // skip 1 jam
  * @returns {{ rate, ratePercent, signal, advice } | null}
  */
 async function getBTCFundingRate() {
+  // Feature flag: default false di Indonesia karena Binance Futures diblokir Kominfo.
+  // User yang pakai VPN dapat set `enableFundingRate: true` di user-config.json.
+  try {
+    const { getConfig } = require('../config');
+    if (!getConfig().enableFundingRate) return null;
+  } catch { /* fallback ke perilaku lama jika config tidak ter-load */ }
+
   // Cache hit
   if (_fundingRateCache && Date.now() - _fundingRateCachedAt < FUNDING_CACHE_TTL) {
     return _fundingRateCache;

@@ -100,6 +100,12 @@ const defaults = {
   minMarketCapUSD: 150000000, // BUG-7 FIX: 150 juta USD (bukan 150 ribu)
   maxMarketCapUSD: 0,
 
+  // BTC Funding Rate dari Binance Futures (fapi.binance.com).
+  // Default: false karena Binance/Bybit/OKX diblokir di Indonesia (Kominfo).
+  // Aktifkan kalau pakai VPN/proxy yang bisa reach fapi.binance.com.
+  // Saat off: bot skip call ke Binance, tidak ada timeout 6s tiap screener cycle.
+  enableFundingRate: false,
+
   // Pairs yang di-whitelist (kosong = semua pair IDR)
   whitelistPairs: [],
   // Pairs yang di-blacklist
