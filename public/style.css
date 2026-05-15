@@ -104,7 +104,7 @@ body {
   width: 100%;
 }
 
-/* ─── Positions grid — 1 col default, 2 col on wide screens ────────────────── */
+/* ─── Positions grid | 1 col default, 2 col on wide screens ────────────────── */
 .positions-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -271,7 +271,7 @@ body {
   pointer-events: none;
 }
 
-/* ─── Mini position in dashboard — 3-row card design ─────────────────────── */
+/* ─── Mini position in dashboard | 3-row card design ─────────────────────── */
 .pos-mini {
   display: flex;
   flex-direction: column;
@@ -319,7 +319,7 @@ body {
 .pm-badge-gray   { background: #1f2937; color: #9ca3af; }
 .pm-badge-orange { background: #431407; color: #fb923c; }
 
-/* P&L percentage — prominent */
+/* P&L percentage | prominent */
 .pm-pnl {
   font-size: 0.95rem;
   font-weight: 800;
@@ -593,7 +593,7 @@ body {
   font-family: monospace;
 }
 
-/* ─── Closed positions — redesigned ─────────────────────────────────────── */
+/* ─── Closed positions | redesigned ─────────────────────────────────────── */
 
 /* Summary bar above the list */
 .closed-summary {
@@ -876,7 +876,7 @@ body {
 .badge-gray   { background: #1f2937; color: #9ca3af; }
 .badge-blue   { background: #1e3a5f; color: #60a5fa; }
 
-/* Token category badges — visual differentiator per profile exit */
+/* Token category badges | visual differentiator per profile exit */
 .badge-cat-large { background: #1e293b; color: #93c5fd; border: 1px solid #3b82f6; }
 .badge-cat-mid   { background: #0f172a; color: #67e8f9; border: 1px solid #0891b2; }
 .badge-cat-small { background: #1c1917; color: #fbbf24; border: 1px solid #ca8a04; }
@@ -1086,14 +1086,14 @@ textarea.config-input {
   line-height: 1.5;
 }
 
-/* Text input (model name, exchange) — lebih lebar, rata kiri */
+/* Text input (model name, exchange) | lebih lebar, rata kiri */
 .config-input-text {
   width: 210px !important;
   text-align: left !important;
   text-overflow: ellipsis;
 }
 
-/* IDR input — sama lebar dengan number, rata kanan */
+/* IDR input | sama lebar dengan number, rata kanan */
 .config-input-idr {
   width: 150px !important;
   text-align: right !important;
@@ -1834,7 +1834,7 @@ select.config-input option { background: #1e293b; color: #e2e8f0; }
 .pos-mode-active        { background: #1f2937 !important; color: #e5e7eb !important; }
 
 /* Compact list for positions page */
-/* Compact grid — 2 kolom pada layar lebar, 1 kolom pada mobile */
+/* Compact grid | 2 kolom pada layar lebar, 1 kolom pada mobile */
 .positions-compact-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -2272,7 +2272,7 @@ select.config-input option { background: #1e293b; color: #e2e8f0; }
 .btn-ghost:hover { color: #f1f5f9; border-color: #6b7280; }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   RESPONSIVE — Tablet (≤1024px) & Mobile (≤640px)
+   RESPONSIVE | Tablet (≤1024px) & Mobile (≤640px)
    ═══════════════════════════════════════════════════════════════════════════ */
 
 /* ── Tablet: 641px – 1024px ─────────────────────────────────────────────── */
@@ -2298,7 +2298,7 @@ select.config-input option { background: #1e293b; color: #e2e8f0; }
     border-right: none !important;
     border-top: 1px solid #1f2937 !important;
   }
-  /* Sembunyikan logo dan status dot — hanya tampil nav icon */
+  /* Sembunyikan logo dan status dot | hanya tampil nav icon */
   #sidebar > div { display: none !important; }
   #sidebar > nav {
     flex-direction: row !important;
@@ -2347,7 +2347,7 @@ select.config-input option { background: #1e293b; color: #e2e8f0; }
     gap: 6px 8px !important;
     row-gap: 8px !important;
   }
-  /* Sembunyikan divider vertikal saat wrap — tidak relevan di multi-baris */
+  /* Sembunyikan divider vertikal saat wrap | tidak relevan di multi-baris */
   .dash-action-bar .dash-action-divider { display: none !important; }
   .dash-action-btn   { font-size: 0.7rem !important; padding: 5px 10px !important; }
   .dash-mini-stats-h { gap: 10px !important; flex-wrap: wrap !important; }

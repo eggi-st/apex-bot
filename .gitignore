@@ -1,7 +1,7 @@
 # ─── Dependencies ─────────────────────────────────────────────────────────────
 node_modules/
 
-# ─── Secrets — JANGAN PERNAH COMMIT ───────────────────────────────────────────
+# ─── Secrets | JANGAN PERNAH COMMIT ──────────────────────────────────────────
 .env
 .env.bak
 .env.keys
@@ -10,7 +10,7 @@ node_modules/
 *.pem
 *.key
 
-# ─── Data runtime — state bot per-machine ─────────────────────────────────────
+# ─── Data runtime | state bot per-machine ────────────────────────────────────
 data/*
 !data/pair-categories.json
 backups/
@@ -36,8 +36,9 @@ ehthumbs.db
 *.swo
 *~
 
-# ─── Archive — file lama / one-off yang dipertahankan lokal saja ─────────────
+# ─── Archive | file lama / one-off yang dipertahankan lokal saja ─────────────
 _archive/
+analysis/
 
 # ─── Tool artifacts ───────────────────────────────────────────────────────────
 .claude/

@@ -57,7 +57,7 @@
     <!-- Status indicator -->
     <div class="mt-auto flex flex-col items-center gap-2 pb-2">
       <div id="ws-indicator" class="w-2 h-2 rounded-full bg-red-500" title="Status koneksi WebSocket ke server&#10;● Hijau = terhubung, data real-time aktif&#10;● Merah = terputus, refresh halaman jika lama"></div>
-      <div id="dry-run-badge" class="hidden text-xs text-yellow-400 -rotate-90 whitespace-nowrap" title="DRY-RUN aktif — bot berjalan simulasi, tidak ada order nyata yang dikirim ke Indodax. Ubah DRY_RUN=false di .env untuk trading live.">DRY</div>
+      <div id="dry-run-badge" class="hidden text-xs text-yellow-400 -rotate-90 whitespace-nowrap" title="DRY-RUN aktif | bot berjalan simulasi, tidak ada order nyata yang dikirim ke Indodax. Ubah DRY_RUN=false di .env untuk trading live.">DRY</div>
     </div>
   </aside>
 
@@ -70,10 +70,10 @@
         <img src="/icon-512.png" alt="APEX" class="w-5 h-5 rounded" />
         <span class="text-blue-400 font-bold text-sm tracking-widest">APEX</span>
         <span id="page-title" class="text-gray-400 text-sm">Dashboard</span>
-        <span id="dry-run-label" class="hidden text-xs bg-yellow-900 text-yellow-400 px-2 py-0.5 rounded" title="Mode simulasi aktif — semua order hanya dicatat, tidak dikirim ke Indodax. Ubah DRY_RUN=false di file .env untuk mulai trading dengan uang nyata.">DRY-RUN</span>
+        <span id="dry-run-label" class="hidden text-xs bg-yellow-900 text-yellow-400 px-2 py-0.5 rounded" title="Mode simulasi aktif | semua order hanya dicatat, tidak dikirim ke Indodax. Ubah DRY_RUN=false di file .env untuk mulai trading dengan uang nyata.">DRY-RUN</span>
       </div>
       <div class="flex items-center gap-3">
-        <div id="bot-status-label" class="text-xs text-gray-500" title="Status siklus bot saat ini — menampilkan apakah Screener atau Manager sedang berjalan"></div>
+        <div id="bot-status-label" class="text-xs text-gray-500" title="Status siklus bot saat ini | menampilkan apakah Screener atau Manager sedang berjalan"></div>
         <button id="btn-toggle-tips" onclick="toggleConfigTips()"
           class="flex items-center gap-1 text-xs px-2.5 py-1 rounded border transition"
           style="border-color:#374151;color:#6b7280"
@@ -100,7 +100,7 @@
     <div id="day-detail-modal" class="hidden fixed inset-0 z-[90] bg-gray-950/80 flex items-start justify-center pt-16 px-4" onclick="if(event.target===this)closeDayDetail()">
       <div class="card w-full max-w-2xl max-h-[75vh] flex flex-col" style="overflow:hidden">
         <div class="flex items-center justify-between mb-4">
-          <h3 class="text-white font-semibold" id="day-detail-title">—</h3>
+          <h3 class="text-white font-semibold" id="day-detail-title">|</h3>
           <button onclick="closeDayDetail()" class="text-gray-500 hover:text-white text-lg leading-none px-1">✕</button>
         </div>
         <div id="day-detail-body" class="overflow-y-auto flex-1 space-y-1 pr-1"></div>
@@ -157,7 +157,7 @@
       <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
         <div class="stat-card stat-card-blue" id="stat-idr-card">
           <div class="stat-label label-with-info flex items-center gap-2">Saldo IDR <span id="stat-idr-badge"></span><i class="info-icon tip-down" data-tip="Saldo Rupiah tersedia di akun Indodax, belum digunakan untuk membeli aset.">i</i></div>
-          <div id="stat-idr" class="stat-value text-blue-400">—</div>
+          <div id="stat-idr" class="stat-value text-blue-400">|</div>
           <div class="stat-sub" id="stat-idr-sub">tersedia</div>
           <div id="stat-idr-bar-wrap" class="hidden mt-2">
             <div class="w-full bg-gray-800 rounded-full h-1 mb-1">
@@ -169,34 +169,34 @@
         </div>
         <div class="stat-card stat-card-yellow" id="stat-deployed-card">
           <div class="stat-label label-with-info flex items-center gap-2"><span id="stat-deployed-label">Modal Terpakai</span> <span id="stat-deployed-badge"></span><i class="info-icon tip-down" data-tip="Total IDR yang sedang diinvestasikan di posisi aktif saat ini.">i</i></div>
-          <div id="stat-deployed" class="stat-value text-yellow-400">—</div>
+          <div id="stat-deployed" class="stat-value text-yellow-400">|</div>
           <div class="stat-sub" id="stat-deployed-sub">di posisi aktif</div>
           <div id="stat-deployed-note" class="hidden mt-1 text-xs" style="color:#6b7280"></div>
-          <!-- Unrealized P&L + Estimasi — muncul saat ada posisi aktif -->
+          <!-- Unrealized P&L + Estimasi | muncul saat ada posisi aktif -->
           <div id="stat-portfolio-detail" class="hidden mt-2 pt-2 border-t border-gray-800 space-y-0.5">
             <div class="flex items-center justify-between">
               <span class="text-gray-600" style="font-size:0.62rem">Unrealized P&L</span>
-              <span id="stat-upnl" class="font-semibold" style="font-size:0.72rem">—</span>
+              <span id="stat-upnl" class="font-semibold" style="font-size:0.72rem">|</span>
             </div>
             <div class="flex items-center justify-between">
               <span class="text-gray-600" style="font-size:0.62rem">Estimasi Total</span>
-              <span id="stat-portfolio-val" class="text-gray-400 font-semibold" style="font-size:0.72rem">—</span>
+              <span id="stat-portfolio-val" class="text-gray-400 font-semibold" style="font-size:0.72rem">|</span>
             </div>
           </div>
         </div>
         <div class="stat-card stat-card-purple">
           <div class="stat-label label-with-info">Posisi Aktif <i class="info-icon tip-down" data-tip="Jumlah posisi trading yang sedang terbuka. Dibatasi oleh maxPositions di Config.">i</i></div>
-          <div id="stat-positions" class="stat-value text-purple-400">—</div>
+          <div id="stat-positions" class="stat-value text-purple-400">|</div>
           <div class="stat-sub">slot terpakai</div>
         </div>
         <div class="stat-card">
           <div class="stat-label label-with-info">Total P&amp;L <i class="info-icon tip-down" data-tip="Total keuntungan/kerugian bersih dari semua trade yang sudah ditutup, sudah dipotong biaya transaksi.">i</i></div>
-          <div id="stat-pnl" class="stat-value">—</div>
+          <div id="stat-pnl" class="stat-value">|</div>
           <div class="stat-sub">all time</div>
         </div>
         <div class="stat-card stat-card-green">
           <div class="stat-label label-with-info">Win Rate <i class="info-icon tip-down" data-tip="Persentase trade yang menghasilkan profit dari total trade yang sudah ditutup.">i</i></div>
-          <div id="stat-winrate" class="stat-value text-green-400">—</div>
+          <div id="stat-winrate" class="stat-value text-green-400">|</div>
           <div class="stat-sub" id="stat-winrate-sub">total trades</div>
         </div>
       </div>
@@ -206,7 +206,7 @@
         <div class="flex items-center justify-between gap-6">
           <div>
             <div class="stat-label label-with-info">Loss Hari Ini <i class="info-icon tip-down" data-tip="Total kerugian hari ini. Jika mencapai batas, Circuit Breaker aktif dan bot berhenti entry baru sampai besok.">i</i></div>
-            <div id="stat-daily-loss" class="stat-value text-orange-400">—</div>
+            <div id="stat-daily-loss" class="stat-value text-orange-400">|</div>
           </div>
           <div class="flex-1">
             <div class="w-full bg-gray-800 rounded-full h-1.5 mb-1">
@@ -255,17 +255,17 @@
           <div class="dash-mini-stats-h">
             <div class="dash-mini-stat-h">
               <span class="dash-mini-label">Trades</span>
-              <span id="dash-total-trades" class="dash-mini-value">—</span>
+              <span id="dash-total-trades" class="dash-mini-value">|</span>
             </div>
             <div class="dash-action-divider"></div>
             <div class="dash-mini-stat-h">
               <span class="dash-mini-label">Best</span>
-              <span id="dash-best-trade" class="dash-mini-value pnl-positive">—</span>
+              <span id="dash-best-trade" class="dash-mini-value pnl-positive">|</span>
             </div>
             <div class="dash-action-divider"></div>
             <div class="dash-mini-stat-h">
               <span class="dash-mini-label">Avg P&L</span>
-              <span id="dash-avg-pnl" class="dash-mini-value">—</span>
+              <span id="dash-avg-pnl" class="dash-mini-value">|</span>
             </div>
           </div>
 
@@ -323,7 +323,7 @@
         </div>
         <div class="flex gap-3">
           <input id="ticker-input" type="text" placeholder="Contoh: SOL/IDR" class="input flex-1" onkeydown="if(event.key==='Enter') loadTicker()" />
-          <select id="tf-select" class="input w-24" title="Timeframe candlestick — 15m=15 menit, 1h=1 jam, 4h=4 jam, 1d=harian">
+          <select id="tf-select" class="input w-24" title="Timeframe candlestick | 15m=15 menit, 1h=1 jam, 4h=4 jam, 1d=harian">
             <option value="15m">15m</option>
             <option value="1h" selected>1h</option>
             <option value="4h">4h</option>
@@ -336,7 +336,7 @@
 
       <!-- Indicators -->
       <div id="indicators-card" class="card hidden">
-        <div class="card-title label-with-info">Indikator Teknikal — <span id="ind-pair-label"></span>
+        <div class="card-title label-with-info">Indikator Teknikal | <span id="ind-pair-label"></span>
           <i class="info-icon tip-down" data-tip="RSI: momentum overbought/oversold. MACD: tren bullish/bearish. BB: posisi harga di Bollinger Bands. MA20: rata-rata 20 candle. Volume: konfirmasi kekuatan pergerakan.">i</i>
         </div>
         <div id="indicators-result"></div>
@@ -371,15 +371,15 @@
       <div class="mb-3 flex flex-wrap gap-2">
         <span class="text-gray-600 text-xs self-center mr-1">Quick:</span>
         <button onclick="quickAsk('Cek saldo IDR dan semua posisi aktif saat ini')" class="cmd-chip">💰 Saldo & Posisi</button>
-        <button onclick="quickAsk('Analisa kondisi market sekarang — pair mana yang paling menarik?')" class="cmd-chip">📊 Analisa Market</button>
+        <button onclick="quickAsk('Analisa kondisi market sekarang | pair mana yang paling menarik?')" class="cmd-chip">📊 Analisa Market</button>
         <button onclick="quickAsk('Jalankan screener manual dan cari peluang entry terbaik sekarang')" class="cmd-chip">🔍 Screener</button>
-        <button onclick="quickAsk('Evaluasi semua posisi aktif — apakah perlu exit atau hold?')" class="cmd-chip">📋 Evaluasi Posisi</button>
+        <button onclick="quickAsk('Evaluasi semua posisi aktif | apakah perlu exit atau hold?')" class="cmd-chip">📋 Evaluasi Posisi</button>
         <button onclick="quickAsk('Buat laporan performa trading hari ini: total P&L, win rate, trade terbaik dan terburuk')" class="cmd-chip">📈 Laporan Hari Ini</button>
         <button onclick="quickAsk('Berikan rekomendasi strategi untuk kondisi market saat ini')" class="cmd-chip">💡 Strategi</button>
       </div>
       <!-- Ask agent -->
       <div class="flex gap-3 mb-4">
-        <input id="ask-input" type="text" placeholder="Ketik perintah ke GENERAL agent..." class="input flex-1" onkeydown="if(event.key==='Enter') sendAsk()" title="Kirim perintah langsung ke APEX GENERAL agent — bisa tanya kondisi market, minta analisa pair, atau perintah eksekusi manual" />
+        <input id="ask-input" type="text" placeholder="Ketik perintah ke GENERAL agent..." class="input flex-1" onkeydown="if(event.key==='Enter') sendAsk()" title="Kirim perintah langsung ke APEX GENERAL agent | bisa tanya kondisi market, minta analisa pair, atau perintah eksekusi manual" />
         <button onclick="sendAsk()" class="action-btn bg-blue-900 hover:bg-blue-800 text-blue-200" title="Kirim perintah ke AI agent">Kirim</button>
       </div>
       <div id="log-container" class="bg-gray-900 rounded-lg p-4 h-[60vh] overflow-y-auto font-mono text-xs space-y-0.5 border border-gray-800"></div>
@@ -399,7 +399,7 @@
         <div class="card-title label-with-info">Signal Weights (Darwinian Learning)
           <i class="info-icon tip-down" data-tip="Sistem pembelajaran adaptif. Setiap sinyal (RSI, MACD, BB, dll) dinilai berdasarkan win rate historisnya. Sinyal yang sering menghasilkan profit otomatis diberi bobot lebih tinggi.">i</i>
         </div>
-        <p class="text-gray-500 text-xs mb-3">Bobot dihitung dari histori trading — sinyal dengan win rate tinggi diberi bobot lebih besar.</p>
+        <p class="text-gray-500 text-xs mb-3">Bobot dihitung dari histori trading | sinyal dengan win rate tinggi diberi bobot lebih besar.</p>
         <div id="signal-weights" class="text-gray-500 text-sm">Memuat...</div>
       </div>
 
@@ -429,7 +429,7 @@
         <h2 class="text-white font-semibold label-with-info">Grid Trading
           <i class="info-icon tip-down" data-tip="Strategi trading otomatis yang memasang banyak order beli/jual di level harga berbeda. Cocok untuk pasar sideways karena bot terus beli di harga rendah dan jual di harga tinggi berulang-ulang.">i</i>
         </h2>
-        <button onclick="showGridSetupModal()" class="action-btn bg-blue-900 hover:bg-blue-800 text-blue-200 text-xs" title="Buat grid trading baru — tentukan pair, modal, dan jumlah level grid">
+        <button onclick="showGridSetupModal()" class="action-btn bg-blue-900 hover:bg-blue-800 text-blue-200 text-xs" title="Buat grid trading baru | tentukan pair, modal, dan jumlah level grid">
           + Setup Grid
         </button>
       </div>
@@ -456,20 +456,20 @@
             <div class="pnlcal-stat-label label-with-info">Total Position Value
               <i class="info-icon tip-down" data-tip="Total nilai semua posisi yang pernah dibuka (modal yang pernah di-deploy).">i</i>
             </div>
-            <div id="pnlcal-alltime-pnl" class="pnlcal-stat-big">—</div>
+            <div id="pnlcal-alltime-pnl" class="pnlcal-stat-big">|</div>
           </div>
           <div class="pnlcal-stat-row-grid">
             <div>
               <div class="pnlcal-stat-label label-with-info">Total Trades
                 <i class="info-icon tip-down" data-tip="Jumlah total trade yang sudah ditutup (beli + jual selesai).">i</i>
               </div>
-              <div id="pnlcal-total-trades" class="pnlcal-stat-md">—</div>
+              <div id="pnlcal-total-trades" class="pnlcal-stat-md">|</div>
             </div>
             <div>
               <div class="pnlcal-stat-label label-with-info">Win Rate
                 <i class="info-icon tip-down" data-tip="Persentase hari trading yang menghasilkan profit positif.">i</i>
               </div>
-              <div id="pnlcal-winrate" class="pnlcal-stat-md">—</div>
+              <div id="pnlcal-winrate" class="pnlcal-stat-md">|</div>
             </div>
           </div>
 
@@ -481,7 +481,7 @@
                 <i class="info-icon tip-down" data-tip="Total keuntungan/kerugian bersih dari semua trade, sudah dikurangi biaya transaksi Indodax.">i</i>
               </div>
             </div>
-            <div id="pnlcal-total-pnl" class="pnlcal-stat-big pnl-positive">—</div>
+            <div id="pnlcal-total-pnl" class="pnlcal-stat-big pnl-positive">|</div>
           </div>
 
           <div class="pnlcal-stat-row-grid">
@@ -489,13 +489,13 @@
               <div class="pnlcal-stat-label label-with-info">Avg/Trade
                 <i class="info-icon tip-down" data-tip="Rata-rata P&L per trade, sebagai indikator konsistensi performa bot.">i</i>
               </div>
-              <div id="pnlcal-avg-trade" class="pnlcal-stat-md">—</div>
+              <div id="pnlcal-avg-trade" class="pnlcal-stat-md">|</div>
             </div>
             <div>
               <div class="pnlcal-stat-label label-with-info">Win Rate (trade)
                 <i class="info-icon tip-down" data-tip="Persentase trade individual yang menghasilkan profit, dihitung dari semua trade yang ditutup.">i</i>
               </div>
-              <div id="pnlcal-trade-winrate" class="pnlcal-stat-md">—</div>
+              <div id="pnlcal-trade-winrate" class="pnlcal-stat-md">|</div>
             </div>
           </div>
 
@@ -504,13 +504,13 @@
               <div class="pnlcal-stat-label label-with-info">Biggest Win
                 <i class="info-icon tip-down" data-tip="Trade dengan profit terbesar yang pernah tercatat.">i</i>
               </div>
-              <div id="pnlcal-best-win" class="pnlcal-stat-md pnl-positive">—</div>
+              <div id="pnlcal-best-win" class="pnlcal-stat-md pnl-positive">|</div>
             </div>
             <div>
               <div class="pnlcal-stat-label label-with-info">Biggest Loss
                 <i class="info-icon tip-down" data-tip="Trade dengan kerugian terbesar yang pernah tercatat.">i</i>
               </div>
-              <div id="pnlcal-worst-loss" class="pnlcal-stat-md pnl-negative">—</div>
+              <div id="pnlcal-worst-loss" class="pnlcal-stat-md pnl-negative">|</div>
             </div>
           </div>
 
@@ -520,8 +520,8 @@
             <div class="pnlcal-stat-label label-with-info">Best Day
               <i class="info-icon tip-down" data-tip="Hari dengan total P&L tertinggi dalam semua histori trading.">i</i>
             </div>
-            <div id="pnlcal-best-day" class="pnlcal-stat-md pnl-positive">—</div>
-            <div id="pnlcal-best-day-date" class="pnlcal-stat-label mt-1">—</div>
+            <div id="pnlcal-best-day" class="pnlcal-stat-md pnl-positive">|</div>
+            <div id="pnlcal-best-day-date" class="pnlcal-stat-label mt-1">|</div>
           </div>
         </div>
 
@@ -537,7 +537,7 @@
             </div>
             <div class="flex items-center gap-3">
               <span class="text-gray-500 text-xs">Monthly PnL:</span>
-              <span id="pnlcal-month-pnl" class="text-sm font-bold pnl-positive">—</span>
+              <span id="pnlcal-month-pnl" class="text-sm font-bold pnl-positive">|</span>
             </div>
           </div>
 
@@ -570,9 +570,9 @@
         </summary>
         <div class="space-y-2 mt-3 text-sm" style="padding-left:24px">
           <p>Klik <strong>Simpan</strong> di bawah untuk menyimpan ke <code>user-config.json</code>. Klik <strong>Reset</strong> untuk membatalkan perubahan yang belum disimpan.</p>
-          <p><span style="color:#86efac">●</span> <strong>Langsung berlaku</strong> — Risk Management, Exit Conditions, Screening, LLM, dan Perlindungan aktif di siklus bot berikutnya tanpa restart.</p>
-          <p><span style="color:#fb923c">●</span> <strong>Butuh restart</strong> — Jadwal Otomatis (interval Manager, Screener, Health Check) dibaca saat server pertama kali menyala.</p>
-          <p><span style="color:#9ca3af">●</span> <strong>DRY_RUN dan API Key</strong> tidak diatur di sini — keduanya dibaca dari file <code>.env</code> untuk keamanan.</p>
+          <p><span style="color:#86efac">●</span> <strong>Langsung berlaku</strong> | Risk Management, Exit Conditions, Screening, LLM, dan Perlindungan aktif di siklus bot berikutnya tanpa restart.</p>
+          <p><span style="color:#fb923c">●</span> <strong>Butuh restart</strong> | Jadwal Otomatis (interval Manager, Screener, Health Check) dibaca saat server pertama kali menyala.</p>
+          <p><span style="color:#9ca3af">●</span> <strong>DRY_RUN dan API Key</strong> tidak diatur di sini | keduanya dibaca dari file <code>.env</code> untuk keamanan.</p>
         </div>
       </details>
 
@@ -606,7 +606,7 @@
           </div>
           <div>
             <label class="field-label">Timeframe
-              <i class="info-icon" data-tip="Interval candle yang dipakai untuk kalkulasi indikator dan sinyal entry. 1h paling representatif untuk strategi bot ini. 15m terlalu banyak noise — fee makan profit.">i</i>
+              <i class="info-icon" data-tip="Interval candle yang dipakai untuk kalkulasi indikator dan sinyal entry. 1h paling representatif untuk strategi bot ini. 15m terlalu banyak noise | fee makan profit.">i</i>
             </label>
             <select id="bt-tf" class="input w-full">
               <option value="15m">15 Menit</option>
@@ -640,13 +640,13 @@
           </div>
           <div>
             <label class="field-label">Stop Loss (%)
-              <i class="info-icon" data-tip="Batas kerugian maksimal per trade dalam persen. Kosongkan untuk pakai nilai dari Config bot saat ini. Isi angka untuk eksperimen — misal 7 = SL -7%. Rasio SL:TP minimal 1:1.5 agar menguntungkan.">i</i>
+              <i class="info-icon" data-tip="Batas kerugian maksimal per trade dalam persen. Kosongkan untuk pakai nilai dari Config bot saat ini. Isi angka untuk eksperimen | misal 7 = SL -7%. Rasio SL:TP minimal 1:1.5 agar menguntungkan.">i</i>
             </label>
             <input id="bt-sl" type="number" step="0.5" min="1" max="30" placeholder="Dari config" class="input w-full" />
           </div>
           <div>
             <label class="field-label">Take Profit (%)
-              <i class="info-icon" data-tip="Target profit per trade dalam persen. Kosongkan untuk pakai nilai dari Config bot saat ini. Isi angka untuk eksperimen — misal 12 = TP +12%. Setelah backtest, klik 'Apply ke Bot' untuk terapkan.">i</i>
+              <i class="info-icon" data-tip="Target profit per trade dalam persen. Kosongkan untuk pakai nilai dari Config bot saat ini. Isi angka untuk eksperimen | misal 12 = TP +12%. Setelah backtest, klik 'Apply ke Bot' untuk terapkan.">i</i>
             </label>
             <input id="bt-tp" type="number" step="0.5" min="1" max="50" placeholder="Dari config" class="input w-full" />
           </div>
@@ -707,7 +707,7 @@
             <div>
               <label class="field-label label-with-info">
                 Min Skor
-                <i class="info-icon" data-tip="Skor minimum entry yang dicoba. Contoh: 3,4 — bot test dua threshold berbeda.">i</i>
+                <i class="info-icon" data-tip="Skor minimum entry yang dicoba. Contoh: 3,4 | bot test dua threshold berbeda.">i</i>
               </label>
               <input id="bt-auto-score" type="text" value="3,4" placeholder="3,4" class="input w-full" />
             </div>
@@ -738,11 +738,11 @@
       <!-- Auto Backtest Results -->
       <div id="bt-auto-results" class="hidden space-y-3">
 
-        <!-- Best Config Card — otomatis terisi setelah run -->
+        <!-- Best Config Card | otomatis terisi setelah run -->
         <div class="bt-best-card" id="bt-best-card">
           <div class="bt-best-left">
             <div class="bt-best-badge">⭐ Konfigurasi Terbaik</div>
-            <div class="bt-best-stats" id="bt-best-stats">—</div>
+            <div class="bt-best-stats" id="bt-best-stats">|</div>
           </div>
           <div class="bt-best-right">
             <div class="bt-best-metrics" id="bt-best-metrics"></div>
@@ -797,7 +797,7 @@
         </div>
       </div>
 
-      <!-- Results — hidden until run -->
+      <!-- Results | hidden until run -->
       <div id="bt-results" class="hidden space-y-5">
         <div id="bt-stat-cards" class="bt-stats-grid"></div>
         <div class="bt-charts-row">
