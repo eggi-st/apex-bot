@@ -422,15 +422,23 @@ async function executeTool(name, args, role) {
         categoryLine = `🏷 Kategori: ${meta.category} (${meta.source})${profileTag}`;
       } catch { /* non-fatal */ }
 
+      // Layout dengan spacing: grup eksekusi → kategori/konteks → reasoning detail.
+      // Blank line ('') antar grup biar baca lebih lega.
       const tgLines = [
         `🟢 BUY *${args.pair}*${dryTag}`,
         `💰 ${formatIDR(entryPrice)} | Modal ${formatIDR(args.amount_idr)}`,
         `🎯 SL: ${formatPercent(pos.stopLoss)} | TP: ${formatPercent(pos.takeProfit)}${slTpTag}`,
       ];
-      if (categoryLine)        tgLines.push(categoryLine);
-      if (signalLabels.length) tgLines.push(`✅ ${positiveSignals.length} syarat: ${signalLabels.join(' · ')}`);
-      if (indSummary)          tgLines.push(`📊 ${indSummary}`);
-      if (reasoningShort)      tgLines.push(`💬 ${reasoningShort}`);
+      if (categoryLine) {
+        tgLines.push('');                 // ─ blank line ─
+        tgLines.push(categoryLine);
+      }
+      if (signalLabels.length || indSummary || reasoningShort) {
+        tgLines.push('');                 // ─ blank line ─
+        if (signalLabels.length) tgLines.push(`✅ ${positiveSignals.length} syarat: ${signalLabels.join(' · ')}`);
+        if (indSummary)          tgLines.push(`📊 ${indSummary}`);
+        if (reasoningShort)      tgLines.push(`💬 ${reasoningShort}`);
+      }
       telegramNotify?.(tgLines.join('\n'));
 
       // ── CLI return (juga dipakai agent log internal) ──────────────────────────
@@ -605,14 +613,26 @@ async function executeTool(name, args, role) {
       }
 
       // Category info — konteks "wajar atau anomali" untuk reader
-      let catTag = '';
+      let catLine = '';
       try {
         const { getCategoryWithMeta } = require('../utils/category');
         const meta = getCategoryWithMeta(args.pair);
-        catTag = `\nKategori: ${meta.category}`;
+        catLine = `🏷 Kategori: ${meta.category}`;
       } catch { /* non-fatal */ }
 
-      telegramNotify?.(`${sellEmoji} SELL *${args.pair}*${closed.dryRun ? ' [DRY-RUN]' : ''}\nHarga: ${formatIDR(fillPrice)}\nP&L: ${pnlSign}${formatPercent(closed.pnlPercent)} (${pnlSign}${formatIDR(closed.pnlIDR)})\nAlasan: ${sellReasonLabel}${catTag}${todayStatsStr}`);
+      // Layout dengan spacing: blok eksekusi → blok konteks (kategori + stats hari ini).
+      const sellLines = [
+        `${sellEmoji} SELL *${args.pair}*${closed.dryRun ? ' [DRY-RUN]' : ''}`,
+        `Harga: ${formatIDR(fillPrice)}`,
+        `P&L: ${pnlSign}${formatPercent(closed.pnlPercent)} (${pnlSign}${formatIDR(closed.pnlIDR)})`,
+        `Alasan: ${sellReasonLabel}`,
+      ];
+      if (catLine || todayStatsStr) {
+        sellLines.push('');               // ─ blank line ─
+        if (catLine)       sellLines.push(catLine);
+        if (todayStatsStr) sellLines.push(todayStatsStr.replace(/^\n/, '')); // strip leading \n karena sudah ada blank line
+      }
+      telegramNotify?.(sellLines.join('\n'));
 
       return `Order jual berhasil${order.dryRun ? ' [DRY-RUN]' : ''}!\nPair: ${args.pair}\nHarga: ${formatIDR(fillPrice)}\nP&L: ${pnlSign}${formatPercent(closed.pnlPercent)}\nAlasan: ${sellReasonLabel}\nOrder ID: ${order.orderId}`;
     }

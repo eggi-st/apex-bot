@@ -94,9 +94,6 @@ async function runStartupChecks({ notify = null } = {}) {
     const mode    = isDryRun ? '[DRY-RUN] ' : '';
     const exchStr = exchOk ? `💰 Saldo: ${formatIDR(balIDR)}` : '🔴 Exchange tidak terjangkau';
     const posStr  = `📍 Posisi aktif: ${active.length}/${config.maxPositions}`;
-    const issueStr = issues.length
-      ? `\n\n${issues.join('\n')}`
-      : '\n✅ Semua sistem normal';
 
     // Ringkasan performa hari ini (jika sudah ada trade tertutup)
     let todayStatsStr = '';
@@ -107,7 +104,24 @@ async function runStartupChecks({ notify = null } = {}) {
       logger.debug(`[startup] Gagal hitung stats hari ini: ${err.message}`);
     }
 
-    notify(`🤖 ${mode}APEX Bot aktif\n${exchStr}\n${posStr}${todayStatsStr}${issueStr}`);
+    // Layout dengan spacing: status → stats hari ini → issues/sistem normal.
+    const lines = [
+      `🤖 ${mode}APEX Bot aktif`,
+      exchStr,
+      posStr,
+    ];
+    if (todayStatsStr) {
+      lines.push('');
+      lines.push(todayStatsStr.replace(/^\n/, ''));
+    }
+    lines.push('');
+    if (issues.length) {
+      lines.push(...issues);
+    } else {
+      lines.push('✅ Semua sistem normal');
+    }
+
+    notify(lines.join('\n'));
   }
 
   logger.info(
