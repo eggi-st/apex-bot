@@ -78,6 +78,7 @@ async function main() {
     case 'category': return cmdCategory(params[0], params[1], params[2]);
     case 'equity':   return cmdEquity(params[0]);
     case 'market':   return cmdMarket();
+    case 'squeeze':  return cmdSqueeze(params[0], params[1]);
     default:
       print(`[ERR] Perintah tidak dikenal: "${command}"\nJalankan "apex help" untuk daftar perintah.`);
   }
@@ -588,6 +589,23 @@ async function cmdChart(pair, timeframe) {
   }
 }
 
+async function cmdSqueeze(tfArg, thrArg) {
+  const VALID_TF  = ['15m', '1h', '4h', '1d'];
+  const timeframe = VALID_TF.includes(tfArg) ? tfArg : '1h';
+  const threshold = thrArg && /^0\.\d+$/.test(thrArg) ? parseFloat(thrArg) : 0.04;
+
+  printHeader(`BB SQUEEZE  |  TF: ${timeframe}  |  BBW < ${(threshold * 100).toFixed(0)}%`);
+  print('Scanning... (estimasi 2-4 menit tergantung jumlah pair aktif)\n');
+
+  const { scanBBSqueeze, formatSqueezeForCLI } = require('./tools/squeeze');
+  try {
+    const results = await scanBBSqueeze({ timeframe, threshold, limit: 20 });
+    print(formatSqueezeForCLI(results, { timeframe, threshold }));
+  } catch (err) {
+    print(`[ERR] Squeeze scan gagal: ${err.message}`);
+  }
+}
+
 async function cmdBuy(pair, amountStr) {
   if (!pair) { print('Usage: apex buy <PAIR> [jumlah_idr]\nContoh: apex buy SOL/IDR 100000'); return; }
 
@@ -951,9 +969,10 @@ function printHelp() {
     {
       title: 'Pasar',
       items: [
-        ['pairs [filter]',   'Scan pasangan trading terbaik'],
-        ['ticker <pair>',    'Harga dan summary pasar'],
-        ['chart <pair> [tf]','Indikator teknikal (RSI, BB, MACD, dll)'],
+        ['pairs [filter]',         'Scan pasangan trading terbaik'],
+        ['ticker <pair>',          'Harga dan summary pasar'],
+        ['chart <pair> [tf]',      'Indikator teknikal (RSI, BB, MACD, dll)'],
+        ['squeeze [tf] [thr]',     'BB Squeeze scan | kandidat breakout (contoh: squeeze 4h 0.03)'],
       ],
     },
     {

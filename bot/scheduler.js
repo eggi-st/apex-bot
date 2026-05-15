@@ -40,6 +40,7 @@ const { getStats }                      = require('../lessons');
 const { getBalance }                    = require('../tools/exchange');
 const { recordEquityPeak }              = require('../state');
 const { createBackup, pruneOldBackups } = require('../scripts/backup');
+const { scanBBSqueeze, formatSqueezeForTelegram } = require('../tools/squeeze');
 
 /**
  * Factory | buat satu instance scheduler per proses.
@@ -87,6 +88,9 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
 
   /** cronTask[] | untuk cleanup saat stop() */
   const _cronTasks = [];
+
+  /** Counter screener cycles | untuk trigger squeeze setiap N cycle */
+  let _squeezeCounter = 0;
 
   // ── Exit poller | dipanggil setiap tick harga dari priceStream ──────────
 
@@ -404,7 +408,56 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
     } finally {
       appState.isRunning = false;
       syncPriceSubscriptions(); // tangkap posisi baru yang baru dibuka
+      _maybeTriggerSqueeze();   // trigger squeeze setiap N cycle (non-blocking)
     }
+  }
+
+  // ── BB Squeeze scan otomatis ──────────────────────────────────────────────
+
+  async function runSqueezeCycle() {
+    const config    = getConfig();
+    const positions = getPositions().filter((p) => p.status === 'active');
+
+    if (appState.paused)         { logger.info('[squeeze] Skip auto: bot paused'); return; }
+    if (appState.squeezeRunning) { logger.info('[squeeze] Skip auto: sudah berjalan'); return; }
+    if (appState.isRunning)      { logger.info('[squeeze] Skip auto: screener berjalan'); return; }
+    if (appState.managerBusy)    { logger.info('[squeeze] Skip auto: manager busy'); return; }
+    if (positions.length >= config.maxPositions) {
+      logger.info(`[squeeze] Skip auto: posisi penuh ${positions.length}/${config.maxPositions}`);
+      return;
+    }
+
+    appState.squeezeRunning = true;
+    logger.info('[scheduler] Menjalankan SQUEEZE scan otomatis');
+    try {
+      const results = await scanBBSqueeze({ timeframe: '1h', bbwThreshold: 0.04, limit: 10 });
+      logger.info(`[squeeze] Auto scan selesai: ${results.length} pair dalam squeeze`);
+      if (notify && results.length) {
+        const msg = formatSqueezeForTelegram(results, { timeframe: '1h', bbwThreshold: 0.04 });
+        if (msg) Promise.resolve(notify(msg)).catch(() => {});
+      }
+    } catch (err) {
+      logger.error(`[squeeze] Auto scan error: ${err.message}`);
+    } finally {
+      appState.squeezeRunning = false;
+    }
+  }
+
+  /**
+   * Dipanggil setiap kali screener selesai. Jalankan squeeze setiap N cycle,
+   * 30 detik setelah screener agar rate limiter punya jeda.
+   * squeezeEveryNCycles default 4 → sekali per jam jika screener tiap 15 menit.
+   */
+  function _maybeTriggerSqueeze() {
+    _squeezeCounter++;
+    const config  = getConfig();
+    const everyN  = Math.max(1, parseInt(config.squeezeEveryNCycles) || 4);
+    if (_squeezeCounter < everyN) return;
+    _squeezeCounter = 0;
+    setTimeout(() => {
+      runSqueezeCycle().catch((err) => logger.error(`[squeeze] Auto error: ${err.message}`));
+    }, 30_000);
+    logger.info(`[squeeze] Dijadwalkan dalam 30 detik (setelah ${everyN} screener cycle)`);
   }
 
   // ── Health check ──────────────────────────────────────────────────────────
@@ -597,6 +650,7 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
     syncPriceSubscriptions,
     runManagerCycle,
     runScreenerCycle,
+    runSqueezeCycle,
     runHealthCheck,
   };
 }

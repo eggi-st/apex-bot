@@ -29,7 +29,7 @@ for (const [file, content] of Object.entries(defaults)) {
 }
 
 // App state (shared dengan bot scheduler jika dijalankan bersamaan)
-const appState = { paused: false, isRunning: false };
+const appState = { paused: false, isRunning: false, managerBusy: false, squeezeRunning: false };
 
 // Telegram notify function | tersedia setelah initTelegramOptional()
 let _telegramNotify = null;

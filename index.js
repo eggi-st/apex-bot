@@ -13,9 +13,10 @@ const logger                        = require('./utils/logger');
 
 // State | di-mutasi dari Telegram pause/resume
 const appState = {
-  paused      : false,
-  isRunning   : false,
-  managerBusy : false,
+  paused         : false,
+  isRunning      : false,
+  managerBusy    : false,
+  squeezeRunning : false,
 };
 
 // ─── Start ────────────────────────────────────────────────────────────────────

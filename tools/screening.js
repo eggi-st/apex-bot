@@ -1,6 +1,6 @@
 const axios = require('axios');
 const { getTickerAll, getOrderBook, getOHLCV } = require('./exchange');
-const { getIndicators } = require('./indicators');
+const { getIndicators, getMultiTFAlignment } = require('./indicators');
 const { getFearGreedIndex, getOrderbookDepth, getSentimentScore } = require('./sentiment');
 const { getConfig, isDryRun } = require('../config');
 const { isInCooldown, getPositions } = require('../state');
@@ -335,14 +335,19 @@ async function getTopCandidates(limit = 5, regime1D = null) {
   const mcapRejected = scored.length - preFiltered.length;
   if (mcapRejected > 0) logger.info(`[screening] ${mcapRejected} pair ditolak market cap filter`);
 
-  // Volume quality check | batch dengan concurrency 3 untuk hindari rate limit (429)
+  // Volume quality check + MTF alignment dijalankan paralel untuk sembunyikan overhead MTF.
+  // MTF difetch untuk buffer yang sama (limit*3), hasilnya di-cache 15 menit per pair.
   const buffer = preFiltered.slice(0, limit * 3);
-  const qualityResults = await batchAsync(buffer, (p) => getVolumeQuality(p.pair), 3);
+  const [qualityResults, mtfResults] = await Promise.all([
+    batchAsync(buffer, (p) => getVolumeQuality(p.pair), 3),
+    batchAsync(buffer, (p) => getMultiTFAlignment(p.pair).catch(() => ({ action: 'allow', reason: 'MTF error (fail-open)', bias1D: 'unknown', bias4H: 'unknown' })), 2),
+  ]);
 
   const qualified = [];
   for (let i = 0; i < buffer.length; i++) {
-    const p = buffer[i];
-    const q = qualityResults[i];
+    const p   = buffer[i];
+    const q   = qualityResults[i];
+    const mtf = mtfResults[i];
 
     if (q) {
       // Volume spike check
@@ -360,9 +365,16 @@ async function getTopCandidates(limit = 5, regime1D = null) {
         logger.info(`[screening] ${p.pair} ditolak: perubahan harga ${(q.priceChange24h * 100).toFixed(2)}% terlalu kecil (min: ${(config.minPriceChangePercent * 100).toFixed(2)}%)`);
         continue;
       }
-      p.volumeSpike   = q.volumeSpike;
+      p.volumeSpike    = q.volumeSpike;
       p.priceChange24h = q.priceChange24h;
     }
+
+    // MTF Alignment filter | veto hanya jika 1D + 4H keduanya bearish
+    if (mtf?.action === 'skip') {
+      logger.info(`[screening] ${p.pair} ditolak MTF: ${mtf.reason}`);
+      continue;
+    }
+    if (mtf) p.mtfAlignment = mtf;
 
     qualified.push(p);
     if (qualified.length >= limit) break;

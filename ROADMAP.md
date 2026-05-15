@@ -1,0 +1,314 @@
+# APEX Bot | Roadmap & Backlog
+
+**Last updated:** 2026-05-16
+**Current version:** 0.3.0
+
+Dokumen ini melacak fitur/sprint yang sudah selesai dan yang masih pending.
+Untuk arsitektur teknis aktual, lihat [ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
+## ✅ Sudah Selesai (v0.3.0)
+
+### Sprint 1 | Per-category exit strategy
+- Strategy profiles per kategori (large_cap, mid_cap, small_cap, memecoin)
+- Mode `'global'` vs `'per_category'` dengan `resolveExitConfig()`
+- Validator harmonisasi per profile (BE < tier1 < tier_last < trailing < TP_flat)
+- TP Ladder default 3-tier aktif
+
+### Sprint 1.5 | Categorization system
+- 3-layer manual mapping (data/pair-categories.json di-track git)
+- Auto-classified file (background job daily 02:00 WIB)
+- Live multi-signal classifier (mcap + ATR + name pattern) dengan confidence scoring
+- Background discovery job + weekly Telegram digest Senin 08:00 WIB
+- Telegram notif auto saat pair baru terdeteksi
+- CLI `apex category` lengkap (list/add/remove/auto/discover/unmapped/digest)
+- Manual mapping populated 87 pairs Indodax populer
+
+### Sprint 2a | Signal granularity (tracking only)
+- `rsiSlope3` numeric value di indicators output
+- 3 signal baru di-track Darwinian:
+  - `volume_strong_spike` (volume_ratio >= 2.0)
+  - `rsi_rising` (rsiSlope3 > 0)
+  - `multi_tf_oversold` (composite 1H + 4H)
+- Total tracked signals: 10 boolean + 3 derived = 13
+- Format weights di prompt: `'normal'` atau `'compact'` (hemat 60% token)
+- AI prompt include numeric values (volume `2.50x`, RSI `slope3 +4.2`)
+
+### Market Health & Pause Tracking
+- Score 0-100 dari 4 komponen (breadth, BTC trend, F&G, bot WR)
+- Recovery hints (berapa point lagi sampai unpause + komponen prioritas)
+- Pause session tracking (current + max 30 history)
+- Telegram auto-notif pause start/end (default ON, cooldown 2 jam)
+- CLI `apex market` lengkap dengan history
+
+### UI/UX Improvements
+- Closed positions 4-column responsive grid (mobile/tablet/desktop)
+- 3-row card layout (kategori + outcome + exit reason badges)
+- Pagination Riwayat Tertutup (20/batch) & Keputusan Terbaru (5+10/batch)
+- Calendar PnL detail modal dengan Win Rate, Avg %, Best/Worst, Avg Hold
+- Day stats di /status Telegram (pindah dari spam SELL/Startup)
+- BREAKEVEN_STOP dibedakan dari STOP_LOSS (emoji + label + warna)
+- Banner title dinamis (Web UI / Web + Bot)
+- ASCII fallback symbols di Windows CMD legacy
+
+### Reliability & Bug Fixes
+- Equity Curve Protection auto-bypass di dry-run
+- CoinGecko funding rate disabled (Kominfo block)
+- Double-screener startup fix (min 60s gap antar screener cycle)
+- Pesan akurat saat MH PAUSE (bukan "tidak ada kandidat" generic)
+- Em dash dihapus dari seluruh codebase (0 tersisa di tracked files)
+- `apex equity` command (status + reset)
+
+### Tooling
+- 3 file `.bat` Windows launcher (start, start-dry, start-live) dengan safety guard
+- CLI shortcuts banner expanded (18 commands)
+- Telegram /help diperbarui (informasi + kontrol groups)
+- Telegram /market command (pause history + recovery hints)
+
+---
+
+## ⏸️ Pending | Sprint 2b: Darwinian Numeric Bucketing
+
+**Status:** Defer sampai dataset cukup (>500 trade)
+**Risk:** Medium (mengubah cara bot menilai signal)
+**Effort estimate:** 1-2 hari
+
+### Yang akan dikerjakan
+- Refactor `recalculateWeightsInData()` untuk handle numeric bucketing
+  - `volume_ratio_low` (1-2x), `volume_ratio_med` (2-5x), `volume_ratio_high` (>5x)
+  - `rsi_slope_negative`, `rsi_slope_flat`, `rsi_slope_positive`, `rsi_slope_strong`
+  - Tiap bucket dapat weight sendiri
+- Alternative: continuous correlation regression (numeric signal value vs win/loss)
+- Re-train weight dari historical data
+- Update prompt format supaya AI lihat weight per bucket
+
+### Alasan defer
+- Dataset 37 trade terlalu kecil untuk validasi statistik bucket weight
+- Sprint 2a tracking infrastructure sudah siap (data terkumpul)
+- Risiko behavior change tanpa baseline yang stabil
+- Tunggu konvergence Sprint 1 dulu (2-3 minggu observasi)
+
+### Pre-requisite
+- 500+ trade tertutup
+- Win rate Sprint 1 sudah stabilize
+- Signal weight baseline sudah konvergence
+
+---
+
+## ⏸️ Pending | Sprint 3: Replay Engine + Recency Weighting
+
+**Status:** Defer (kompleks, payoff long-term)
+**Risk:** Medium-High (overfit risk dengan dataset kecil)
+**Effort estimate:** 2-3 hari
+
+### Yang akan dikerjakan
+- Recency weighting di signal calculation
+  - Trade 0-7 hari: weight 1.0
+  - Trade 8-30 hari: weight 0.7
+  - Trade 31-60 hari: weight 0.4
+  - Trade 61-90 hari: weight 0.2
+  - Trade > 90 hari: drop
+- Replay engine batch process candle historis 60-90 hari
+  - Tanpa real trade execution
+  - Augment signal weight dataset
+- Regime shift detector
+  - BTC weekly move > 15% atau F&G shift > 40 point dalam 1 minggu
+  - Auto-flush stale weights, rebuild dari window pendek (14 hari)
+- Train/validation split window
+  - Training: data > 60 hari lalu
+  - Validation: data 30 hari terakhir
+  - Reject weight update kalau validation drop
+
+### Alasan defer
+- Dataset terlalu kecil untuk replay meaningful
+- Overfitting risk tinggi (replay window bisa overlap dengan training data)
+- Behavior change dengan dampak signifikan, butuh A/B test serius
+
+### Pre-requisite
+- Sprint 2b sudah jalan dan stable
+- 500+ trade real (selain replay)
+- Regime tagger sudah ada (untuk segmentasi)
+
+---
+
+## ⏸️ Pending | ATR Dynamic SL/TP
+
+**Status:** Infrastructure sudah ada di `config.js`, default OFF
+**Risk:** Rendah (sudah tested di backtest)
+**Effort untuk aktifkan:** 1 menit (flip config)
+
+### Yang sudah ada
+```js
+atrDynamicSlTp: false,           // tinggal true
+atrSlMultiplier: 2.5,            // SL = 2.5 x ATR
+atrTpMultiplier: 3.5,            // TP = 3.5 x ATR
+atrSlMin: -0.15,                 // floor SL -15%
+atrSlMax: -0.03,                 // ceiling SL -3%
+atrTpMin:  0.03,                 // floor TP +3%
+atrTpMax:  0.25,                 // ceiling TP +25%
+```
+
+### Cara aktivasi
+Edit `user-config.json`: `"atrDynamicSlTp": true`
+
+### Trade-off
+- Pro: SL/TP per-pair adaptive ke volatility actual (volatile pair dapat ruang lebih)
+- Pro: Berguna untuk pair yang belum di-mapping kategori
+- Con: Mungkin tidak perlu kalau per-category strategy sudah cukup baik
+- Con: Tambah 1 dimensi yang harus di-tune (multiplier)
+
+### Saran
+Coba per-category mode dulu 3-4 minggu. Kalau ada pair specific yang
+behavior-nya beda jauh dari kategorinya (misal SOL vs BTC walau keduanya
+large_cap), baru aktifkan ATR dynamic sebagai layer tambahan.
+
+---
+
+## ⏸️ Pending | Auto-tune Harian
+
+**Status:** Defer (premature dengan dataset kecil)
+**Risk:** Tinggi (auto-adjust tanpa baseline = noise-driven)
+**Effort estimate:** 1 hari
+
+### Yang akan dikerjakan
+- Daily scheduled job analisa performa kemarin
+- Auto-adjust threshold dengan guardrails:
+  - `minVolume24hIDR` adjust +/- 15% sesuai win rate (sudah ada)
+  - `minEntryScore` adjust +/- 1 point sesuai LLM veto rate
+  - Maks +/- 20% dari baseline default
+- Detect regime shift sebelum adjust:
+  - BTC daily change > +/- 5% = freeze adjustment
+  - ATR BTC 7D > 2x ATR 30D average = volatile, freeze
+- Reversible kalau performance turun:
+  - Track win rate 3 hari sebelum & sesudah adjustment
+  - Auto-rollback kalau turn > 10% (relative)
+- Cooldown 7 hari antar adjustment per parameter
+- Log decision ke Telegram (transparency)
+
+### Pre-requisite
+- 500+ trade tertutup dengan baseline win rate yang konsisten
+- Regime detector reliable
+- Sprint 2b weighting stable
+
+---
+
+## 💡 Backlog (nice-to-have)
+
+### Web UI Enhancements
+- Per-category win rate chart over time (line chart)
+- Closed positions filter UI (by kategori, exit reason, date range)
+- Calendar PnL detail dengan kategori breakdown per hari
+- Position card click expand (detail signals saat entry)
+- Backtest UI segmentasi hasil per kategori
+- Click pause history row di Market Health untuk detail komponen saat pause itu
+
+### CLI Enhancements
+- `apex insights` segmentasi per kategori (top performer per bucket)
+- `apex market --json` untuk pipe ke tool lain (jq, etc)
+- `apex history --filter pair=PEPE` atau `--filter outcome=BAD`
+- `apex backtest --quick` (run 30 hari default tanpa interactive)
+
+### Telegram Enhancements
+- `/insights` command (analisa pola entry)
+- Weekly performance digest per kategori (Minggu malam)
+- `/category PAIR` quick lookup
+- Inline keyboard untuk pause/resume bot
+
+### Operational
+- Token usage tracking & cost monitor (kalau pindah paid model)
+- Persistent `_lastNotifAt` ke file (cooldown survive restart)
+- PM2 ecosystem yang include log rotation
+- Auto-backup cloud (S3/Google Drive integration)
+- Health check endpoint untuk monitoring uptime (Uptime Robot, dll)
+- Telegram alert kalau bot stuck > 2 jam tanpa cycle
+
+### AI Enhancements
+- Context-aware system prompt (BULL/BEAR/SIDEWAYS regime specific instructions)
+- Multi-model ensemble (claim primary + Mistral secondary, pick consensus)
+- Reasoning trace logging (apa yang LLM pertimbangkan, untuk debug)
+- Few-shot examples di prompt dari historical good trades
+
+---
+
+## 🚫 Tidak Akan Dikerjakan (decided against)
+
+### CoinGecko categorization full-auto
+- Reason: Unreliable dari Indonesia (user laporan timeout berulang)
+- Alternative: Manual mapping primary (sustainable di volume Anda)
+
+### Human-in-the-loop Telegram approval
+- Reason: User explicit reject ("memakai perasaan padahal data sudah jelas")
+- Alternative: Improve rule engine + numeric signals untuk distinguish real vs fake signal
+
+### Sub-rupiah price predictions
+- Reason: Out of scope, bot fokus eksekusi bukan forecasting
+- Alternative: TA indikator existing sudah cukup
+
+### Aggressive auto-tune setiap cycle
+- Reason: Noise-driven adjustment risk di dataset kecil
+- Alternative: Daily review dengan guardrails (kalau jadi nanti)
+
+### Multi-exchange support
+- Reason: Indodax fokus, complexity exchange-specific tinggi
+- Alternative: Tetap single-exchange, optimize untuk Indodax
+
+---
+
+## 📊 Action items berdasarkan trigger
+
+Sprint baru di-aktifkan saat trigger berikut tercapai:
+
+| Trigger | Action |
+|---|---|
+| 500+ trade tertutup | Mulai Sprint 2b (Darwinian numeric) |
+| 1000+ trade tertutup | Mulai Sprint 3 (replay + recency) |
+| Win rate stagnan 45-50% selama 2 bulan | Aktifkan ATR Dynamic |
+| Loss size > expected konsisten | Pertimbangkan ATR Dynamic |
+| AI sering ambil entry "obvious bad" manual | Boost signal granularity (Sprint 2b) |
+| Performa beda jauh antar kategori | Tune per-kategori profile lebih agresif |
+| Pasar regime shift jelas | Aktifkan regime tagger + auto-flush |
+
+---
+
+## 📝 Maintenance Reminders
+
+### Mingguan
+- Cek Telegram weekly digest (pair baru auto-classified, low-confidence)
+- Quick scan win rate per kategori via `apex stats`
+- Cek `data/unmapped-pairs.json` kalau ada pair baru muncul
+
+### Bulanan
+- Review `data/pair-categories.json` (re-categorize kalau ada token mature)
+- Backup database (`npm run backup`)
+- Cek log size, archive kalau perlu
+
+### Kuartalan
+- Full audit per-category performance
+- Re-evaluate threshold default (kalau market shift signifikan)
+- Update `data/pair-categories.json` untuk pair baru listing
+- Cek apakah trigger Sprint 2b sudah tercapai
+
+---
+
+## 🎯 Goal jangka panjang
+
+**6 bulan ke depan:**
+- Bot konsisten win rate >40%
+- Dataset >300 trade untuk validasi statistik
+- Sprint 2b ready to deploy
+
+**1 tahun ke depan:**
+- Dataset >1000 trade
+- Per-category baseline stable
+- Sprint 3 replay engine deployed
+- Optional: scale ke multi-account (2 instance, 2 API key set)
+
+**Indikator sukses:**
+- Konsistensi win rate per-kategori (tidak boom-bust)
+- Drawdown maksimum < 20% dari peak (equity protection bekerja)
+- Bot tidak butuh intervensi manual selama 30 hari (auto-tune + categorization handle drift)
+
+---
+
+<sub>Update file ini saat selesai feature atau saat trigger Sprint baru tercapai.</sub>

@@ -269,4 +269,58 @@ function calcAtrSlTp(entryPrice, atr, config) {
   return { stopLoss, takeProfit, method: `atr(${atrRatio.toFixed(4)})` };
 }
 
-module.exports = { getIndicators, formatIndicatorsForLLM, detectMarketRegime, calcAtrSlTp };
+// ── Multi-Timeframe Alignment ──────────────────────────────────────────────────
+// Cache per pair+TF, TTL 15 menit | cukup untuk interval screener 15 menit.
+const _mtfCache    = new Map();
+const MTF_CACHE_MS = 15 * 60 * 1000;
+
+async function _calcMaBias(pair, timeframe) {
+  const key = `${pair}|${timeframe}`;
+  const hit = _mtfCache.get(key);
+  if (hit && Date.now() - hit.at < MTF_CACHE_MS) return hit.bias;
+
+  try {
+    // 55 candle cukup untuk MA50 + 5 buffer, lebih ringan dari getIndicators (100)
+    const candles = await getOHLCV(pair, timeframe, 55);
+    if (!candles || candles.length < 52) return 'unknown';
+
+    const closes = candles.map((c) => toFloat(c.close));
+    const ma20   = closes.slice(-20).reduce((a, b) => a + b, 0) / 20;
+    const ma50   = closes.slice(-50).reduce((a, b) => a + b, 0) / 50;
+
+    // Buffer 0.1% untuk hindari false signal akibat MA yang hampir sama
+    const bias = ma20 > ma50 * 1.001 ? 'bullish'
+               : ma20 < ma50 * 0.999 ? 'bearish'
+               : 'neutral';
+
+    _mtfCache.set(key, { bias, at: Date.now() });
+    return bias;
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Cek alignment trend 1D + 4H untuk satu pair.
+ * Skip entry hanya jika KEDUANYA bearish | veto parsial tidak memblokir.
+ *
+ * @param {string} pair  e.g. 'SOL/IDR'
+ * @returns {{ bias1D, bias4H, action: 'allow'|'skip', reason: string }}
+ */
+async function getMultiTFAlignment(pair) {
+  const [bias1D, bias4H] = await Promise.all([
+    _calcMaBias(pair, '1d'),
+    _calcMaBias(pair, '4h'),
+  ]);
+
+  const skip = bias1D === 'bearish' && bias4H === 'bearish';
+
+  return {
+    bias1D,
+    bias4H,
+    action: skip ? 'skip' : 'allow',
+    reason: `MTF 1D=${bias1D} 4H=${bias4H}`,
+  };
+}
+
+module.exports = { getIndicators, formatIndicatorsForLLM, detectMarketRegime, calcAtrSlTp, getMultiTFAlignment };

@@ -490,6 +490,7 @@ Setiap trade dicatat ke SQLite. Bot **belajar otomatis**:
 
 - 📐 [ARCHITECTURE.md](ARCHITECTURE.md) | Detail modul, data flow, design decisions
 - 🚀 [DEPLOY.md](DEPLOY.md) | Deployment VPS, Nginx, systemd, troubleshooting prod
+- 🗺️ [ROADMAP.md](ROADMAP.md) | Sprint pending, backlog, & long-term goals
 
 ---
 
