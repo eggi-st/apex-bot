@@ -22,12 +22,18 @@ function getTodayKey() {
  * @returns {object|null} - null bila belum ada trade hari ini
  */
 function computeTodayStats(history = []) {
+  // BUG-FIX | guard input non-array (null, undefined, etc)
+  if (!Array.isArray(history)) return null;
   const today = getTodayKey();
   const trades = history.filter((t) => {
+    if (!t || typeof t !== 'object') return false;
     const closed = t.closedAt || t.exitTime;
     if (!closed) return false;
     // closedAt biasanya ISO UTC; konversi ke WIB date
-    const wib = new Date(new Date(closed).getTime() + 7 * 3600000);
+    // BUG-FIX | guard invalid date | new Date('invalid') -> NaN -> toISOString crash
+    const ts = new Date(closed).getTime();
+    if (!isFinite(ts)) return false;
+    const wib = new Date(ts + 7 * 3600000);
     return wib.toISOString().slice(0, 10) === today;
   });
 
