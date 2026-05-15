@@ -702,6 +702,11 @@ function getPairStatsRecent(windowDays = 30) {
 }
 
 function getAutoBlacklist(minTrades = 5, maxWinRate = 0.25) {
+  // BUG-FIX | JavaScript default parameter tidak fallback kalau caller pass null.
+  // getAutoBlacklist(null, null) -> minTrades=null, lalu `s.total >= null` coerce
+  // ke 0 -> match semua pair. Pakai eksplisit null check.
+  if (minTrades == null)  minTrades = 5;
+  if (maxWinRate == null) maxWinRate = 0.25;
   const stats = getPairStats();
   return stats
     .filter((s) => s.total >= minTrades && s.winRate <= maxWinRate)
