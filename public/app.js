@@ -827,9 +827,8 @@ function renderClosedRow(p) {
   const priceArrow  = hasPrice ? (p.exitPrice >= p.entryPrice ? '↑' : '↓') : '';
   const arrowCls    = hasPrice ? (p.exitPrice >= p.entryPrice ? 'cr-arrow-up' : 'cr-arrow-down') : '';
 
-  // Exit reason badge — drop outcome (redundant dengan border + percent).
-  // exitReason lebih actionable: tahu APA yang trigger exit.
-  let badgeText = '', badgeCls = 'badge-gray', badgeTitle = '';
+  // Exit reason badge — APA yang trigger exit (SL/BE/TP/MaxHold/dll)
+  let exitBadge = '';
   if (p.exitReason) {
     const map = {
       STOP_LOSS      : 'SL',
@@ -851,20 +850,32 @@ function renderClosedRow(p) {
       MAX_HOLD       : 'Batas waktu hold tercapai',
       MANUAL         : 'Manual sell',
     };
-    badgeText  = map[p.exitReason] || p.exitReason.replace(/_/g, ' ');
-    badgeTitle = titles[p.exitReason] || '';
-    badgeCls = p.exitReason === 'STOP_LOSS' ? 'badge-red'
+    const text  = map[p.exitReason] || p.exitReason.replace(/_/g, ' ');
+    const title = titles[p.exitReason] || '';
+    const cls = p.exitReason === 'STOP_LOSS' ? 'badge-red'
              : p.exitReason === 'BREAKEVEN_STOP' ? 'badge-yellow'
              : p.exitReason === 'MAX_HOLD' ? 'badge-yellow'
              : p.exitReason === 'ROI_TABLE' ? 'badge-blue'
              : 'badge-green';
+    exitBadge = `<span class="badge ${cls} cc-badge" title="${title}">${text}</span>`;
+  }
+
+  // Outcome badge — kualitas trade dari Darwinian lessons (GREAT/GOOD/NEUTRAL/POOR/BAD)
+  // Berbeda dari exitReason: outcome = "seberapa bagus hasilnya secara P&L",
+  // exitReason = "trigger apa yang membuat exit terjadi".
+  let outcomeBadge = '';
+  if (p.outcome) {
+    const cls = ['GREAT','GOOD'].includes(p.outcome) ? 'badge-green'
+              : ['BAD','POOR'].includes(p.outcome)   ? 'badge-red'
+              : 'badge-gray';
+    outcomeBadge = `<span class="badge ${cls} cc-badge" title="Outcome quality: ${p.outcome}">${p.outcome}</span>`;
   }
 
   const pnlIDRStr = p.pnlIDR != null ? `${pnlSign}${formatIDR(p.pnlIDR)}` : '';
 
-  // 3-row layout — breathable, percent dapat ruang penuh.
-  //   Row 1: Pair + Percent (prominent, no badge interference)
-  //   Row 2: Category badge + Exit badge + date + hold
+  // 3-row layout — breathable di card lebih lebar (grid 4 col):
+  //   Row 1: Pair + Percent (prominent)
+  //   Row 2: Category + Outcome + Exit badge + Date·Hold (di kanan)
   //   Row 3: Price arrow + entry→exit + IDR P&L
   return `
     <div class="closed-card ${borderCls}">
@@ -874,7 +885,8 @@ function renderClosedRow(p) {
       </div>
       <div class="cc-meta">
         ${renderCategoryBadge(p.category)}
-        ${badgeText ? `<span class="badge ${badgeCls} cc-badge"${badgeTitle ? ` title="${badgeTitle}"` : ''}>${badgeText}</span>` : ''}
+        ${outcomeBadge}
+        ${exitBadge}
         <span class="cc-date">${closedDate}${holdStr ? ` · ${holdStr}` : ''}</span>
       </div>
       <div class="cc-foot">

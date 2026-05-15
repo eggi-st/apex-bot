@@ -612,21 +612,26 @@ body {
 .closed-summary-net   { margin-left: auto; font-weight: 700; font-size: 0.8rem; }
 
 /* ─── Closed trades grid ──────────────────────────────────────────────────── */
+/* 4 kolom di desktop wide → 3 → 2 → 1 sesuai screen size.
+   Lebih sedikit kolom = card lebih lebar = ruang untuk semua data. */
 .closed-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
 }
+@media (max-width: 1280px) { .closed-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 900px)  { .closed-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px)  { .closed-grid { grid-template-columns: 1fr; } }
 
 .closed-card {
   background: #0d1117;
   border: 1px solid #1f2937;
   border-left: 3px solid transparent;
-  border-radius: 8px;
-  padding: 10px 12px;
+  border-radius: 10px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   transition: border-color 0.12s, transform 0.12s;
 }
 .closed-card:hover { transform: translateY(-1px); border-color: #374151; }
@@ -641,34 +646,47 @@ body {
   justify-content: space-between;
   gap: 8px;
 }
-.cc-pair  { font-weight: 700; color: #e2e8f0; font-size: 0.88rem; letter-spacing: 0.01em; }
-.cc-pnl   { font-weight: 800; font-size: 1.05rem; flex-shrink: 0; }
+.cc-pair  { font-weight: 700; color: #e2e8f0; font-size: 0.95rem; letter-spacing: 0.01em; }
+.cc-pnl   { font-weight: 800; font-size: 1.15rem; flex-shrink: 0; }
 
-/* ─── Row 2: category badge + exit badge + date/hold ───────────────────────── */
+/* ─── Row 2: category + outcome + exit badges + date/hold (di kanan) ───────── */
 .cc-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
   min-height: 18px;
 }
-.cc-badge { font-size: 0.58rem; padding: 1px 6px; flex-shrink: 0; letter-spacing: 0.02em; }
-.cc-date  { color: #6b7280; font-size: 0.68rem; margin-left: auto; }
+.cc-badge { font-size: 0.62rem; padding: 2px 6px; flex-shrink: 0; letter-spacing: 0.02em; }
+.cc-date  { color: #6b7280; font-size: 0.7rem; margin-left: auto; white-space: nowrap; }
 
-/* ─── Row 3: price arrow + IDR P&L ─────────────────────────────────────────── */
+/* ─── Row 3: price arrow + entry→exit + IDR P&L ────────────────────────────── */
 .cc-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding-top: 2px;
+  gap: 8px;
+  padding-top: 4px;
   border-top: 1px dashed #1f2937;
 }
-.cc-price { color: #6b7280; font-size: 0.7rem; }
-.cc-idr   { font-size: 0.74rem; font-weight: 700; flex-shrink: 0; }
+.cc-price { color: #9ca3af; font-size: 0.74rem; }
+.cc-idr   { font-size: 0.8rem; font-weight: 700; flex-shrink: 0; }
 
 .cr-arrow-up   { color: #22c55e; font-weight: 700; }
 .cr-arrow-down { color: #ef4444; font-weight: 700; }
+
+/* ─── Responsive: scale down teks saat card menyempit (3/2/1 col) ──────────── */
+@media (max-width: 1280px) {
+  .cc-pair { font-size: 0.88rem; }
+  .cc-pnl  { font-size: 1.05rem; }
+}
+@media (max-width: 900px) {
+  .closed-card { padding: 10px 12px; gap: 6px; }
+  .cc-pair { font-size: 0.85rem; }
+  .cc-pnl  { font-size: 1rem; }
+  .cc-badge { font-size: 0.58rem; }
+  .cc-date { font-size: 0.65rem; }
+}
 
 /* ─── Position Cards (legacy compat) ──────────────────────────────────────── */
 .position-card {
