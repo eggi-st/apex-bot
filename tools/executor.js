@@ -94,7 +94,14 @@ async function executeTool(name, args, role) {
         }
         return `DITOLAK: StoplossGuard aktif — ${g.hits} SL hit dalam ${g.windowHours} jam terakhir (maks: ${g.maxHits}). Entry baru diblokir sementara.`;
       }
-      if (config.equityCurveDrawdownLimit > 0) {
+      // Equity Curve Protection — di-bypass di dry-run karena:
+      //   1. Tidak ada uang real yang dilindungi.
+      //   2. Tujuan dry-run = eksperimen bebas, protection malah jadi rintangan.
+      //   3. Equity peak dari sesi simulasi sebelumnya tidak reflective.
+      // User yang sengaja mau test protection di dry-run bisa override:
+      //   user-config.json → "equityCurveCheckInDryRun": true
+      const enforceEquityCheck = !isDryRun || config.equityCurveCheckInDryRun;
+      if (config.equityCurveDrawdownLimit > 0 && enforceEquityCheck) {
         try {
           const balForEq = await exchange.getBalance();
           state.recordEquityPeak(balForEq.idr);
@@ -585,8 +592,10 @@ async function executeTool(name, args, role) {
         }
       }
 
-      // Update equity peak setelah sell agar protection tidak pakai nilai peak yang stale
-      if (config.equityCurveDrawdownLimit > 0) {
+      // Update equity peak setelah sell agar protection tidak pakai nilai peak yang stale.
+      // Skip di dry-run agar peak tidak terkontaminasi simulasi.
+      const _doRecordPeak = (!isDryRun || config.equityCurveCheckInDryRun);
+      if (config.equityCurveDrawdownLimit > 0 && _doRecordPeak) {
         try {
           const balAfter = await exchange.getBalance();
           state.recordEquityPeak(balAfter.idr);

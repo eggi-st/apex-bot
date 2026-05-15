@@ -396,7 +396,11 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
     try {
       const bal   = await getBalance();
       const stats = getStats();
-      recordEquityPeak(bal.idr);
+      // Skip equity peak update di dry-run — simulasi tidak boleh "menulis" peak nyata.
+      const _cfg = getConfig();
+      if (!isDryRun || _cfg.equityCurveCheckInDryRun) {
+        recordEquityPeak(bal.idr);
+      }
 
       const streamInfo = priceStream.getSubscriberCount() > 0
         ? ` | Stream: ${priceStream.getSubscriberCount()} pair`
