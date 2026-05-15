@@ -9,7 +9,6 @@
 
 const logger   = require('./logger');
 const { formatIDR } = require('./number');
-const { formatTodayStatsLine } = require('./dayStats');
 const { getConfig, isDryRun } = require('../config');
 const {
   getPositions,
@@ -95,26 +94,14 @@ async function runStartupChecks({ notify = null } = {}) {
     const exchStr = exchOk ? `💰 Saldo: ${formatIDR(balIDR)}` : '🔴 Exchange tidak terjangkau';
     const posStr  = `📍 Posisi aktif: ${active.length}/${config.maxPositions}`;
 
-    // Ringkasan performa hari ini (jika sudah ada trade tertutup)
-    let todayStatsStr = '';
-    try {
-      const { getTradeHistory } = require('../lessons');
-      todayStatsStr = formatTodayStatsLine(getTradeHistory(200));
-    } catch (err) {
-      logger.debug(`[startup] Gagal hitung stats hari ini: ${err.message}`);
-    }
-
-    // Layout dengan spacing: status → stats hari ini → issues/sistem normal.
+    // Day stats sengaja TIDAK di-include — pindah ke /status (on-demand).
+    // Startup juga sering, jadi keep singkat & to-the-point.
     const lines = [
       `🤖 ${mode}APEX Bot aktif`,
       exchStr,
       posStr,
+      '',
     ];
-    if (todayStatsStr) {
-      lines.push('');
-      lines.push(todayStatsStr.replace(/^\n/, ''));
-    }
-    lines.push('');
     if (issues.length) {
       lines.push(...issues);
     } else {

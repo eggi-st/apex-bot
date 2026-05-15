@@ -89,13 +89,35 @@ async function handleCommand(chatId, text) {
 
     if (text === '/status') {
       const positions = getPositions().filter((p) => p.status === 'active');
-      if (!positions.length) return send('Tidak ada posisi aktif saat ini.');
+
+      // Day stats — pindah dari spam SELL/Startup ke sini (on-demand).
+      let dayStatsBlock = '';
+      try {
+        const { formatTodayStatsLine } = require('../utils/dayStats');
+        const { getTradeHistory } = require('../lessons');
+        const s = formatTodayStatsLine(getTradeHistory(200));
+        if (s) dayStatsBlock = s.replace(/^\n/, '');
+      } catch { /* non-fatal */ }
+
+      // Kategori — surface di tiap posisi
+      let getCategory = () => null;
+      try { getCategory = require('../utils/category').getCategory; } catch {}
+
+      if (!positions.length) {
+        const parts = ['Tidak ada posisi aktif saat ini.'];
+        if (dayStatsBlock) { parts.push(''); parts.push(dayStatsBlock); }
+        return send(parts.join('\n'));
+      }
 
       const lines = positions.map((p) => {
         const pnlSign = p.pnlPercent >= 0 ? '+' : '';
-        return `*${p.pair}* [${p.strategy}]\nEntry: ${formatIDR(p.entryPrice)} | P&L: ${pnlSign}${formatPercent(p.pnlPercent)}\nSL: ${formatPercent(p.stopLoss)} | TP: ${formatPercent(p.takeProfit)}`;
+        const cat = getCategory(p.pair);
+        const catTag = cat ? ` · 🏷 ${cat}` : '';
+        return `*${p.pair}* [${p.strategy}]${catTag}\nEntry: ${formatIDR(p.entryPrice)} | P&L: ${pnlSign}${formatPercent(p.pnlPercent)}\nSL: ${formatPercent(p.stopLoss)} | TP: ${formatPercent(p.takeProfit)}`;
       });
-      return send(lines.join('\n\n'));
+
+      const out = lines.join('\n\n');
+      return send(dayStatsBlock ? `${out}\n\n${dayStatsBlock}` : out);
     }
 
     if (text === '/balance') {

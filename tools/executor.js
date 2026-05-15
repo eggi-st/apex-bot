@@ -8,7 +8,6 @@ const state = require('../state');
 const decisionLog = require('../decision-log');
 const lessons = require('../lessons');
 const { formatIDR, formatPercent } = require('../utils/number');
-const { formatTodayStatsLine } = require('../utils/dayStats');
 const { resolveExitConfig } = require('../utils/resolveExitConfig');
 const { feeTypeFromOrder, breakEvenPercent, feeSummaryText, calcFeeAdjustedPnl } = require('../utils/fees');
 const logger = require('../utils/logger');
@@ -604,14 +603,6 @@ async function executeTool(name, args, role) {
       const sellReasonLabel = SELL_REASON_LABELS[args.reason] || args.reason;
       const sellEmoji = args.reason === 'STOP_LOSS' ? '🔴' : args.reason === 'TRAILING_TP' ? '📉' : '✅';
 
-      // Ringkasan performa hari ini (sudah termasuk trade yang baru saja ditutup)
-      let todayStatsStr = '';
-      try {
-        todayStatsStr = formatTodayStatsLine(lessons.getTradeHistory(200));
-      } catch (err) {
-        logger.debug(`[executor] Gagal hitung stats hari ini: ${err.message}`);
-      }
-
       // Category info — konteks "wajar atau anomali" untuk reader
       let catLine = '';
       try {
@@ -620,17 +611,17 @@ async function executeTool(name, args, role) {
         catLine = `🏷 Kategori: ${meta.category}`;
       } catch { /* non-fatal */ }
 
-      // Layout dengan spacing: blok eksekusi → blok konteks (kategori + stats hari ini).
+      // Day stats sengaja TIDAK dimasukkan di sini — pindah ke /status (on-demand).
+      // Alasan: SELL terjadi 4-10× sehari, day stats jadi spam visual.
       const sellLines = [
         `${sellEmoji} SELL *${args.pair}*${closed.dryRun ? ' [DRY-RUN]' : ''}`,
         `Harga: ${formatIDR(fillPrice)}`,
         `P&L: ${pnlSign}${formatPercent(closed.pnlPercent)} (${pnlSign}${formatIDR(closed.pnlIDR)})`,
         `Alasan: ${sellReasonLabel}`,
       ];
-      if (catLine || todayStatsStr) {
-        sellLines.push('');               // ─ blank line ─
-        if (catLine)       sellLines.push(catLine);
-        if (todayStatsStr) sellLines.push(todayStatsStr.replace(/^\n/, '')); // strip leading \n karena sudah ada blank line
+      if (catLine) {
+        sellLines.push('');
+        sellLines.push(catLine);
       }
       telegramNotify?.(sellLines.join('\n'));
 
