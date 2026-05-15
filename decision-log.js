@@ -67,7 +67,11 @@ function record({ actor, action, pair, reasoning, outcome, alternatives = [], dr
 }
 
 function getRecent(count = 10, offset = 0) {
-  return load().slice(offset, offset + count);
+  // BUG-FIX | normalize negative count/offset, hindari Array.slice quirk
+  // Sebelumnya slice(0, -5) return semua kecuali 5 terakhir | confusing
+  const safeCount  = Math.max(0, Math.min(count, 1000));   // cap atas
+  const safeOffset = Math.max(0, offset);
+  return load().slice(safeOffset, safeOffset + safeCount);
 }
 
 function getTotalCount() {

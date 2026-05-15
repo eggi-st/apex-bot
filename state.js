@@ -287,8 +287,9 @@ function checkExitConditions(pos, config) {
   // ROI Table | exit lebih awal berdasarkan waktu hold.
   // Tetap aktif setelah partial TP (pos.partialTpHit) agar sisa posisi bisa exit via ROI table.
   if (config.roiTable?.length && (!pos.trailingTpActive || pos.partialTpHit)) {
+    // BUG-FIX | filter entry null/invalid sebelum process, hindari crash di r.minutes
     const applicable = config.roiTable
-      .filter((r) => holdMinutes >= r.minutes)
+      .filter((r) => r && typeof r === 'object' && typeof r.minutes === 'number' && holdMinutes >= r.minutes)
       .sort((a, b) => b.minutes - a.minutes)[0];
     if (applicable && pos.pnlPercent >= applicable.roi) {
       reasons.push({ trigger: 'ROI_TABLE', reason: `ROI table: +${(pos.pnlPercent * 100).toFixed(2)}% setelah ${holdMinutes.toFixed(0)} menit (target: ${(applicable.roi * 100).toFixed(1)}%)` });

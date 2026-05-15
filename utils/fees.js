@@ -24,7 +24,11 @@ const RATES = {
  * @param {'maker'|'taker'} sellType
  */
 function roundTripFee(buyType = 'taker', sellType = 'taker') {
-  return RATES.buy[buyType] + RATES.sell[sellType];
+  // BUG-FIX | invalid feeType fallback ke taker (worst case, safe assumption)
+  // Sebelumnya invalid type return NaN, bisa propagate ke calcUnrealizedPnl
+  const buyRate  = RATES.buy[buyType]  ?? RATES.buy.taker;
+  const sellRate = RATES.sell[sellType] ?? RATES.sell.taker;
+  return buyRate + sellRate;
 }
 
 /**
