@@ -692,12 +692,14 @@ async function cmdRun() {
         case 'ticker':  await cmdTicker(rest[0]); break;
         case 'chart':   await cmdChart(rest[0], rest[1]); break;
         case 'config':  await cmdConfig(rest[0], rest[1]); break;
-        case 'pairs':   await cmdPairs(rest[0]); break;
-        case 'lessons': await cmdLessons(rest[0]); break;
-        case 'buy':     await cmdBuy(rest[0], rest[1]); break;
-        case 'sell':    await cmdSell(rest[0]); break;
-        case 'help':    printRunHelp(); break;
-        default:        await cmdAsk(full); break;
+        case 'pairs':    await cmdPairs(rest[0]); break;
+        case 'lessons':  await cmdLessons(rest[0]); break;
+        case 'buy':      await cmdBuy(rest[0], rest[1]); break;
+        case 'sell':     await cmdSell(rest[0]); break;
+        case 'category': await cmdCategory(rest[0], rest[1], rest[2]); break;
+        case 'equity':   await cmdEquity(rest[0]); break;
+        case 'help':     printRunHelp(); break;
+        default:         await cmdAsk(full); break;
       }
     } catch (err) {
       print(`[ERR] Error: ${err.message}`);
@@ -776,6 +778,8 @@ function printRunHelp() {
     ['insights',          'Analisis pola entry — RSI, jam, MA, Fear&Greed'],
     ['lessons [filter]',  'Semua lessons yang tersimpan'],
     ['config [key] [v]',  'Lihat atau ubah konfigurasi'],
+    ['category <sub>',    'Manage pair categories (list/add/auto/discover/...)'],
+    ['equity [status|reset]', 'Inspect/reset equity curve protection'],
     ['ask "<teks>"',      'Kirim perintah bebas ke AI agent'],
     ['help',              'Tampilkan daftar perintah ini'],
     ['quit',              'Keluar dari mode run'],
