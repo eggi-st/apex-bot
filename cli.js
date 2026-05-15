@@ -39,6 +39,7 @@ const COMMANDS = {
   pairs:    'Scan pasangan trading yang tersedia',
   ticker:   'Lihat harga dan market summary pair tertentu',
   chart:    'Lihat indikator teknikal pair tertentu',
+  squeeze:  'BB Squeeze scan — kandidat breakout (tf: 15m/1h/4h/1d, thr: 0.03)',
   buy:      'Beli manual (dengan konfirmasi)',
   sell:     'Jual posisi manual (dengan konfirmasi)',
   category: 'Manage pair categories (list/add/remove/auto/discover/unmapped/digest)',
@@ -599,8 +600,8 @@ async function cmdSqueeze(tfArg, thrArg) {
 
   const { scanBBSqueeze, formatSqueezeForCLI } = require('./tools/squeeze');
   try {
-    const results = await scanBBSqueeze({ timeframe, threshold, limit: 20 });
-    print(formatSqueezeForCLI(results, { timeframe, threshold }));
+    const results = await scanBBSqueeze({ timeframe, bbwThreshold: threshold, limit: 20 });
+    print(formatSqueezeForCLI(results, { timeframe, bbwThreshold: threshold }));
   } catch (err) {
     print(`[ERR] Squeeze scan gagal: ${err.message}`);
   }
