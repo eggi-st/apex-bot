@@ -134,19 +134,23 @@
       </div>
 
       <!-- Market Health widget -->
-      <div id="market-health-bar" class="hidden rounded-lg px-4 py-3 text-sm flex items-center justify-between gap-4 border">
-        <div class="flex items-center gap-3 min-w-0">
-          <div id="mh-icon" class="text-xl shrink-0"></div>
-          <div class="min-w-0">
-            <div class="font-semibold flex items-center gap-2">
-              <span id="mh-action-label"></span>
-              <span id="mh-score-badge" class="text-xs font-normal px-1.5 py-0.5 rounded"></span>
+      <div id="market-health-wrapper">
+        <div id="market-health-bar" class="hidden rounded-lg px-4 py-3 text-sm flex items-center justify-between gap-4 border">
+          <div class="flex items-center gap-3 min-w-0">
+            <div id="mh-icon" class="text-xl shrink-0"></div>
+            <div class="min-w-0">
+              <div class="font-semibold flex items-center gap-2">
+                <span id="mh-action-label"></span>
+                <span id="mh-score-badge" class="text-xs font-normal px-1.5 py-0.5 rounded"></span>
+              </div>
+              <div id="mh-reason" class="text-xs opacity-70 truncate"></div>
             </div>
-            <div id="mh-reason" class="text-xs opacity-70 truncate"></div>
           </div>
+          <div id="mh-components" class="hidden md:flex items-center gap-3 text-xs shrink-0"></div>
+          <button onclick="refreshMarketHealth(true)" class="btn-ghost text-xs shrink-0 px-2 py-1">Refresh</button>
         </div>
-        <div id="mh-components" class="hidden md:flex items-center gap-3 text-xs shrink-0"></div>
-        <button onclick="refreshMarketHealth(true)" class="btn-ghost text-xs shrink-0 px-2 py-1">Refresh</button>
+        <!-- Recovery hint untuk pause/cautious | berisi info berapa point lagi & komponen prioritas -->
+        <div id="mh-recovery" class="hidden"></div>
       </div>
 
       <!-- Stats row -->

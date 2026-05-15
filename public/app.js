@@ -3388,4 +3388,29 @@ function renderMarketHealth(h) {
       `<div class="mh-component"><span class="mh-comp-label">${it.label}</span><span class="mh-comp-val">${it.val}</span></div>`
     ).join('<div style="width:1px;height:24px;background:#374151"></div>');
   }
+
+  // Recovery hint untuk pause/cautious state | bantu user paham durasi
+  const recoveryEl = document.getElementById('mh-recovery');
+  if (recoveryEl) {
+    if (h.action === 'pause' && h.pointsToCautious > 0) {
+      const hints = (h.recoveryHints || []).map((s) => `• ${s}`).join('<br>');
+      recoveryEl.innerHTML = `
+        <div class="mh-recovery-box">
+          <div class="mh-recovery-title">⏳ Entry tetap ditahan sampai score ≥ 40 (butuh +${h.pointsToCautious} point)</div>
+          <div class="mh-recovery-meta">Recheck otomatis setiap ${h.recheckIntervalMinutes || 15} menit. Tidak ada durasi tetap | tergantung kondisi pasar.</div>
+          ${hints ? `<div class="mh-recovery-hints"><strong>Komponen paling realistic naik:</strong><br>${hints}</div>` : ''}
+        </div>`;
+      recoveryEl.classList.remove('hidden');
+    } else if (h.action === 'cautious' && h.pointsToNormal > 0) {
+      recoveryEl.innerHTML = `
+        <div class="mh-recovery-box mh-recovery-cautious">
+          <div class="mh-recovery-title">⚠ Cautious mode | butuh +${h.pointsToNormal} point untuk Normal</div>
+          <div class="mh-recovery-meta">Bot tetap entry tapi lebih selektif. AI di-warn tentang kondisi pasar.</div>
+        </div>`;
+      recoveryEl.classList.remove('hidden');
+    } else {
+      recoveryEl.classList.add('hidden');
+      recoveryEl.innerHTML = '';
+    }
+  }
 }

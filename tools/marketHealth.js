@@ -161,10 +161,32 @@ async function getMarketHealth() {
     reason = 'Kondisi pasar buruk | tahan entry baru';
   }
 
+  // ── Recovery hint: apa yang harus naik supaya unpause/normal ──────────────
+  // Tidak ada durasi tetap | bot recheck setiap screener cycle.
+  // Hint ini membantu user paham mengapa pause masih aktif & komponen mana yang
+  // paling realistic untuk recover.
+  const POINTS_TO_CAUTIOUS = Math.max(0, 40 - score);
+  const POINTS_TO_NORMAL   = Math.max(0, 65 - score);
+
+  // Komponen dengan headroom terbesar = paling realistic naik
+  // (semakin jauh dari max 25, semakin banyak ruang naik)
+  const headrooms = [
+    { name: 'breadth',    score: s1, max: 25, hint: 'pasar bullish (>50% pair di upper-half)' },
+    { name: 'btcTrend',   score: s2, max: 25, hint: 'BTC naik di atas MA50' },
+    { name: 'fearGreed',  score: s3, max: 25, hint: 'F&G makin Fear (<25 extreme)' },
+    { name: 'botPerform', score: s4, max: 25, hint: 'win rate bot naik (butuh trade baru)' },
+  ];
+  headrooms.sort((a, b) => (b.max - b.score) - (a.max - a.score));
+  const topRecovery = headrooms.slice(0, 2).map((h) => `${h.name}: +${h.max - h.score} headroom (${h.hint})`);
+
   const result = {
     score,
     action,
     reason,
+    pointsToCautious: POINTS_TO_CAUTIOUS,  // 0 kalau sudah cautious/normal
+    pointsToNormal  : POINTS_TO_NORMAL,    // 0 kalau sudah normal
+    recoveryHints   : topRecovery,         // 2 komponen prioritas
+    recheckIntervalMinutes: 15,            // re-evaluasi setiap screener cycle
     components: {
       breadth    : { score: s1, ...breadthData },
       btcTrend   : { score: s2, ...(btcData || { aboveMa50: null }) },
