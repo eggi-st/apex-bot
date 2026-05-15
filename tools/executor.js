@@ -330,10 +330,11 @@ async function executeTool(name, args, role) {
         throw err;
       }
 
-      // Record active signals for Darwinian weighting
-      // Dideklarasikan di luar try agar bisa dipakai di notifikasi di bawah
+      // Record active signals for Darwinian weighting.
+      // Dideklarasikan di luar try agar bisa dipakai di notifikasi di bawah.
       let activeSignals = [];
       try {
+        // ── Original 10 signals (1H) ──────────────────────────────────────
         if (ind) {
           if (ind.rsi > 0 && ind.rsi < 35)                                              activeSignals.push('rsi_oversold');
           if (ind.volume?.ma20 && ticker?.volume > ind.volume.ma20)                     activeSignals.push('volume_above_ma');
@@ -347,20 +348,42 @@ async function executeTool(name, args, role) {
           if (ind4.maSignal === 'bearish')         activeSignals.push('tf4h_bearish');
           if (ind4.rsi != null && ind4.rsi < 40)  activeSignals.push('tf4h_oversold');
         }
+
+        // ── Sprint 2a additions (boolean derived dari numeric) ────────────
+        // volume_strong_spike: volume jauh di atas rata-rata (≥ 2x), bukan sekadar > MA.
+        // Hipotesis: spike kuat lebih reliable sebagai konfirmasi momentum.
+        if (ind?.volume?.ratio != null && ind.volume.ratio >= 2.0) {
+          activeSignals.push('volume_strong_spike');
+        }
+        // rsi_rising: RSI naik dalam 2 candle terakhir. Membedakan "oversold yang masih jatuh"
+        // dari "oversold yang mulai reversal". Slope3 > 0 = momentum naik.
+        if (ind?.rsiSlope3 != null && ind.rsiSlope3 > 0) {
+          activeSignals.push('rsi_rising');
+        }
+        // multi_tf_oversold: 1H oversold AND 4H oversold | alignment timeframe.
+        // Hipotesis: kalau dua timeframe sepakat, peluang reversal lebih tinggi.
+        if (activeSignals.includes('rsi_oversold') && activeSignals.includes('tf4h_oversold')) {
+          activeSignals.push('multi_tf_oversold');
+        }
+
         lessons.recordSignalsAtEntry(pos.id, activeSignals);
       } catch { /* non-fatal */ }
 
       // ── Build ringkasan indikator & sinyal untuk notifikasi ──────────────────
       const SIGNAL_LABELS = {
-        rsi_oversold  : 'RSI<35',
-        volume_above_ma: 'Vol↑',
-        ma_bullish    : 'MA↑',
-        bb_lower_touch: 'BB-low',
-        macd_bullish  : 'MACD↑',
-        fear_greed_low: 'F&G-Fear',
-        tf4h_bullish  : '4H-MA↑',
-        tf4h_bearish  : '4H-MA↓',
-        tf4h_oversold : '4H-RSI<40',
+        rsi_oversold       : 'RSI<35',
+        volume_above_ma    : 'Vol↑',
+        ma_bullish         : 'MA↑',
+        bb_lower_touch     : 'BB-low',
+        macd_bullish       : 'MACD↑',
+        fear_greed_low     : 'F&G-Fear',
+        tf4h_bullish       : '4H-MA↑',
+        tf4h_bearish       : '4H-MA↓',
+        tf4h_oversold      : '4H-RSI<40',
+        // Sprint 2a additions
+        volume_strong_spike: 'Vol≥2x',
+        rsi_rising         : 'RSI↗',
+        multi_tf_oversold  : '1H+4H oversold',
       };
       const positiveSignals = activeSignals.filter((s) => s !== 'tf4h_bearish');
       const signalLabels    = activeSignals.map((s) => SIGNAL_LABELS[s] || s);

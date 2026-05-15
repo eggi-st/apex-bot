@@ -19,6 +19,18 @@ async function getIndicators(pair, timeframe = '1h') {
   const rsiValues = ti.RSI.calculate({ values: closes, period: 14 });
   const rsi = rsiValues.length ? rsiValues[rsiValues.length - 1] : null;
 
+  // RSI slope 3 candle | rate of change RSI 2 candle ke belakang | sekarang.
+  // Positif = RSI naik (momentum reversal bullish potentially), Negatif = masih turun.
+  // Berguna untuk bedakan "RSI oversold + masih jatuh" vs "RSI oversold + mulai naik".
+  let rsiSlope3 = null;
+  if (rsiValues.length >= 3) {
+    const rsiNow  = rsiValues[rsiValues.length - 1];
+    const rsiPrev = rsiValues[rsiValues.length - 3];
+    if (typeof rsiNow === 'number' && typeof rsiPrev === 'number') {
+      rsiSlope3 = rsiNow - rsiPrev;
+    }
+  }
+
   // MA
   const ma20Values = ti.SMA.calculate({ values: closes, period: 20 });
   const ma50Values = ti.SMA.calculate({ values: closes, period: 50 });
@@ -99,6 +111,7 @@ async function getIndicators(pair, timeframe = '1h') {
     lastClose,
     rsi: rsi != null ? toFloat(rsi) : null,
     rsiSignal,
+    rsiSlope3: rsiSlope3 != null ? toFloat(rsiSlope3) : null,
     ma20: ma20 != null ? toFloat(ma20) : null,
     ma50: ma50 != null ? toFloat(ma50) : null,
     maSignal,
@@ -177,13 +190,13 @@ function formatIndicatorsForLLM(ind) {
   return [
     `${ind.pair} Indicators (${ind.timeframe}):`,
     `- Harga: Rp ${(ind.lastClose || 0).toLocaleString('id-ID')}`,
-    `- RSI(14): ${ind.rsi != null ? ind.rsi.toFixed(1) : 'N/A'} | ${ind.rsiSignal}`,
+    `- RSI(14): ${ind.rsi != null ? ind.rsi.toFixed(1) : 'N/A'} | ${ind.rsiSignal}${ind.rsiSlope3 != null ? ` | slope3: ${ind.rsiSlope3 >= 0 ? '+' : ''}${ind.rsiSlope3.toFixed(1)}` : ''}`,
     `- MA20: ${ind.ma20 != null ? ind.ma20.toLocaleString('id-ID') : 'N/A'} | MA50: ${ind.ma50 != null ? ind.ma50.toLocaleString('id-ID') : 'N/A'} → ${ind.maSignal}`,
     `- ${vwapLine}`,
     `- ${adxLine}`,
     `- ${bb}`,
     `- ${macd}`,
-    `- Volume: ${ind.volume?.ratio ?? 'N/A'}x MA | ${ind.volume?.signal ?? 'N/A'}`,
+    `- Volume: ${ind.volume?.ratio != null ? ind.volume.ratio.toFixed(2) + 'x' : 'N/A'} MA | ${ind.volume?.signal ?? 'N/A'}`,
     ind.suggestedStopLoss ? `- Stop Loss Dinamis (ATR×2): Rp ${ind.suggestedStopLoss.toLocaleString('id-ID')}` : '',
     categoryLine,
   ].filter(Boolean).join('\n');

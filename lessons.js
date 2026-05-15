@@ -345,7 +345,22 @@ function analyzeEntryPatterns(data) {
 // yang pertama kali menggunakannya. Sebelumnya ada di bawah (~50 baris kemudian)
 // sehingga dalam urutan source, fungsi mendahului konstanta yang digunakan.
 // Sinyal yang dilacak | harus di-record saat entry
-const TRACKED_SIGNALS = ['rsi_oversold', 'volume_above_ma', 'ma_bullish', 'bb_lower_touch', 'macd_bullish', 'fear_greed_low', 'orderbook_buy_pressure', 'tf4h_bullish', 'tf4h_bearish', 'tf4h_oversold'];
+// Signal tracked untuk Darwinian weighting:
+//   Original 10 (boolean): rsi_oversold, volume_above_ma, ma_bullish, bb_lower_touch,
+//     macd_bullish, fear_greed_low, orderbook_buy_pressure, tf4h_*
+//   Sprint 2a additions (boolean derived dari numeric):
+//     volume_strong_spike : volume_ratio >= 2.0 (lebih kuat dari volume_above_ma yang cuma >MA)
+//     rsi_rising          : rsiSlope3 > 0 (RSI naik 2 candle terakhir, momentum reversal)
+//     multi_tf_oversold   : rsi_oversold AND tf4h_oversold (alignment 1H+4H)
+//   Total: 13 signal. Weight default 1.0 sampai konvergen.
+const TRACKED_SIGNALS = [
+  // Original 10
+  'rsi_oversold', 'volume_above_ma', 'ma_bullish', 'bb_lower_touch', 'macd_bullish',
+  'fear_greed_low', 'orderbook_buy_pressure',
+  'tf4h_bullish', 'tf4h_bearish', 'tf4h_oversold',
+  // Sprint 2a — granular & composite
+  'volume_strong_spike', 'rsi_rising', 'multi_tf_oversold',
+];
 const WEIGHT_MIN    = 0.3;
 const WEIGHT_MAX    = 2.5;
 const LOOKBACK_DAYS = 60;

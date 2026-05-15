@@ -1040,15 +1040,19 @@ function renderDecisionRow(d) {
   const dt = d.details;
   if (dt) {
     const SIGNAL_LABEL = {
-      rsi_oversold   : 'RSI<35',
-      volume_above_ma: 'Vol↑',
-      ma_bullish     : 'MA↑',
-      bb_lower_touch : 'BB-low',
-      macd_bullish   : 'MACD↑',
-      fear_greed_low : 'F&G Fear',
-      tf4h_bullish   : '4H-MA↑',
-      tf4h_bearish   : '4H-MA↓',
-      tf4h_oversold  : '4H-RSI<40',
+      rsi_oversold       : 'RSI<35',
+      volume_above_ma    : 'Vol↑',
+      ma_bullish         : 'MA↑',
+      bb_lower_touch     : 'BB-low',
+      macd_bullish       : 'MACD↑',
+      fear_greed_low     : 'F&G Fear',
+      tf4h_bullish       : '4H-MA↑',
+      tf4h_bearish       : '4H-MA↓',
+      tf4h_oversold      : '4H-RSI<40',
+      // Sprint 2a
+      volume_strong_spike: 'Vol≥2x',
+      rsi_rising         : 'RSI↗',
+      multi_tf_oversold  : '1H+4H os',
     };
 
     // Baris harga / modal / SL / TP
