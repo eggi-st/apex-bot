@@ -73,15 +73,19 @@ async function handleCommand(chatId, text) {
       return send([
         '*APEX Trading Bot*',
         '',
-        '`/status` | Lihat posisi aktif',
-        '`/balance` | Lihat saldo',
-        '`/stats` | Statistik trading',
+        '*Informasi:*',
+        '`/status` | Posisi aktif + day stats + pause info',
+        '`/balance` | Saldo IDR & koin',
+        '`/stats` | Statistik trading (WR, P&L)',
         '`/history` | 10 trade terakhir',
-        '`/stop PAIR` | Paksa jual posisi (misal: `/stop DOGE/IDR`)',
+        '`/market` | Market Health + pause history',
+        '',
+        '*Kontrol Bot:*',
         '`/pause` | Pause bot',
         '`/resume` | Lanjutkan bot',
         '`/screen` | Screener manual',
         '`/manage` | Manager manual',
+        '`/stop PAIR` | Paksa jual (misal: `/stop DOGE/IDR`)',
         '',
         'Atau ketik pesan bebas untuk tanya ke AI.',
       ].join('\n'));
@@ -165,6 +169,39 @@ async function handleCommand(chatId, text) {
         `Avg P&L: ${stats.avgPnlPercent || 'N/A'}`,
         `Lessons tersimpan: ${stats.lessonCount}`,
       ].join('\n'));
+    }
+
+    if (text === '/market') {
+      send('⏳ Mengambil Market Health...');
+      try {
+        const { getMarketHealth } = require('../tools/marketHealth');
+        const h = await getMarketHealth();
+        const icons = { normal: '✓', cautious: '⚠', pause: '🛑' };
+        const lines = [
+          `${icons[h.action] || ''} *Market Health: ${h.action.toUpperCase()}* (${h.score}/100)`,
+          `_${h.reason}_`,
+          '',
+          '*Komponen:*',
+          `  Breadth ${h.components.breadth?.pct}% | BTC ${h.components.btcTrend?.aboveMa50 ? '▲' : '▼'}MA50 | F&G ${h.components.fearGreed?.value} | Bot WR ${Math.round((h.components.botPerform?.score || 0) / 25 * 100)}%`,
+        ];
+        if (h.currentPause) {
+          lines.push('');
+          lines.push(`🛑 *Pause aktif:* sudah *${h.currentPause.elapsedStr}* sejak ${h.currentPause.startedAt.slice(0, 16).replace('T', ' ')}`);
+          lines.push(`Butuh +${h.pointsToCautious} point untuk unpause.`);
+        }
+        if (h.recentPauses && h.recentPauses.length) {
+          lines.push('');
+          lines.push(`📋 *${h.recentPauses.length} pause terakhir:*`);
+          for (const p of h.recentPauses.slice(0, 5)) {
+            const start = p.startedAt.slice(5, 16).replace('T', ' ');
+            const end   = p.endedAt.slice(5, 16).replace('T', ' ');
+            lines.push(`  ${start} → ${end} | *${p.durationStr}*`);
+          }
+        }
+        return send(lines.join('\n'));
+      } catch (err) {
+        return send(`❌ Gagal ambil market health: ${err.message}`);
+      }
     }
 
     if (text === '/pause') {
