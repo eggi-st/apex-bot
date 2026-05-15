@@ -595,6 +595,27 @@ async function syncWithIndodax() {
   </div>`;
 }
 
+// Badge kategori token — dipakai di position card, closed row, dll.
+// Return string kosong bila kategori tidak tersedia.
+function renderCategoryBadge(category) {
+  if (!category) return '';
+  const classMap = {
+    large_cap: 'badge-cat-large',
+    mid_cap:   'badge-cat-mid',
+    small_cap: 'badge-cat-small',
+    memecoin:  'badge-cat-meme',
+  };
+  const labelMap = {
+    large_cap: 'Large',
+    mid_cap:   'Mid',
+    small_cap: 'Small',
+    memecoin:  'Meme',
+  };
+  const cls = classMap[category] || 'badge-gray';
+  const label = labelMap[category] || category;
+  return `<span class="badge ${cls}" title="Kategori token: ${category}">${label}</span>`;
+}
+
 function formatHoldDuration(ms) {
   const totalSec = Math.floor(ms / 1000);
   const h = Math.floor(totalSec / 3600);
@@ -633,6 +654,7 @@ function renderPositionCard(p) {
     ? `<span class="badge badge-blue" title="SL dipindah ke breakeven">BE</span>` : '';
   const trailingBadge = p.trailingTpActive
     ? `<span class="badge badge-yellow" title="Trailing TP aktif">TTp</span>` : '';
+  const categoryBadge = renderCategoryBadge(p.category);
 
   const tpPrice  = p.entryPrice * (1 + (p.takeProfit || 0));
   const slPrice  = p.entryPrice * (1 + (p.stopLoss  || 0));
@@ -647,6 +669,7 @@ function renderPositionCard(p) {
       <div class="pos-card-header">
         <div class="flex items-center gap-2 flex-wrap">
           <span class="pos-pair">${p.pair}</span>
+          ${categoryBadge}
           <span class="badge badge-gray">${p.strategy}</span>
           ${breakevenBadge}${trailingBadge}
         </div>
@@ -810,6 +833,7 @@ function renderClosedRow(p) {
     <div class="closed-card ${borderCls}">
       <div class="cc-head">
         <span class="cc-pair">${p.pair}</span>
+        ${renderCategoryBadge(p.category)}
         ${badgeText ? `<span class="badge ${badgeCls} cc-badge">${badgeText}</span>` : ''}
         <span class="cc-pnl ${pnlClass}">${pnlSign}${pct(pnl)}</span>
       </div>

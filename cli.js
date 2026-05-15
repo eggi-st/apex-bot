@@ -95,6 +95,12 @@ async function cmdStatus() {
     return;
   }
 
+  // Lazy-load category helper supaya import tidak fail kalau file belum siap
+  let getCategoryWithMeta = () => ({ category: 'mid_cap', source: 'fallback' });
+  try {
+    getCategoryWithMeta = require('./utils/category').getCategoryWithMeta;
+  } catch {}
+
   print('');
   for (const p of positions) {
     const holdHours = ((Date.now() - new Date(p.entryTime).getTime()) / 3600000).toFixed(1);
@@ -102,7 +108,14 @@ async function cmdStatus() {
     const pnlClr  = p.pnlPercent >= 0 ? C.green : C.red;
     const dot     = p.pnlPercent >= 0 ? `${C.green}●${C.reset}` : `${C.red}●${C.reset}`;
 
-    print(`  ${dot} ${C.bold}${p.pair.padEnd(12)}${C.reset}${C.dim}[${p.strategy}]${C.reset}`);
+    const meta = getCategoryWithMeta(p.pair);
+    const catColor = meta.category === 'memecoin' ? C.magenta
+                   : meta.category === 'large_cap' ? C.blue
+                   : meta.category === 'mid_cap'   ? C.cyan
+                   : C.yellow;
+    const catBadge = `${catColor}[${meta.category}]${C.reset}`;
+
+    print(`  ${dot} ${C.bold}${p.pair.padEnd(12)}${C.reset}${C.dim}[${p.strategy}]${C.reset} ${catBadge}`);
     print(`    Entry    ${C.white}${formatIDR(p.entryPrice)}${C.reset}`);
     print(`    Sekarang ${C.white}${formatIDR(p.currentPrice || p.entryPrice)}${C.reset}`);
     print(`    P&L      ${pnlClr}${pnlSign}${formatPercent(p.pnlPercent)}${C.reset}${C.dim} (${pnlSign}${formatIDR(p.pnlIDR || 0)})${C.reset}`);

@@ -2,6 +2,22 @@ const express = require('express');
 const router = express.Router();
 const { getConfig, getDefaults, updateConfig, isDryRun } = require('../config');
 const { getPositions, getPosition, clearSessionLocks, getDailyLoss, isDailyLossLimitHit } = require('../state');
+const { getCategoryWithMeta } = require('../utils/category');
+
+// Attach category info ke position/trade object — supaya frontend tidak perlu
+// round-trip lookup terpisah untuk setiap item.
+function enrichWithCategory(item) {
+  if (!item || !item.pair) return item;
+  try {
+    const meta = getCategoryWithMeta(item.pair);
+    return { ...item, category: meta.category, categorySource: meta.source };
+  } catch {
+    return item;
+  }
+}
+function enrichManyWithCategory(items) {
+  return Array.isArray(items) ? items.map(enrichWithCategory) : items;
+}
 const { getRecent: getRecentDecisions } = require('../decision-log');
 const { getStats, getTradeHistory } = require('../lessons');
 const { getActiveGrids, getGridSummary, closeGrid } = require('../tools/grid');
@@ -35,11 +51,11 @@ router.get('/status', (req, res) => {
 
 router.get('/positions', (req, res) => {
   const positions = getPositions().filter((p) => p.status === 'active');
-  res.json({ ok: true, data: positions });
+  res.json({ ok: true, data: enrichManyWithCategory(positions) });
 });
 
 router.get('/positions/all', (req, res) => {
-  res.json({ ok: true, data: getPositions() });
+  res.json({ ok: true, data: enrichManyWithCategory(getPositions()) });
 });
 
 router.get('/balance', async (req, res) => {
@@ -71,7 +87,43 @@ router.get('/stats', (req, res) => {
 
 router.get('/trade-history', (req, res) => {
   const limit = parseInt(req.query.limit) || 200;
-  res.json({ ok: true, data: getTradeHistory(limit) });
+  res.json({ ok: true, data: enrichManyWithCategory(getTradeHistory(limit)) });
+});
+
+// Endpoint kategori — dipakai frontend untuk lookup tanpa per-pair API call.
+// Return: { manualMapping, validCategories, defaultCategory }
+router.get('/categories', (req, res) => {
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const CATEGORIES_PATH = path.join(__dirname, '..', 'data', 'pair-categories.json');
+    const AUTO_PATH       = path.join(__dirname, '..', 'data', 'pair-categories-auto.json');
+    const { VALID_CATEGORIES, DEFAULT_CATEGORY } = require('../utils/category');
+
+    let manual = {};
+    let auto   = {};
+    try {
+      const parsed = JSON.parse(fs.readFileSync(CATEGORIES_PATH, 'utf8'));
+      for (const [k, v] of Object.entries(parsed)) {
+        if (!k.startsWith('_')) manual[k] = v;
+      }
+    } catch {}
+    try {
+      if (fs.existsSync(AUTO_PATH)) auto = JSON.parse(fs.readFileSync(AUTO_PATH, 'utf8'));
+    } catch {}
+
+    res.json({
+      ok: true,
+      data: {
+        manual,
+        auto,
+        validCategories: VALID_CATEGORIES,
+        defaultCategory: DEFAULT_CATEGORY,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
 });
 
 router.get('/history', (req, res) => {

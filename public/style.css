@@ -818,6 +818,12 @@ body {
 .badge-gray   { background: #1f2937; color: #9ca3af; }
 .badge-blue   { background: #1e3a5f; color: #60a5fa; }
 
+/* Token category badges — visual differentiator per profile exit */
+.badge-cat-large { background: #1e293b; color: #93c5fd; border: 1px solid #3b82f6; }
+.badge-cat-mid   { background: #0f172a; color: #67e8f9; border: 1px solid #0891b2; }
+.badge-cat-small { background: #1c1917; color: #fbbf24; border: 1px solid #ca8a04; }
+.badge-cat-meme  { background: #2e1065; color: #d8b4fe; border: 1px solid #a855f7; }
+
 /* ─── Misc ─────────────────────────────────────────────────────────────────── */
 .page { animation: fadeIn 0.15s ease; }
 

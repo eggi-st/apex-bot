@@ -406,11 +406,28 @@ async function executeTool(name, args, role) {
       const reasoningShort = (args.reasoning || '').length > 200
         ? args.reasoning.slice(0, 200) + '…'
         : (args.reasoning || '');
+
+      // Resolve category + exit profile yang akan dipakai bot (jelas ke user)
+      let categoryLine = '';
+      try {
+        const { getCategoryWithMeta } = require('../utils/category');
+        const meta = getCategoryWithMeta(args.pair);
+        const exitCfg = resolveExitConfig(args.pair, config);
+        const ladderStr = Array.isArray(exitCfg.tpLadder) && exitCfg.tpLadder.length
+          ? exitCfg.tpLadder.map((t) => `${(t.roi * 100).toFixed(0)}%`).join('→')
+          : '—';
+        const profileTag = config.exitStrategyMode === 'per_category'
+          ? ` · Hold ${exitCfg.maxHoldDurationHours}h · Ladder ${ladderStr}`
+          : '';
+        categoryLine = `🏷 Kategori: ${meta.category} (${meta.source})${profileTag}`;
+      } catch { /* non-fatal */ }
+
       const tgLines = [
         `🟢 BUY *${args.pair}*${dryTag}`,
         `💰 ${formatIDR(entryPrice)} | Modal ${formatIDR(args.amount_idr)}`,
         `🎯 SL: ${formatPercent(pos.stopLoss)} | TP: ${formatPercent(pos.takeProfit)}${slTpTag}`,
       ];
+      if (categoryLine)        tgLines.push(categoryLine);
       if (signalLabels.length) tgLines.push(`✅ ${positiveSignals.length} syarat: ${signalLabels.join(' · ')}`);
       if (indSummary)          tgLines.push(`📊 ${indSummary}`);
       if (reasoningShort)      tgLines.push(`💬 ${reasoningShort}`);
@@ -587,7 +604,15 @@ async function executeTool(name, args, role) {
         logger.debug(`[executor] Gagal hitung stats hari ini: ${err.message}`);
       }
 
-      telegramNotify?.(`${sellEmoji} SELL *${args.pair}*${closed.dryRun ? ' [DRY-RUN]' : ''}\nHarga: ${formatIDR(fillPrice)}\nP&L: ${pnlSign}${formatPercent(closed.pnlPercent)} (${pnlSign}${formatIDR(closed.pnlIDR)})\nAlasan: ${sellReasonLabel}${todayStatsStr}`);
+      // Category info — konteks "wajar atau anomali" untuk reader
+      let catTag = '';
+      try {
+        const { getCategoryWithMeta } = require('../utils/category');
+        const meta = getCategoryWithMeta(args.pair);
+        catTag = `\nKategori: ${meta.category}`;
+      } catch { /* non-fatal */ }
+
+      telegramNotify?.(`${sellEmoji} SELL *${args.pair}*${closed.dryRun ? ' [DRY-RUN]' : ''}\nHarga: ${formatIDR(fillPrice)}\nP&L: ${pnlSign}${formatPercent(closed.pnlPercent)} (${pnlSign}${formatIDR(closed.pnlIDR)})\nAlasan: ${sellReasonLabel}${catTag}${todayStatsStr}`);
 
       return `Order jual berhasil${order.dryRun ? ' [DRY-RUN]' : ''}!\nPair: ${args.pair}\nHarga: ${formatIDR(fillPrice)}\nP&L: ${pnlSign}${formatPercent(closed.pnlPercent)}\nAlasan: ${sellReasonLabel}\nOrder ID: ${order.orderId}`;
     }
