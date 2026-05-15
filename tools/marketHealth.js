@@ -31,6 +31,10 @@ let _cacheAt = 0;
 const PAUSE_LOG_PATH = path.join(__dirname, '..', 'data', 'market-health-pauses.json');
 const MAX_HISTORY    = 30; // simpan 30 pause session terakhir
 
+// Optional Telegram notifier (DI dari scheduler.start)
+let _telegramNotify = null;
+function setNotifier(fn) { _telegramNotify = (typeof fn === 'function') ? fn : null; }
+
 function _loadPauseLog() {
   try {
     if (fs.existsSync(PAUSE_LOG_PATH)) {
@@ -74,6 +78,13 @@ function _updatePauseTracking(action, score) {
     };
     logger.info(`[market-health] Pause session dimulai (score ${score})`);
     _savePauseLog(log);
+    if (_telegramNotify) {
+      Promise.resolve(_telegramNotify(
+        `🛑 *Market Health PAUSE aktif*\n` +
+        `Score turun ke ${score}/100 (threshold 40).\n` +
+        `Entry baru diblokir sampai pasar membaik.`
+      )).catch(() => {});
+    }
   } else if (isPause && wasPause) {
     // Masih pause | update tracking min/max & lastSeenAt
     if (score < log.current.minScore) log.current.minScore = score;
@@ -99,6 +110,14 @@ function _updatePauseTracking(action, score) {
     log.current = null;
     logger.info(`[market-health] Pause session selesai (durasi ${session.durationStr}, score akhir ${score})`);
     _savePauseLog(log);
+    if (_telegramNotify) {
+      Promise.resolve(_telegramNotify(
+        `✅ *Market Health UNPAUSE*\n` +
+        `Score naik ke ${score}/100 (action: ${action}).\n` +
+        `Durasi pause: *${session.durationStr}*\n` +
+        `Bot mulai cari entry lagi.`
+      )).catch(() => {});
+    }
   }
   // !isPause && !wasPause | no-op
   return log;
@@ -323,4 +342,4 @@ async function getMarketHealth() {
 
 function invalidateCache() { _cache = null; _cacheAt = 0; }
 
-module.exports = { getMarketHealth, invalidateCache };
+module.exports = { getMarketHealth, invalidateCache, setNotifier };

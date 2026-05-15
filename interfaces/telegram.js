@@ -99,12 +99,35 @@ async function handleCommand(chatId, text) {
         if (s) dayStatsBlock = s.replace(/^\n/, '');
       } catch { /* non-fatal */ }
 
+      // Market Health pause info (on-demand)
+      let pauseBlock = '';
+      try {
+        const fs = require('fs');
+        const path = require('path');
+        const PATH = path.join(__dirname, '..', 'data', 'market-health-pauses.json');
+        if (fs.existsSync(PATH)) {
+          const log = JSON.parse(fs.readFileSync(PATH, 'utf8'));
+          if (log.current) {
+            const elapsed = Date.now() - new Date(log.current.startedAt).getTime();
+            const totalMin = Math.floor(elapsed / 60000);
+            const h = Math.floor(totalMin / 60);
+            const m = totalMin % 60;
+            const dur = h === 0 ? `${m}m` : `${h}j ${m}m`;
+            pauseBlock = `🛑 Market Health PAUSE aktif | sudah ${dur} berjalan`;
+          } else if ((log.history || []).length) {
+            const last = log.history[0];
+            pauseBlock = `📊 Pause terakhir: ${last.durationStr} (selesai ${last.endedAt.slice(5, 16).replace('T', ' ')})`;
+          }
+        }
+      } catch { /* non-fatal */ }
+
       // Kategori | surface di tiap posisi
       let getCategory = () => null;
       try { getCategory = require('../utils/category').getCategory; } catch {}
 
       if (!positions.length) {
         const parts = ['Tidak ada posisi aktif saat ini.'];
+        if (pauseBlock)    { parts.push(''); parts.push(pauseBlock); }
         if (dayStatsBlock) { parts.push(''); parts.push(dayStatsBlock); }
         return send(parts.join('\n'));
       }
@@ -116,8 +139,10 @@ async function handleCommand(chatId, text) {
         return `*${p.pair}* [${p.strategy}]${catTag}\nEntry: ${formatIDR(p.entryPrice)} | P&L: ${pnlSign}${formatPercent(p.pnlPercent)}\nSL: ${formatPercent(p.stopLoss)} | TP: ${formatPercent(p.takeProfit)}`;
       });
 
-      const out = lines.join('\n\n');
-      return send(dayStatsBlock ? `${out}\n\n${dayStatsBlock}` : out);
+      const parts = [lines.join('\n\n')];
+      if (pauseBlock)    { parts.push(''); parts.push(pauseBlock); }
+      if (dayStatsBlock) { parts.push(''); parts.push(dayStatsBlock); }
+      return send(parts.join('\n'));
     }
 
     if (text === '/balance') {

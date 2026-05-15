@@ -26,6 +26,7 @@ const { sleep }  = require('../utils/retry');
 const { getConfig, isDryRun }          = require('../config');
 const { resolveExitConfig }            = require('../utils/resolveExitConfig');
 const { setNotifier: setCategoryNotifier } = require('../utils/category');
+const { setNotifier: setMarketHealthNotifier } = require('../tools/marketHealth');
 const { runAgent }                      = require('../agent');
 const {
   getPositions, updatePositionPrice, checkExitConditions,
@@ -55,6 +56,8 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
   // Inject notify ke category helper supaya telegram notif dikirim saat
   // bot menemukan pair baru yang belum di-mapping manual.
   if (notify) setCategoryNotifier(notify);
+  // Inject notify ke market health untuk pause start/end notification.
+  if (notify) setMarketHealthNotifier(notify);
 
   // ── State EXIT POLLER | satu per proses, tidak duplikasi ─────────────────
   /** pair → { triggeredAt, positionId } | pending trailing TP confirmation */

@@ -43,6 +43,7 @@ const COMMANDS = {
   sell:     'Jual posisi manual (dengan konfirmasi)',
   category: 'Manage pair categories (list/add/remove/auto/discover/unmapped/digest)',
   equity:   'Inspect/reset Equity Curve Protection (status|reset)',
+  market:   'Market Health status + pause history',
   run:      'Jalankan bot dalam mode interactive (CTRL+C untuk stop)',
   help:     'Tampilkan bantuan ini',
 };
@@ -76,6 +77,7 @@ async function main() {
     case 'run':      return cmdRun();
     case 'category': return cmdCategory(params[0], params[1], params[2]);
     case 'equity':   return cmdEquity(params[0]);
+    case 'market':   return cmdMarket();
     default:
       print(`[ERR] Perintah tidak dikenal: "${command}"\nJalankan "apex help" untuk daftar perintah.`);
   }
@@ -91,6 +93,24 @@ async function cmdStatus() {
   print(`  Mode         ${isDryRun ? `${C.yellow}DRY-RUN${C.reset}` : `${C.green}LIVE TRADING${C.reset}`}`);
   const posColor = positions.length >= config.maxPositions ? C.red : C.white;
   print(`  Posisi aktif ${posColor}${positions.length}${C.reset}${C.dim}/${config.maxPositions}${C.reset}`);
+
+  // Market Health pause warning (kalau lagi aktif)
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const PATH = path.join(__dirname, 'data', 'market-health-pauses.json');
+    if (fs.existsSync(PATH)) {
+      const log = JSON.parse(fs.readFileSync(PATH, 'utf8'));
+      if (log.current) {
+        const elapsedMs = Date.now() - new Date(log.current.startedAt).getTime();
+        const totalMin = Math.floor(elapsedMs / 60000);
+        const h = Math.floor(totalMin / 60);
+        const m = totalMin % 60;
+        const dur = h === 0 ? `${m}m` : `${h}j ${m}m`;
+        print(`  ${C.red}Pause aktif ${dur}${C.reset} ${C.dim}(entry diblokir | jalankan ${C.reset}${C.white}apex market${C.reset}${C.dim} untuk detail)${C.reset}`);
+      }
+    }
+  } catch { /* non-fatal */ }
   print('');
 
   if (!positions.length) {
@@ -759,6 +779,7 @@ async function cmdRun() {
         case 'sell':     await cmdSell(rest[0]); break;
         case 'category': await cmdCategory(rest[0], rest[1], rest[2]); break;
         case 'equity':   await cmdEquity(rest[0]); break;
+        case 'market':   await cmdMarket(); break;
         case 'help':     printRunHelp(); break;
         default:         await cmdAsk(full); break;
       }
@@ -957,6 +978,7 @@ function printHelp() {
       items: [
         ['category <sub>',   'Pair categories | list, add, remove, auto, discover, unmapped, digest'],
         ['equity [sub]',     'Equity Curve Protection | status (default), reset'],
+        ['market',           'Market Health status + pause history'],
       ],
     },
     {
@@ -1215,6 +1237,69 @@ async function cmdEquity(sub) {
   }
 
   print(`[ERR] Subcommand tidak dikenal: ${sub}\nJalankan: apex equity help`);
+}
+
+// ─── Market Health command ────────────────────────────────────────────────────
+
+async function cmdMarket() {
+  printHeader('MARKET HEALTH');
+  print(`${C.dim}Mengambil data...${C.reset}`);
+
+  try {
+    const { getMarketHealth } = require('./tools/marketHealth');
+    const h = await getMarketHealth();
+
+    // Score + action
+    const actionColor = h.action === 'normal' ? C.green : h.action === 'cautious' ? C.yellow : C.red;
+    const icons = { normal: '✓', cautious: '⚠', pause: '✕' };
+    print('');
+    print(`  ${actionColor}${icons[h.action] || '?'} ${h.action.toUpperCase()}${C.reset}  ${C.bold}${h.score}/100${C.reset}`);
+    print(`  ${C.dim}${h.reason}${C.reset}`);
+
+    // Components
+    print('');
+    print(`  ${C.bold}Komponen:${C.reset}`);
+    const c = h.components;
+    print(`    Breadth     ${C.white}${c.breadth?.pct}%${C.reset} ${C.dim}(${c.breadth?.bull}/${c.breadth?.total} pair bullish, score ${c.breadth?.score}/25)${C.reset}`);
+    if (c.btcTrend?.aboveMa50 != null) {
+      const arrow = c.btcTrend.aboveMa50 ? '▲' : '▼';
+      print(`    BTC/MA${c.btcTrend.period || 50}    ${C.white}${arrow} ${c.btcTrend.deviationPct}%${C.reset} ${C.dim}(score ${c.btcTrend?.score}/25)${C.reset}`);
+    }
+    if (c.fearGreed?.value != null) {
+      print(`    F&G         ${C.white}${c.fearGreed.value} ${c.fearGreed.signal || ''}${C.reset} ${C.dim}(score ${c.fearGreed?.score}/25)${C.reset}`);
+    }
+    print(`    Bot WR      ${C.white}${Math.round((c.botPerform?.score || 0) / 25 * 100)}%${C.reset} ${C.dim}(${c.botPerform?.recentTrades} recent trade, score ${c.botPerform?.score}/25)${C.reset}`);
+
+    // Current pause
+    if (h.currentPause) {
+      print('');
+      print(`  ${C.red}⏱  Pause AKTIF:${C.reset} sudah ${C.bold}${h.currentPause.elapsedStr}${C.reset} sejak ${C.dim}${h.currentPause.startedAt.slice(0,16).replace('T',' ')}${C.reset}`);
+      print(`  ${C.dim}Butuh +${h.pointsToCautious} point untuk unpause | recheck setiap ${h.recheckIntervalMinutes}m${C.reset}`);
+    }
+
+    // Recovery hints
+    if (h.recoveryHints && h.recoveryHints.length) {
+      print('');
+      print(`  ${C.bold}${C.dim}Komponen prioritas naik:${C.reset}`);
+      for (const r of h.recoveryHints) {
+        print(`    ${C.dim}• ${r}${C.reset}`);
+      }
+    }
+
+    // Pause history
+    if (h.recentPauses && h.recentPauses.length) {
+      print('');
+      print(`  ${C.bold}📋 Pause history (${h.recentPauses.length} terakhir):${C.reset}`);
+      for (const p of h.recentPauses) {
+        const start = p.startedAt.slice(5, 16).replace('T', ' ');
+        const end   = p.endedAt.slice(5, 16).replace('T', ' ');
+        print(`    ${C.dim}${start} → ${end}${C.reset}  ${C.white}${p.durationStr}${C.reset}  ${C.dim}(min ${p.minScore}, max ${p.maxScore})${C.reset}`);
+      }
+    }
+    print('');
+  } catch (err) {
+    print(`[ERR] Gagal ambil market health: ${err.message}`);
+  }
 }
 
 main().catch((err) => {
