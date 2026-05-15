@@ -116,6 +116,13 @@ const defaults = {
   // Default: 'normal' (aman, behavior stabil).
   signalWeightsFormat: 'normal',
 
+  // Notif Telegram saat Market Health pause start/end.
+  // Default false | hindari spam. Info pause tetap tersedia on-demand via
+  // /status Telegram, apex market CLI, dan Web UI dashboard.
+  // Aktifkan kalau Anda butuh real-time alert dan tidak takut spam.
+  // Cooldown 2 jam tetap berlaku saat aktif (cegah flapping di sekitar threshold).
+  notifyMarketHealthChange: false,
+
   // Pairs yang di-whitelist (kosong = semua pair IDR)
   whitelistPairs: [],
   // Pairs yang di-blacklist

@@ -35,6 +35,25 @@ const MAX_HISTORY    = 30; // simpan 30 pause session terakhir
 let _telegramNotify = null;
 function setNotifier(fn) { _telegramNotify = (typeof fn === 'function') ? fn : null; }
 
+// Cooldown anti-spam | hanya kirim notif transition kalau >2 jam sejak notif terakhir.
+// Cegah flapping kalau score osilasi di sekitar threshold 40 (39 → 41 → 38 → 40).
+let _lastNotifAt = 0;
+const NOTIF_COOLDOWN_MS = 2 * 60 * 60 * 1000;
+
+function _emitTelegram(message) {
+  if (!_telegramNotify) return;
+  // Check config flag | default OFF supaya tidak spam
+  let enabled = false;
+  try {
+    enabled = !!require('../config').getConfig().notifyMarketHealthChange;
+  } catch { /* fallback off */ }
+  if (!enabled) return;
+  // Cooldown anti-flapping
+  if (Date.now() - _lastNotifAt < NOTIF_COOLDOWN_MS) return;
+  _lastNotifAt = Date.now();
+  Promise.resolve(_telegramNotify(message)).catch(() => {});
+}
+
 function _loadPauseLog() {
   try {
     if (fs.existsSync(PAUSE_LOG_PATH)) {
@@ -78,13 +97,11 @@ function _updatePauseTracking(action, score) {
     };
     logger.info(`[market-health] Pause session dimulai (score ${score})`);
     _savePauseLog(log);
-    if (_telegramNotify) {
-      Promise.resolve(_telegramNotify(
-        `🛑 *Market Health PAUSE aktif*\n` +
-        `Score turun ke ${score}/100 (threshold 40).\n` +
-        `Entry baru diblokir sampai pasar membaik.`
-      )).catch(() => {});
-    }
+    _emitTelegram(
+      `🛑 *Market Health PAUSE aktif*\n` +
+      `Score turun ke ${score}/100 (threshold 40).\n` +
+      `Entry baru diblokir sampai pasar membaik.`
+    );
   } else if (isPause && wasPause) {
     // Masih pause | update tracking min/max & lastSeenAt
     if (score < log.current.minScore) log.current.minScore = score;
@@ -110,14 +127,12 @@ function _updatePauseTracking(action, score) {
     log.current = null;
     logger.info(`[market-health] Pause session selesai (durasi ${session.durationStr}, score akhir ${score})`);
     _savePauseLog(log);
-    if (_telegramNotify) {
-      Promise.resolve(_telegramNotify(
-        `✅ *Market Health UNPAUSE*\n` +
-        `Score naik ke ${score}/100 (action: ${action}).\n` +
-        `Durasi pause: *${session.durationStr}*\n` +
-        `Bot mulai cari entry lagi.`
-      )).catch(() => {});
-    }
+    _emitTelegram(
+      `✅ *Market Health UNPAUSE*\n` +
+      `Score naik ke ${score}/100 (action: ${action}).\n` +
+      `Durasi pause: *${session.durationStr}*\n` +
+      `Bot mulai cari entry lagi.`
+    );
   }
   // !isPause && !wasPause | no-op
   return log;

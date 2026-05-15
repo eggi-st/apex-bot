@@ -209,7 +209,7 @@ router.post('/config', (req, res) => {
   try {
     const stringKeys = ['model', 'fallbackModel', 'exchange', 'exitStrategyMode', 'signalWeightsFormat'];
     const arrayKeys  = ['whitelistPairs', 'blacklistPairs', 'noEntryHoursWIB', 'roiTable', 'correlationGroups', 'tpLadder'];
-    const boolKeys   = ['atrDynamicSlTp', 'partialTpEnabled', 'limitOrderEntry', 'enableFundingRate', 'equityCurveCheckInDryRun'];
+    const boolKeys   = ['atrDynamicSlTp', 'partialTpEnabled', 'limitOrderEntry', 'enableFundingRate', 'equityCurveCheckInDryRun', 'notifyMarketHealthChange'];
 
     // Bounds untuk nilai numerik yang bisa berbahaya jika diset sembarangan
     const numericBounds = {
