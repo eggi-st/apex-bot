@@ -1,6 +1,6 @@
 {
   "name": "apex-cex-bot",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Autonomous AI-powered CEX trading bot terinspirasi Meridian",
   "author": "Gereggi",
   "main": "index.js",

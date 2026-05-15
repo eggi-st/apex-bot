@@ -1,8 +1,8 @@
-# APEX CEX Bot — Panduan Deploy ke VPS
+# APEX CEX Bot | Panduan Deploy ke VPS
 
 > Dokumen ini mencakup persiapan lokal, setup VPS, konfigurasi PM2, akses jarak jauh (SSH tunnel/Nginx), dan checklist sebelum go live.
 
-**Last updated:** 2026-05-15
+**Last updated:** 2026-05-16
 
 ---
 
@@ -90,7 +90,7 @@ user-config.json
 
 Ada dua cara, pilih salah satu.
 
-### Cara A — Git (direkomendasikan)
+### Cara A | Git (direkomendasikan)
 
 Cocok kalau bot akan sering diupdate. Repo APEX sudah private di GitHub.
 
@@ -103,14 +103,14 @@ git push
 
 **Di VPS:**
 ```bash
-# Kalau pakai HTTPS — minta Personal Access Token saat clone
+# Kalau pakai HTTPS | minta Personal Access Token saat clone
 git clone https://github.com/<username>/apex-bot.git ~/apex
 
 # Atau pakai SSH (perlu tambah SSH key di GitHub Settings → SSH Keys)
 git clone git@github.com:<username>/apex-bot.git ~/apex
 ```
 
-### Cara B — rsync (tanpa git)
+### Cara B | rsync (tanpa git)
 
 Cocok untuk upload sekali atau jarang update.
 
@@ -193,7 +193,7 @@ Isi semua nilai berikut:
 #                        Kalau ternyata DRY_RUN=false bug, order tetap REJECTED
 #                        oleh Indodax karena tidak ada permission Trade.
 #   • Fase LIVE        → centang "Get Info" + "Trade".
-#                        JANGAN PERNAH centang "Withdraw" — bot tidak butuh
+#                        JANGAN PERNAH centang "Withdraw" | bot tidak butuh
 #                        dan kalau API leaked, attacker bisa tarik saldo.
 #
 # Workflow aman:
@@ -284,7 +284,7 @@ Isi minimal yang perlu disesuaikan:
 ```
 
 > Nilai yang tidak ada di sini otomatis pakai default dari `config.js`.
-> Semua nilai bisa diubah kapan saja **via web dashboard** (Config page) atau edit file langsung — tidak perlu restart bot.
+> Semua nilai bisa diubah kapan saja **via web dashboard** (Config page) atau edit file langsung | tidak perlu restart bot.
 > Fitur lanjutan (TP Ladder, ROI Table, ATR Dynamic SL/TP, Correlation Groups) bisa di-setup via visual editor di Config page.
 
 ---
@@ -351,14 +351,14 @@ pm2 flush               # hapus semua log PM2
 
 ## 8. Akses Dashboard dari Luar VPS
 
-Ada **2 cara** mengakses dashboard dari luar VPS — pilih sesuai kebutuhan:
+Ada **2 cara** mengakses dashboard dari luar VPS | pilih sesuai kebutuhan:
 
 | Pilihan | Cara | Akses | Risiko |
 |---|---|---|---|
 | **A. SSH Tunnel (Recommended)** | Termius / OpenSSH | Hanya dari device yang punya akses SSH | Aman, port tidak terbuka publik |
 | **B. Nginx + HTTPS** | Public via domain | Siapapun dari internet | Perlu domain + HTTPS + password kuat |
 
-### Pilihan A — SSH Tunnel via Termius (Recommended)
+### Pilihan A | SSH Tunnel via Termius (Recommended)
 
 #### Konsep SSH Tunnel
 
@@ -373,7 +373,7 @@ SSH Tunnel adalah "terowongan" terenkripsi dari device kamu ke VPS:
                   (terenkripsi via SSH)
 ```
 
-Kamu buka `http://localhost:3000` di browser HP/laptop, tapi yang dilayani sebenarnya adalah bot di VPS — request melewati koneksi SSH yang aman. Dari sisi internet, tidak ada port 3000 yang terbuka.
+Kamu buka `http://localhost:3000` di browser HP/laptop, tapi yang dilayani sebenarnya adalah bot di VPS | request melewati koneksi SSH yang aman. Dari sisi internet, tidak ada port 3000 yang terbuka.
 
 #### Setup di VPS (sekali saja)
 
@@ -385,7 +385,7 @@ PORT=3000
 WEB_PASSWORD=password_kuat_disini
 ```
 
-Port 3000 **TIDAK perlu** dibuka di `ufw` firewall. Bot hanya mendengar dari localhost VPS — request dari internet langsung ditolak.
+Port 3000 **TIDAK perlu** dibuka di `ufw` firewall. Bot hanya mendengar dari localhost VPS | request dari internet langsung ditolak.
 
 #### Setup di Termius (HP / laptop)
 
@@ -413,7 +413,7 @@ Port 3000 **TIDAK perlu** dibuka di `ufw` firewall. Bot hanya mendengar dari loc
 
 **4. Connect ke VPS** seperti biasa via Termius (tap host → Connect).
 
-**5. Buka dashboard** — selama session SSH aktif, buka browser HP/laptop:
+**5. Buka dashboard** | selama session SSH aktif, buka browser HP/laptop:
 ```
 http://localhost:3000
 ```
@@ -430,7 +430,7 @@ Masukkan `WEB_PASSWORD`. Dashboard akan jalan sama persis seperti diakses dari V
 
 #### Keuntungan dibanding nginx publik
 
-- ✅ Port 3000 VPS **tidak terbuka** ke publik — port scan tidak menemukan apapun
+- ✅ Port 3000 VPS **tidak terbuka** ke publik | port scan tidak menemukan apapun
 - ✅ Koneksi otomatis terenkripsi via SSH (tidak butuh setup HTTPS/Certbot)
 - ✅ Bisa diakses dari mana saja yang ada internet (HP / laptop / tablet / cafe wifi)
 - ✅ Tidak perlu domain, IP statis, atau DNS
@@ -445,23 +445,23 @@ Kalau tidak mau pakai Termius:
 # Buka terminal di device lokal
 ssh -L 3000:127.0.0.1:3000 user@ip-vps
 
-# Jangan tutup terminal — biarkan terbuka selama mau akses dashboard
+# Jangan tutup terminal | biarkan terbuka selama mau akses dashboard
 # Lalu buka http://localhost:3000 di browser lokal
 ```
 
-Untuk Windows 10/11, OpenSSH sudah built-in di PowerShell — perintah sama persis.
+Untuk Windows 10/11, OpenSSH sudah built-in di PowerShell | perintah sama persis.
 
 #### Troubleshooting
 
 | Masalah | Solusi |
 |---|---|
 | `http://localhost:3000` → "Connection refused" | Pastikan Termius SSH session AKTIF dan tunnel rule sudah ON di host config |
-| `http://localhost:3000` → "Authentication required" | Normal — masukkan `WEB_PASSWORD` dari `.env` VPS |
+| `http://localhost:3000` → "Authentication required" | Normal | masukkan `WEB_PASSWORD` dari `.env` VPS |
 | Port 3000 sudah dipakai aplikasi lain di device | Ubah Bind Port di Termius (mis: 8080) → akses `http://localhost:8080` |
 | Tunnel mati tiap kali HP locked | Termius free: normal. Reconnect saat butuh, atau upgrade PRO untuk background tunnel |
-| Mau akses dari banyak HP / shared dengan tim | Pertimbangkan Pilihan B (Nginx publik) — tunnel personal tidak scalable |
+| Mau akses dari banyak HP / shared dengan tim | Pertimbangkan Pilihan B (Nginx publik) | tunnel personal tidak scalable |
 
-### Pilihan B — Nginx Reverse Proxy + HTTPS
+### Pilihan B | Nginx Reverse Proxy + HTTPS
 
 Pakai ini kalau **butuh akses publik permanen** (misal untuk monitor tim atau dari banyak device tanpa setup tunnel).
 
@@ -550,7 +550,7 @@ Setelah ini dashboard bisa diakses via `https://domain.kamu.com` dengan sertifik
 sudo ufw allow OpenSSH
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
-# Port 3000 TIDAK perlu dibuka — nginx yang forward
+# Port 3000 TIDAK perlu dibuka | nginx yang forward
 sudo ufw enable
 sudo ufw status
 ```
@@ -564,7 +564,7 @@ sudo ufw status
 | **DRY-RUN testing** | ✅ Wajib | ❌ Mati | ❌ Mati |
 | **LIVE trading** | ✅ Wajib | ✅ Wajib | ❌ JANGAN PERNAH |
 
-Saat dry-run, kalau API key tidak punya permission Trade, **mustahil** ada order beneran walau bug terjadi — exchange akan REJECT request. Ini layer keamanan ekstra di luar `DRY_RUN=true` flag.
+Saat dry-run, kalau API key tidak punya permission Trade, **mustahil** ada order beneran walau bug terjadi | exchange akan REJECT request. Ini layer keamanan ekstra di luar `DRY_RUN=true` flag.
 
 **Cara migrasi dari dry-run ke live (paling aman):**
 1. Login Indodax → API Management
@@ -633,7 +633,7 @@ Backup otomatis berjalan setiap hari jam 00:00 via cron internal bot.
 
 ## 12. Update Bot
 
-### Cara A — Otomatis (Recommended)
+### Cara A | Otomatis (Recommended)
 
 ```bash
 cd ~/apex
@@ -649,7 +649,7 @@ Script otomatis:
 
 File yang **tidak pernah ditimpa** update: `.env`, `user-config.json`, `data/`, `logs/`, `backups/`
 
-### Cara B — Manual
+### Cara B | Manual
 
 ```bash
 cd ~/apex

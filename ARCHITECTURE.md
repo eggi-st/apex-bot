@@ -1,7 +1,7 @@
-# APEX — Technical Architecture & System Design
+# APEX | Technical Architecture & System Design
 
-**Version:** 0.2.0
-**Last updated:** 2026-05-15
+**Version:** 0.3.0
+**Last updated:** 2026-05-16
 
 ---
 
@@ -80,11 +80,11 @@
 ```
 
 **Karakteristik:**
-- **Dual entry point** — `index.js` (CLI/cron only) atau `server.js` (web UI + bot)
-- **Shared scheduler** — `bot/scheduler.js` dipakai oleh keduanya, tidak ada kode duplikat
-- **Real-time stream** — `utils/priceStream.js` polling ticker_all setiap 5 detik untuk semua pair berposisi
-- **SQLite primary** — trade history & signal weights di SQLite, JSON tetap untuk state aktif & log keputusan
-- **WebSocket push** — semua event (price update, agent log, trade outcome) di-stream ke dashboard real-time
+- **Dual entry point** | `index.js` (CLI/cron only) atau `server.js` (web UI + bot)
+- **Shared scheduler** | `bot/scheduler.js` dipakai oleh keduanya, tidak ada kode duplikat
+- **Real-time stream** | `utils/priceStream.js` polling ticker_all setiap 5 detik untuk semua pair berposisi
+- **SQLite primary** | trade history & signal weights di SQLite, JSON tetap untuk state aktif & log keputusan
+- **WebSocket push** | semua event (price update, agent log, trade outcome) di-stream ke dashboard real-time
 
 ---
 
@@ -103,36 +103,41 @@ apex-bot/
 ├── cli.js                 # Command-line interface (apex command)
 │
 ├── bot/
-│   └── scheduler.js       # Shared cron scheduler (screener/manager/health)
+│   ├── scheduler.js          # Shared cron scheduler (screener/manager/health)
+│   └── categoryDiscovery.js  # Daily auto-classify pair non-manual + weekly digest
 │
 ├── tools/
 │   ├── definitions.js     # LLM tool schemas
-│   ├── exchange.js        # Indodax REST wrapper + ticker_all
-│   ├── screening.js       # Pair discovery + scoring
-│   ├── indicators.js      # RSI, MA, BB, MACD, ATR + ATR Dynamic SL/TP
-│   ├── sentiment.js       # Fear & Greed + orderbook depth
-│   ├── marketHealth.js    # BTC funding rate, sector breadth, regime
+│   ├── exchange.js        # Indodax REST wrapper + ticker_all + getAllPairs
+│   ├── screening.js       # Pair discovery + scoring + CoinGecko mcap
+│   ├── indicators.js      # RSI + slope3, MA, BB, MACD, ATR, VWAP, ADX, Volume ratio
+│   ├── sentiment.js       # Fear & Greed + funding rate (with circuit breaker)
+│   ├── marketHealth.js    # Score + action + pause tracking + recovery hints
 │   ├── grid.js            # Grid trading engine
 │   ├── backtest.js        # Backtest engine library
-│   └── executor.js        # Tool execution + safety gates
+│   └── executor.js        # Tool execution + safety gates + signal tracking
 │
 ├── routes/
-│   └── api.js             # REST endpoints (config, positions, trades, backtest)
+│   └── api.js             # REST endpoints (config, positions, trades, market-health, categories)
 │
 ├── interfaces/
-│   └── telegram.js        # Telegram bot
+│   └── telegram.js        # Telegram bot (+ /market, /status, /history, dst)
 │
 ├── utils/
 │   ├── number.js          # formatIDR, formatPercent, clamp
 │   ├── fees.js            # calcFeeAdjustedPnl, RATES (Indodax fees)
-│   ├── db.js              # SQLite client + trade queries
+│   ├── db.js              # SQLite client + trade queries + pagination
 │   ├── priceStream.js     # Real-time ticker polling
 │   ├── atomicWrite.js     # Atomic JSON writes (anti-corruption)
-│   ├── banner.js          # CLI banner & color codes
+│   ├── banner.js          # CLI banner + color codes + symbol auto-detect (CMD fallback)
 │   ├── logger.js          # Winston structured logger
 │   ├── rateLimiter.js     # Per-endpoint rate limits
 │   ├── retry.js           # Exponential backoff
-│   └── startup.js         # Startup validation (balance, positions, locks)
+│   ├── startup.js         # Startup validation (balance, positions, locks)
+│   ├── category.js        # 4-layer pair categorization (manual/auto-file/auto-live/fallback)
+│   ├── autoCategorize.js  # Multi-signal classifier (mcap + ATR + name pattern)
+│   ├── resolveExitConfig.js # Per-pair exit config merger (global vs per_category mode)
+│   └── dayStats.js        # Today's trade stats helper (WR, avg %, best/worst)
 │
 ├── public/                # Web dashboard frontend
 │   ├── index.html         # Single-page app shell
@@ -141,14 +146,18 @@ apex-bot/
 │   ├── icon-512.png
 │   └── favicon.ico
 │
-├── data/                  # Runtime state (gitignored)
-│   ├── apex.db            # SQLite — primary trade store
-│   ├── apex.db-wal        # SQLite WAL journal
-│   ├── apex.db-shm        # SQLite shared memory
-│   ├── state.json         # Active positions, cooldowns, locks
-│   ├── lessons.json       # Lessons + signal history + auto-tuning state
-│   ├── decisions.json     # Last 100 decisions per agent
-│   └── grids.json         # Active grid configurations
+├── data/                          # Runtime state (gitignored kecuali pair-categories.json)
+│   ├── apex.db                    # SQLite | primary trade store
+│   ├── apex.db-wal                # SQLite WAL journal
+│   ├── apex.db-shm                # SQLite shared memory
+│   ├── state.json                 # Active positions, cooldowns, locks, equity peak
+│   ├── lessons.json               # Lessons + signal history + auto-tuning state
+│   ├── decisions.json             # Last 100 decisions per agent
+│   ├── grids.json                 # Active grid configurations
+│   ├── pair-categories.json       # Manual pair → category mapping (TRACKED git)
+│   ├── pair-categories-auto.json  # Auto-classified (regenerated daily)
+│   ├── market-health-pauses.json  # Pause session history (current + max 30 last)
+│   └── unmapped-pairs.json        # Pair unmapped first-seen tracking
 │
 ├── scripts/
 │   ├── setup.js           # Interactive wizard untuk .env
@@ -157,6 +166,10 @@ apex-bot/
 │   ├── migrate.js         # Schema migration (JSON → SQLite)
 │   ├── backtest.js        # CLI backtest runner
 │   └── test.js            # Quick sanity tests
+│
+├── start.bat              # Windows launcher: Web UI only
+├── start-dry.bat          # Windows launcher: Web + Bot (DRY-RUN, recommended)
+├── start-live.bat         # Windows launcher: Web + Bot (LIVE, with confirmation)
 │
 ├── .env                   # Secrets (gitignored)
 ├── .env.example           # Template
@@ -199,7 +212,7 @@ OpenRouter (primary model from config)
 | **MANAGER** | Monitor & exit posisi | get_my_positions, get_position_pnl, place_sell_order, place_partial_sell | Setiap N menit (default 2) + real-time price tick |
 | **GENERAL** | Eksekusi perintah manual | Semua tools | User input via CLI/Telegram |
 
-**MANAGER cek exit deterministik** (di `state.checkExitConditions`) sebelum LLM dipanggil — kalau SL/TP/trailing/ROI table sudah jelas terpicu, langsung jual tanpa konsultasi LLM (hemat token + latency rendah).
+**MANAGER cek exit deterministik** (di `state.checkExitConditions`) sebelum LLM dipanggil | kalau SL/TP/trailing/ROI table sudah jelas terpicu, langsung jual tanpa konsultasi LLM (hemat token + latency rendah).
 
 ---
 
@@ -264,13 +277,14 @@ Indikator dari OHLCV (multi-timeframe 1H + 4H):
 
 | Indikator | Fungsi |
 |---|---|
-| RSI (14) | Overbought/oversold detection |
+| RSI (14) + slope3 | Overbought/oversold + arah momentum 3 candle terakhir |
 | MA20 / MA50 | Trend direction & crossover |
 | Bollinger Bands | Volatilitas + support/resistance |
 | MACD | Momentum + histogram |
-| Volume MA | Konfirmasi volume di atas rata-rata |
+| Volume MA + ratio | Konfirmasi volume + numeric ratio untuk granular signal |
 | ATR (14) | Average True Range untuk SL/TP dinamis |
 | VWAP | Volume-weighted average price |
+| ADX (14) | Trend strength + DI direction |
 
 **ATR Dynamic SL/TP** (`calcAtrSlTp`):
 - Hitung `atr_ratio = atr / price`
@@ -278,26 +292,120 @@ Indikator dari OHLCV (multi-timeframe 1H + 4H):
 - TP = `SL × risk_reward_ratio`
 - Fallback ke flat `stopLoss`/`takeProfit` kalau ATR tidak tersedia
 
+**AI Context Injection** | output `formatIndicatorsForLLM` sekarang include:
+- Kategori token + source (manual/auto_file/auto_live/fallback)
+- Exit profile yang akan dipakai bot (sesuai mode aktif: global atau per_category)
+- RSI slope3 numeric value
+- Volume ratio dalam format `2.50x MA`
+
+---
+
+### 3.7 Pair Categorization (`utils/category.js` + `utils/autoCategorize.js`)
+
+**4-layer resolution chain:**
+
+```
+1. Manual mapping       data/pair-categories.json       (source of truth)
+2. Auto-classified file data/pair-categories-auto.json  (background job)
+3. Live multi-signal    autoCategorize.classify()       (on-demand)
+4. Fallback             'mid_cap'                        (safety net)
+```
+
+**Multi-signal classifier** (Sprint 2a):
+- **Market cap** (CoinGecko top-250, 7-day cache, tolerant fail)
+  - `>$10B` large_cap | `$1-10B` mid_cap | `$100M-1B` small_cap | `<$100M` memecoin
+- **ATR behavioral** (dari OHLCV, no external dep)
+  - `≤2%` large_cap | `2-5%` mid_cap | `5-10%` small_cap | `>10%` memecoin
+- **Name pattern** (regex memecoin keywords)
+  - Strong keywords: PEPE, SHIB, DOGE, INU, FLOKI, BONK, dst (~26 patterns)
+  - Strong match → memecoin menang walau mcap besar
+
+**Confidence scoring:**
+- `high` | 2+ signal sepakat atau strong name match
+- `medium` | 1 sinyal kuat (mcap)
+- `low` | sinyal tidak sepakat atau hanya 1 lemah
+
+**Background discovery** (`bot/categoryDiscovery.js`):
+- Daily 02:00 WIB | classify pair non-manual yang stale (>30 hari)
+- Weekly Senin 08:00 WIB | Telegram digest: pair baru + low-confidence
+
+---
+
+### 3.8 Per-Category Exit Strategy (`utils/resolveExitConfig.js`)
+
+Mode di-pilih via config `exitStrategyMode`:
+- `'global'` (default) | semua pair pakai threshold yang sama dari root config
+- `'per_category'` | resolve dari `strategyProfiles[category]`, fallback ke root
+
+**Field yang OVERRIDABLE** per kategori:
+- `stopLoss`, `takeProfit`, `breakevenTrigger`
+- `trailingTpTrigger`, `trailingTpRetracement`
+- `maxHoldDurationHours`
+- `tpLadder`
+- `partialTpEnabled`, `partialTpTrigger`, `partialTpFraction`
+- `atrDynamicSlTp`, `atr*Multiplier`, `atr*Min/Max`
+- `roiTable`
+
+**Field yang TIDAK OVERRIDABLE** (selalu global):
+- `maxPositions`, `dailyLossLimitIDR`, cooldown
+- Screening filters, circuit breakers, equity curve
+- `minBalanceReserve`, `minDeploymentIDR`
+
+**Validator harmonisasi** (`validateTpLadder` + `validateStrategyProfile`):
+- `breakevenTrigger < tier[0].roi` | BE harus geser dulu sebelum tier 1
+- `tier.roi naik monoton` | ladder sequential
+- `tier_last.roi > trailingTpTrigger` | trailing aktif setelah semua tier selesai
+- `tier_last.roi < takeProfit` | flat TP jadi safety net gap-up
+- `fraction ∈ (0, 1)` | mencegah jual 0% atau 100% sekaligus
+
+---
+
+### 3.9 Market Health & Pause Tracking (`tools/marketHealth.js`)
+
+**Score 0-100** dari 4 komponen (max 25 each):
+- **Breadth** | % pair IDR di upper-half 24h range
+- **BTC Trend** | posisi vs MA50 (deviation)
+- **Fear & Greed** | contrarian (Fear = baik buat beli)
+- **Bot Performance** | win rate 20 trade terakhir
+
+**Action thresholds:**
+- `≥65` normal | entry seperti biasa
+- `40-64` cautious | lebih selektif, AI di-warn
+- `<40` pause | skip semua entry baru
+
+**Pause tracking** (`data/market-health-pauses.json`):
+- `current` | session aktif: startedAt, startScore, minScore, maxScore
+- `history` | max 30 session terakhir dengan durationStr ("4j 3m"), startScore, endScore
+
+**Recovery hints:**
+- `pointsToCautious` & `pointsToNormal` | berapa point lagi untuk transition
+- `recoveryHints` | 2 komponen dengan headroom terbesar (paling realistic naik)
+- `recheckIntervalMinutes: 15` | re-evaluasi setiap screener cycle
+
+**Telegram notif** (default `notifyMarketHealthChange: true`, cooldown 2 jam):
+- 🛑 Pause start: "Score turun ke X/100, entry diblokir"
+- ✅ Pause end: "Score naik ke Y/100, durasi pause: Xj Ym, bot mulai cari entry"
+
 ---
 
 ### 3.6 Web Dashboard (`server.js` + `public/`)
 
 **Halaman:**
-- **Dashboard** — Saldo, posisi aktif, action bar (Screener/Manager/Buy/Refresh), keputusan terbaru, riwayat tertutup
-- **Market** — Health widget, sentiment, ticker strip, sinyal multi-indikator, kandidat ranking
-- **Grids** — Grid trading aktif (status fill, P&L per grid)
-- **Agent Log** — Stream real-time semua agent + quick-command chips
-- **PnL Calendar** — Heatmap kalender bulanan (klik tanggal → list trade hari itu)
-- **Lessons** — Browse lessons auto-generated + pinned + signal weights chart
-- **Backtest** — Run backtest dari browser (pair, timeframe, hari, SL/TP, min score) + auto-tune
-- **Config** — Visual editor (tags, hours, ladder, ROI table, correlation groups, ATR settings, dll)
+- **Dashboard** | Saldo, posisi aktif, action bar (Screener/Manager/Buy/Refresh), keputusan terbaru, riwayat tertutup
+- **Market** | Health widget, sentiment, ticker strip, sinyal multi-indikator, kandidat ranking
+- **Grids** | Grid trading aktif (status fill, P&L per grid)
+- **Agent Log** | Stream real-time semua agent + quick-command chips
+- **PnL Calendar** | Heatmap kalender bulanan (klik tanggal → list trade hari itu)
+- **Lessons** | Browse lessons auto-generated + pinned + signal weights chart
+- **Backtest** | Run backtest dari browser (pair, timeframe, hari, SL/TP, min score) + auto-tune
+- **Config** | Visual editor (tags, hours, ladder, ROI table, correlation groups, ATR settings, dll)
 
 **WebSocket events** (server → client):
-- `price_update` — harga real-time per posisi
-- `agent_log` — output stream agent
-- `decision` — keputusan baru
-- `trade_outcome` — trade ditutup
-- `health` — health check tick
+- `price_update` | harga real-time per posisi
+- `agent_log` | output stream agent
+- `decision` | keputusan baru
+- `trade_outcome` | trade ditutup
+- `health` | health check tick
 
 **Auth:** HTTP Basic Auth via `WEB_PASSWORD` di `.env`.
 
@@ -306,40 +414,46 @@ Indikator dari OHLCV (multi-timeframe 1H + 4H):
 ## 4. Strategi Exit & Risk Management
 
 Posisi punya **multiple exit conditions** yang dicek berurutan. Yang terpicu lebih dulu menang.
+Exit reason di-track terpisah untuk visualisasi & lessons:
+`STOP_LOSS` | `BREAKEVEN_STOP` | `TAKE_PROFIT` | `TRAILING_TP` | `PARTIAL_TP` | `ROI_TABLE` | `MAX_HOLD` | `LADDER_TP`
 
 ### 4.1 Flat SL / TP
-- `stopLoss` (default -10%) — exit kalau pnlPercent ≤ stopLoss
-- `takeProfit` (default +10%) — exit kalau pnlPercent ≥ takeProfit
-- Catatan: pnlPercent **sudah fee-adjusted** (round-trip 0.63% market / 0.43% limit). Jadi -10% benar-benar berarti rugi 10% setelah biaya.
+- `stopLoss` (default -4%) | exit kalau pnlPercent ≤ stopLoss → trigger `STOP_LOSS`
+- `takeProfit` (default +15%) | exit kalau pnlPercent ≥ takeProfit → trigger `TAKE_PROFIT`
+- Catatan: pnlPercent **sudah fee-adjusted** (round-trip 0.63% market / 0.43% limit). Jadi -4% benar-benar berarti rugi 4% setelah biaya.
 
 ### 4.2 Trailing TP
-- Aktif setelah pnlPercent ≥ `trailingTpTrigger` (default +5%)
+- Aktif setelah pnlPercent ≥ `trailingTpTrigger` (default +8%)
 - Track `trailingTpPeak` = harga tertinggi sejak aktivasi
-- Exit kalau harga turun ≥ `trailingTpRetracement` (default 2%) dari peak
-- Bisa diaktifkan otomatis setelah Partial TP hit
+- Exit kalau harga turun ≥ `trailingTpRetracement` (default 2.5%) dari peak → trigger `TRAILING_TP`
+- Saat TP Ladder aktif | trailing ditahan sampai semua tier ladder selesai
 
-### 4.3 Breakeven
-- Aktif setelah pnlPercent ≥ `breakevenTrigger` (default +3%)
+### 4.3 Breakeven (BREAKEVEN_STOP)
+- Aktif setelah pnlPercent ≥ `breakevenTrigger` (default +2.5%)
 - Set `stopLoss = 0` (true breakeven setelah fee)
-- Mencegah profit berubah jadi loss
+- Kalau harga turun balik ke 0% setelah BE aktif | trigger `BREAKEVEN_STOP` (BUKAN `STOP_LOSS`)
+- Pembedaan ini penting untuk reasoning: BE hit = protection bekerja, SL hit = loss nyata
 
 ### 4.4 ROI Table (Time-based TP)
-- Array `{minutes, roi}` — kalau hold ≥ minutes DAN pnlPercent ≥ roi, exit
-- Contoh: `[{minutes:30, roi:0.03}, {minutes:120, roi:0.015}]`
-  - 30 menit & profit 3% → exit
-  - 2 jam & profit 1.5% → exit (toleransi lebih rendah karena waktu makin lama)
+- Array `{minutes, roi}` | kalau hold ≥ minutes DAN pnlPercent ≥ roi, exit → trigger `ROI_TABLE`
+- Contoh: `[{minutes:60, roi:0.10}, {minutes:360, roi:0.05}, {minutes:720, roi:0.03}]`
+  - 1 jam & profit 10% → exit (momentum kuat)
+  - 6 jam & profit 5% → exit
+  - 12 jam & profit 3% → exit (hindari overnight risk)
 
 ### 4.5 TP Ladder (N-tier Scale Out)
-- Array `{roi, fraction}` — jual `fraction` posisi saat pnlPercent ≥ roi
-- Contoh: `[{roi:0.03, fraction:0.33}, {roi:0.06, fraction:0.5}, {roi:0.10, fraction:1.0}]`
-  - +3% → jual 33%
-  - +6% → jual 50% dari sisa
-  - +10% → jual semua sisa, aktifkan trailing TP
-- Tier terakhir mengaktifkan trailing TP otomatis
+- Array `{roi, fraction}` | jual `fraction` posisi SISA saat pnlPercent ≥ roi
+- Default 3-tier: `[{0.03, 0.30}, {0.06, 0.30}, {0.10, 0.40}]`
+  - +3% → jual 30% (30% total)
+  - +6% → jual 30% sisa (21% total, sisa 49%)
+  - +10% → jual 40% sisa (19.6% total, sisa 29.4%)
+- Sisa ~29.4% diserahkan ke trailing TP setelah tier terakhir
+- **Validator harmonisasi** runtime: BE < tier[0] < tier_next < trailing < TP_flat
+- Per-category bisa override default global lewat `strategyProfiles`
 
 ### 4.6 Max Hold
-- Exit paksa setelah `maxHoldDurationHours` (default 72 jam)
-- Mencegah posisi nyangkut tanpa batas
+- Exit paksa setelah `maxHoldDurationHours` (default 24 jam) → trigger `MAX_HOLD`
+- Mencegah posisi nyangkut tanpa batas, recycle capital
 
 ### 4.7 Daily Loss Circuit Breaker
 - Track `dailyLoss` realisasi (reset tengah malam WIB)
@@ -353,6 +467,9 @@ Posisi punya **multiple exit conditions** yang dicek berurutan. Yang terpicu leb
 - Track `equityPeak` = max(idr + Σ(coin × price))
 - Kalau total equity sekarang turun ≥ `equityCurveDrawdownLimit` dari peak → block entry
 - **Penting**: pakai total equity (IDR + coin value), bukan IDR cash saja
+- **Auto-bypass di DRY-RUN** (default) | mode simulasi tidak butuh proteksi
+  uang real. Override via `equityCurveCheckInDryRun: true` kalau mau test
+  protection logic.
 
 ### 4.10 Correlation Filter
 - Definisikan `correlationGroups: [[pair1, pair2, ...], ...]`
@@ -376,17 +493,36 @@ Trade selesai (full close atau partial close)
     → trigger analyzeEntryPatterns() setiap 10 trade
 ```
 
-### 5.2 Darwinian Signal Weighting
+### 5.2 Darwinian Signal Weighting (13 signals)
 
-Setiap sinyal yang aktif saat entry (`rsi_oversold`, `volume_above_ma`, `bb_lower_touch`, dll) di-track di `signalHistory`. Setelah cukup data (≥3 sample per sinyal):
+Setiap sinyal yang aktif saat entry di-track di `signalHistory`. Setelah cukup data (≥3 sample per sinyal):
 
 ```
 winRate = wins / total
 weight = clamp(0.3 + winRate × 2.2, 0.3, 2.5)
 ```
 
+**Original 10 (boolean):**
+- `rsi_oversold` | RSI < 35
+- `volume_above_ma` | volume > MA20
+- `ma_bullish` | MA20 > MA50
+- `bb_lower_touch` | harga ≤ BB lower × 1.01
+- `macd_bullish` | MACD > signal line
+- `fear_greed_low` | F&G ≤ 45
+- `orderbook_buy_pressure` | bid imbalance
+- `tf4h_bullish` / `tf4h_bearish` / `tf4h_oversold` | konfirmasi multi-timeframe
+
+**Sprint 2a additions (boolean derived dari numeric):**
+- `volume_strong_spike` | volume_ratio ≥ 2.0 (lebih ketat dari above_ma)
+- `rsi_rising` | rsiSlope3 > 0 (RSI naik 2 candle | reversal momentum)
+- `multi_tf_oversold` | composite rsi_oversold AND tf4h_oversold
+
 Sinyal yang historis profit (winRate 0.8) → weight 2.06 (2× lebih kuat di scoring).
 Sinyal yang historis loss (winRate 0.2) → weight 0.74 (skor dikurangi).
+
+**Format display di prompt LLM** (config `signalWeightsFormat`):
+- `'normal'` (default) | 1 signal per baris dengan bar visual `███` + label, ~180 token
+- `'compact'` | 3 signal per baris key=value, ~70 token (hemat 60%, ⚠ behavior bisa beda)
 
 ### 5.3 Adaptive Thresholds (`evolveThresholds`)
 
@@ -395,7 +531,7 @@ Setiap 5 trade:
 **minVolume24hIDR:**
 - Kalau lossRate > 50% dalam 20 trade terakhir → naikkan 15% (max 3× base)
 - Kalau winRate ≥ 60% DAN sudah di atas base × 1.1 → turunkan 10% (recovery)
-- Base = 500 juta IDR (floor konstanta — tidak akan turun di bawah)
+- Base = 500 juta IDR (floor konstanta | tidak akan turun di bawah)
 
 **Hold duration analysis:**
 - Kalau avg loss hold < 2 jam DAN avg winner hold > 2× → tambah lesson "hindari exit terlalu cepat"
@@ -419,9 +555,9 @@ Setiap 10 trade:
 ### 5.5 Lesson Retrieval
 
 System prompt menyertakan max 15 lessons:
-- **5 pinned** — pola high-confidence (manual atau auto-promoted)
-- **5 role-matched** — relevan dengan agent yang aktif
-- **5 recent** — sinyal terbaru
+- **5 pinned** | pola high-confidence (manual atau auto-promoted)
+- **5 role-matched** | relevan dengan agent yang aktif
+- **5 recent** | sinyal terbaru
 
 ---
 
@@ -433,51 +569,76 @@ System prompt menyertakan max 15 lessons:
 ```js
 maxPositions: 3,
 maxDeploymentIDR: 100_000,
+minDeploymentIDR: 50_000,
 minBalanceReserve: 50_000,
 dailyLossLimitIDR: 50_000,
 stoplossGuardMaxHits: 3,
 stoplossGuardWindowHours: 1,
-equityCurveDrawdownLimit: 0,  // 0 = disabled
+equityCurveDrawdownLimit: 0.20,         // 0 = disabled
+equityCurveCheckInDryRun: false,        // bypass di dry-run by default
 ```
 
-### Exit Conditions
+### Exit Conditions (Global mode)
 ```js
-stopLoss: -0.10,
-takeProfit: 0.10,
-trailingTpTrigger: 0.05,
-trailingTpRetracement: 0.02,
-breakevenTrigger: 0.03,
-maxHoldDurationHours: 72,
+stopLoss: -0.04,
+takeProfit: 0.15,
+trailingTpTrigger: 0.08,
+trailingTpRetracement: 0.025,
+breakevenTrigger: 0.025,
+maxHoldDurationHours: 24,
 cooldownAfterSlMinutes: 120,
 cooldownAfterTpMinutes: 15,
-roiTable: [],         // array of {minutes, roi}
-tpLadder: [],         // array of {roi, fraction}
+roiTable: [                              // time-based exit
+  { minutes: 60,   roi: 0.10 },
+  { minutes: 180,  roi: 0.07 },
+  { minutes: 360,  roi: 0.05 },
+  { minutes: 720,  roi: 0.03 },
+],
+tpLadder: [                              // default 3-tier
+  { roi: 0.03, fraction: 0.30 },
+  { roi: 0.06, fraction: 0.30 },
+  { roi: 0.10, fraction: 0.40 },
+],
+partialTpEnabled: false,                 // dilewati kalau tpLadder non-empty
 partialTpFraction: 0.5,
 atrDynamicSlTp: false,
-atrSlMultiplier: 1.5,
-atrRiskRewardRatio: 2.0,
+atrSlMultiplier: 2.5,
+atrTpMultiplier: 3.5,
+```
+
+### Per-Category Strategy (opsional)
+```js
+exitStrategyMode: 'global',              // 'global' | 'per_category'
+strategyProfiles: {
+  large_cap: { stopLoss: -0.03, takeProfit: 0.08,  /* ladder rapat, hold 24h */ },
+  mid_cap  : { stopLoss: -0.04, takeProfit: 0.15,  /* default, hold 24h    */ },
+  small_cap: { stopLoss: -0.05, takeProfit: 0.20,  /* ladder lebar, hold 18h */ },
+  memecoin : { stopLoss: -0.06, takeProfit: 0.30,  /* agresif, hold 12h     */ },
+},
 ```
 
 ### Screening
 ```js
-minVolume24hIDR: 500_000_000,  // auto-adapt
+minEntryScore: 5,
+minVolume24hIDR: 500_000_000,            // auto-adapt
+minMarketCapUSD: 150_000_000,            // CoinGecko filter
 maxSpread: 0.005,
 minVolatilityDay: 0.005,
 maxVolatilityDay: 0.10,
-limitOrderEntry: false,
+limitOrderEntry: true,
 limitOrderSlipCap: 0.003,
 slippageGuardThreshold: 0.005,
 whitelistPairs: [],
 blacklistPairs: ['USDT/IDR', 'USDC/IDR', 'BUSD/IDR'],
 correlationGroups: [],
 maxPerCorrelationGroup: 1,
-noEntryHoursWIB: [],   // auto-tuned
+noEntryHoursWIB: [],                     // auto-tuned
 ```
 
 ### Scheduling
 ```js
-screenerIntervalMinutes: 15,
-managerIntervalMinutes: 2,
+screenerIntervalMinutes: 30,
+managerIntervalMinutes: 1,
 healthCheckIntervalMinutes: 60,
 ```
 
@@ -487,6 +648,13 @@ model: 'anthropic/claude-haiku-4-5-20251001',
 fallbackModel: 'mistralai/mistral-7b-instruct:free',
 temperature: 0.3,
 maxTokens: 4096,
+signalWeightsFormat: 'normal',           // 'normal' | 'compact' (hemat 60% token)
+```
+
+### Notification & External APIs
+```js
+enableFundingRate: false,                // Binance Futures, default off (Kominfo block)
+notifyMarketHealthChange: true,          // Telegram alert pause start/end (cooldown 2 jam)
 ```
 
 ---
@@ -523,7 +691,7 @@ DEBUG=                          # set ke "1" untuk stack trace
 ```
 App start (server.js / index.js)
   │
-  ├─ runStartupChecks() — exchange OK, posisi aktif valid, locks cleared
+  ├─ runStartupChecks() | exchange OK, posisi aktif valid, locks cleared
   ├─ initTelegramOptional()
   └─ createScheduler().start()
        │
@@ -590,7 +758,7 @@ App start (server.js / index.js)
 | Process Manager | PM2 (production) |
 | Telegram | Custom long-poll wrapper |
 | Scheduling | `node-cron` |
-| Persistence | SQLite (`better-sqlite3`) — primary; JSON — state aktif & log |
+| Persistence | SQLite (`better-sqlite3`) | primary; JSON | state aktif & log |
 | Logging | Winston structured logger |
 | Atomic writes | Custom temp-file + rename |
 | Backup | Custom rsync-style snapshot |
@@ -599,15 +767,15 @@ App start (server.js / index.js)
 
 ## 10. Security Considerations
 
-1. **API Secret di `.env`** — chmod 600, JANGAN commit ke git (sudah di `.gitignore`)
-2. **Indodax API permission** — hanya View + Trade, JANGAN Withdraw
-3. **IP whitelist Indodax** — set di pengaturan API agar API key hanya jalan dari IP server
-4. **Web auth** — `WEB_PASSWORD` WAJIB diisi kalau `HOST=0.0.0.0`. Pakai HTTPS via Nginx + Certbot.
-5. **Akses jarak jauh aman** — pakai SSH tunnel (Termius) daripada buka port 3000 ke publik
-6. **Rate limiting** — request ke Indodax pakai retry + exponential backoff + per-endpoint limiter
-7. **Input validation** — semua parameter tool divalidasi (numeric, range, format) sebelum eksekusi
-8. **Dry-run default** — `DRY_RUN=true` di `.env.example`, harus eksplisit di-set false untuk live
-9. **Decision log sanitization** — trim teks panjang, strip newlines, prevent prompt injection
-10. **Non-root** — jalankan PM2 sebagai user non-root, bukan sudo
-11. **Fee-adjusted accounting** — semua P&L sudah dipotong biaya trading (mencegah salah baca profit)
-12. **Atomic writes** — state.json & lessons.json pakai temp+rename agar crash tidak corrupt data
+1. **API Secret di `.env`** | chmod 600, JANGAN commit ke git (sudah di `.gitignore`)
+2. **Indodax API permission** | hanya View + Trade, JANGAN Withdraw
+3. **IP whitelist Indodax** | set di pengaturan API agar API key hanya jalan dari IP server
+4. **Web auth** | `WEB_PASSWORD` WAJIB diisi kalau `HOST=0.0.0.0`. Pakai HTTPS via Nginx + Certbot.
+5. **Akses jarak jauh aman** | pakai SSH tunnel (Termius) daripada buka port 3000 ke publik
+6. **Rate limiting** | request ke Indodax pakai retry + exponential backoff + per-endpoint limiter
+7. **Input validation** | semua parameter tool divalidasi (numeric, range, format) sebelum eksekusi
+8. **Dry-run default** | `DRY_RUN=true` di `.env.example`, harus eksplisit di-set false untuk live
+9. **Decision log sanitization** | trim teks panjang, strip newlines, prevent prompt injection
+10. **Non-root** | jalankan PM2 sebagai user non-root, bukan sudo
+11. **Fee-adjusted accounting** | semua P&L sudah dipotong biaya trading (mencegah salah baca profit)
+12. **Atomic writes** | state.json & lessons.json pakai temp+rename agar crash tidak corrupt data
