@@ -15,6 +15,28 @@ const C = {
   magenta: '\x1b[35m',
 };
 
+// Deteksi terminal yang support Unicode dengan baik.
+// Windows CMD legacy (cmd.exe) sering tidak render ✓ ✕ ▲ ▼ dengan benar.
+// Windows Terminal, PowerShell modern, dan semua Linux/Mac terminal OK.
+//   WT_SESSION         | Windows Terminal env var
+//   TERM_PROGRAM       | VS Code, iTerm, etc.
+//   LANG/LC_ALL UTF-8  | Linux/Mac dengan UTF-8 locale
+const _hasUnicodeSupport = (() => {
+  if (process.platform !== 'win32') return true; // Linux/Mac selalu OK
+  if (process.env.WT_SESSION) return true;       // Windows Terminal
+  if (process.env.TERM_PROGRAM) return true;     // VS Code, etc.
+  if (process.env.WSLENV) return true;           // WSL
+  return false; // cmd.exe legacy | fallback ke ASCII
+})();
+
+/**
+ * Symbol set | unicode untuk terminal modern, ASCII untuk Windows CMD legacy.
+ * Pakai S.ok / S.warn / S.err / S.up / S.down di output supaya render konsisten.
+ */
+const S = _hasUnicodeSupport
+  ? { ok: '✓', warn: '⚠', err: '✕', up: '▲', down: '▼', dot: '•', arrow: '→' }
+  : { ok: '[OK]', warn: '[!]', err: '[X]', up: '^', down: 'v', dot: '*', arrow: '->' };
+
 // Box-drawing banner. Content rows intentionally left-open (no right border)
 // agar tidak confuse dengan ANSI/emoji width di terminal VPS.
 function printBanner(subtitle, rows) {
@@ -80,4 +102,4 @@ function printLogo() {
   o('');
 }
 
-module.exports = { printBanner, printLogo, C, version: (pkg.version || 'unknown') };
+module.exports = { printBanner, printLogo, C, S, version: (pkg.version || 'unknown') };

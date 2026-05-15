@@ -9,7 +9,7 @@ const { router: apiRouter, setBroadcast } = require('./routes/api');
 const { setTelegramNotify } = require('./tools/executor');
 const { runStartupChecks }  = require('./utils/startup');
 const logger = require('./utils/logger');
-const { printBanner, C } = require('./utils/banner');
+const { printBanner, C, S } = require('./utils/banner');
 
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -57,6 +57,11 @@ function printCliShortcuts() {
     ['apex sell SOL/IDR',        'Jual posisi manual'],
     ['apex config',              'Tampilkan semua konfigurasi'],
     ['apex stats',               'Statistik trading & win rate'],
+    ['apex history 20',          'Decision log (BUY/SELL/SKIP) terakhir'],
+    ['apex insights',            'Analisis pola entry (RSI, jam, F&G)'],
+    ['apex market',              'Market Health + pause history'],
+    ['apex equity',              'Equity Curve Protection status/reset'],
+    ['apex category list',       'Pair categories (large/mid/small/meme)'],
     ['apex run',                 'Mode bot interaktif (REPL)'],
     ['apex help',                'Daftar lengkap semua perintah'],
   ];
@@ -211,7 +216,7 @@ async function initTelegramOptional() {
     };
     setTelegramNotify(combined);
     _telegramNotify = combined;           // simpan untuk startup checks + scheduler
-    logger.info('[telegram] Aktif');
+    // Status "Telegram Aktif" sudah tampil di banner box | hindari log duplikat
     return true;
   } catch (err) {
     logger.warn(`[telegram] Tidak aktif: ${err.message}`);
@@ -292,9 +297,9 @@ server.listen(PORT, HOST, async () => {
       ['URL',       pubUrl,   C.bold + C.white],
       ['Mode',      isDryRun ? `${C.yellow}DRY-RUN${C.reset}  (simulasi)` : `${C.green}LIVE TRADING${C.reset}`],
       null,
-      ['Auth',      hasAuth  ? `${C.green}✓ Password aktif${C.reset}` : `${C.yellow}[!] Tidak ada password${C.reset}`],
-      ['Bot',       hasBot   ? `${C.green}✓ Scheduler aktif${C.reset}` : `${C.gray}- Hanya Web UI${C.reset}`],
-      ['Telegram',  tgOk     ? `${C.green}✓ Aktif${C.reset}`          : `${C.gray}- Tidak dikonfigurasi${C.reset}`],
+      ['Auth',      hasAuth  ? `${C.green}${S.ok} Password aktif${C.reset}` : `${C.yellow}${S.warn} Tidak ada password${C.reset}`],
+      ['Bot',       hasBot   ? `${C.green}${S.ok} Scheduler aktif${C.reset}` : `${C.gray}- Hanya Web UI${C.reset}`],
+      ['Telegram',  tgOk     ? `${C.green}${S.ok} Aktif${C.reset}`          : `${C.gray}- Tidak dikonfigurasi${C.reset}`],
       null,
       ['Log',       'logs/apex.log', C.gray],
     ]);

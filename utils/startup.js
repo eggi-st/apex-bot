@@ -9,6 +9,7 @@
 
 const logger   = require('./logger');
 const { formatIDR } = require('./number');
+const { S }    = require('./banner');
 const { getConfig, isDryRun } = require('../config');
 const {
   getPositions,
@@ -35,7 +36,7 @@ async function runStartupChecks({ notify = null } = {}) {
     const bal = await getBalance();
     balIDR = bal.idr;
     exchOk = true;
-    logger.info(`[startup] ✓ Exchange | IDR: ${formatIDR(balIDR)}`);
+    logger.info(`[startup] ${S.ok} Exchange | IDR: ${formatIDR(balIDR)}`);
 
     if (balIDR < (config.minBalanceReserve || 50000)) {
       const msg = `Saldo ${formatIDR(balIDR)} di bawah minimum reserve ${formatIDR(config.minBalanceReserve)}`;
