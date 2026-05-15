@@ -500,9 +500,42 @@ function getSignalWeights() {
   }, {});
 }
 
+/**
+ * Format signal weights untuk LLM context.
+ *
+ * Mode (dikontrol oleh config.signalWeightsFormat):
+ *   'normal'  : satu signal per baris dengan bar visual + label interpretive.
+ *               Lebih readable manusia, total ~180 token.
+ *   'compact' : kelompok per baris, format key=value. Hemat ~60% token.
+ *               Risiko: AI behavior bisa sedikit berbeda (format kurang biasa
+ *               untuk weight context). Belum di-validate via A/B test.
+ *
+ * Default: 'normal' (aman, behavior stabil).
+ */
 function formatWeightsForLLM() {
   const weights = getSignalWeights();
   const sorted = Object.entries(weights).sort((a, b) => b[1] - a[1]);
+
+  // Lazy require config untuk hindari circular dep
+  let mode = 'normal';
+  try {
+    const { getConfig } = require('./config');
+    mode = getConfig().signalWeightsFormat || 'normal';
+  } catch { /* fallback ke normal */ }
+
+  if (mode === 'compact') {
+    // Format compact: 3 signal per baris, key=value, sorted desc.
+    // Hemat ~60% token tapi behavior AI mungkin sedikit berbeda.
+    const lines = [];
+    const PER_LINE = 3;
+    for (let i = 0; i < sorted.length; i += PER_LINE) {
+      const chunk = sorted.slice(i, i + PER_LINE);
+      lines.push('  ' + chunk.map(([s, w]) => `${s}=${w.toFixed(2)}`).join('  '));
+    }
+    return 'SIGNAL WEIGHTS (sort desc, dari Darwinian learning):\n' + lines.join('\n');
+  }
+
+  // Mode 'normal' (default): satu signal per baris dengan bar visual + label
   return 'Signal weights (dari histori trading):\n' +
     sorted.map(([s, w]) => {
       const bar = '█'.repeat(Math.round(w * 2));

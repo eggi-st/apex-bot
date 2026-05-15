@@ -207,9 +207,9 @@ router.post('/config', (req, res) => {
   const { key, value } = req.body;
   if (!key || value === undefined) return res.json({ ok: false, error: 'key dan value wajib diisi' });
   try {
-    const stringKeys = ['model', 'fallbackModel', 'exchange'];
+    const stringKeys = ['model', 'fallbackModel', 'exchange', 'exitStrategyMode', 'signalWeightsFormat'];
     const arrayKeys  = ['whitelistPairs', 'blacklistPairs', 'noEntryHoursWIB', 'roiTable', 'correlationGroups', 'tpLadder'];
-    const boolKeys   = ['atrDynamicSlTp', 'partialTpEnabled', 'limitOrderEntry'];
+    const boolKeys   = ['atrDynamicSlTp', 'partialTpEnabled', 'limitOrderEntry', 'enableFundingRate', 'equityCurveCheckInDryRun'];
 
     // Bounds untuk nilai numerik yang bisa berbahaya jika diset sembarangan
     const numericBounds = {

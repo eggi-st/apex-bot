@@ -106,6 +106,16 @@ const defaults = {
   // Saat off: bot skip call ke Binance, tidak ada timeout 6s tiap screener cycle.
   enableFundingRate: false,
 
+  // ── Format signal weights di prompt LLM ──────────────────────────────────
+  // 'normal' : satu signal per baris dengan bar visual + label "↑ terpercaya"
+  //            Lebih readable manusia, ~180 token per cycle.
+  // 'compact': kelompok 3 per baris, format key=value, ~70 token per cycle (hemat 60%).
+  //            ⚠️  Risiko: behavior AI mungkin sedikit berbeda. Format kurang umum
+  //            untuk weight context, belum di-validate via A/B test. Disarankan
+  //            test 1 minggu di dry-run dulu sebelum pakai di live.
+  // Default: 'normal' (aman, behavior stabil).
+  signalWeightsFormat: 'normal',
+
   // Pairs yang di-whitelist (kosong = semua pair IDR)
   whitelistPairs: [],
   // Pairs yang di-blacklist
@@ -415,6 +425,10 @@ function updateConfig(key, value) {
   } else if (key === 'exitStrategyMode') {
     if (value !== 'global' && value !== 'per_category') {
       throw new Error(`exitStrategyMode harus 'global' atau 'per_category' (got '${value}')`);
+    }
+  } else if (key === 'signalWeightsFormat') {
+    if (value !== 'normal' && value !== 'compact') {
+      throw new Error(`signalWeightsFormat harus 'normal' atau 'compact' (got '${value}')`);
     }
   } else if (['breakevenTrigger', 'trailingTpTrigger', 'takeProfit'].includes(key)) {
     // Saat threshold terkait diubah, pastikan tpLadder existing masih valid

@@ -1740,6 +1740,12 @@ function renderConfigForm(config, defaults = {}) {
           tip: 'Batas maksimum token output per respons AI. Token lebih banyak = analisis lebih detail tapi lebih lambat dan mahal.' },
         { key: 'maxIterations', label: 'Maks Iterasi',   type: 'number',
           tip: 'Batas langkah (tool call) yang boleh dilakukan agent dalam satu sesi. Mencegah agent berjalan terlalu lama atau loop tak terbatas.' },
+        { key: 'signalWeightsFormat', label: 'Format Signal Weights', type: 'enum',
+          options: [
+            { value: 'normal',  label: 'Normal (readable, ~180 token)' },
+            { value: 'compact', label: 'Compact (hemat 60% token, ⚠ behavior bisa berubah)' },
+          ],
+          tip: 'Format signal weights di prompt LLM. Normal: 1 signal per baris dengan bar visual, paling readable. Compact: 3 signal per baris (key=value), hemat ~110 token per cycle. PERINGATAN: mode compact mungkin sedikit mengubah cara AI menilai weight | belum di-validate via A/B test. Disarankan test 1 minggu di dry-run dulu sebelum pakai live.' },
       ],
     },
   ];
@@ -1790,6 +1796,21 @@ function renderConfigForm(config, defaults = {}) {
             onchange="state.pendingConfigChanges['${key}'] = this.value === 'true'">
             <option value="true" ${val === true ? 'selected' : ''}>✓ Aktif</option>
             <option value="false" ${val !== true ? 'selected' : ''}>✗ Nonaktif</option>
+          </select>
+        </div>`;
+    }
+    if (type === 'enum') {
+      // Pakai field `options: [{value, label}]` dari config definition
+      const opts = (arguments[0].options || []).map((o) => {
+        const sel = String(val) === String(o.value) ? 'selected' : '';
+        return `<option value="${o.value}" ${sel}>${o.label}</option>`;
+      }).join('');
+      return `
+        <div class="config-row">
+          <label class="config-key label-with-info" for="cfg-${key}">${label}${hintHtml}${tipHtml}${adaptiveHtml}${defHtml}</label>
+          <select class="config-input${dangerCls}" id="cfg-${key}"
+            onchange="state.pendingConfigChanges['${key}'] = this.value">
+            ${opts}
           </select>
         </div>`;
     }
