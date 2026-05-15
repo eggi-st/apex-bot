@@ -73,6 +73,7 @@ async function main() {
     case 'sell':     return cmdSell(params[0]);
     case 'run':      return cmdRun();
     case 'category': return cmdCategory(params[0], params[1], params[2]);
+    case 'equity':   return cmdEquity(params[0]);
     default:
       print(`[ERR] Perintah tidak dikenal: "${command}"\nJalankan "apex help" untuk daftar perintah.`);
   }
@@ -1066,6 +1067,82 @@ async function cmdCategory(sub, arg1, arg2) {
   }
 
   print(`[ERR] Subcommand tidak dikenal: ${sub}\nJalankan: apex category help`);
+}
+
+// ─── Equity Curve management ──────────────────────────────────────────────────
+
+async function cmdEquity(sub) {
+  const state = require('./state');
+  const config = getConfig();
+  const fs = require('fs');
+  const path = require('path');
+  const { atomicWriteJSON } = require('./utils/atomicWrite');
+  const STATE_PATH = path.join(__dirname, 'data', 'state.json');
+
+  if (!sub || sub === 'status') {
+    const peak = state.getEquityCurveStatus().peak || 0;
+    const limit = config.equityCurveDrawdownLimit || 0;
+    const triggerAt = peak * (1 - limit);
+
+    let currentEquity = null;
+    try {
+      const { getBalance } = require('./tools/exchange');
+      const bal = await getBalance();
+      currentEquity = state.getTotalEquity(bal.idr);
+    } catch { /* skip */ }
+
+    printHeader('EQUITY CURVE PROTECTION');
+    print(`  Peak tersimpan       ${C.white}${formatIDR(peak)}${C.reset}`);
+    print(`  Drawdown limit       ${C.dim}${(limit * 100).toFixed(0)}%${C.reset}`);
+    print(`  Trigger di equity ≤  ${C.yellow}${formatIDR(triggerAt)}${C.reset}`);
+    if (currentEquity != null) {
+      const drawdown = peak > 0 ? ((peak - currentEquity) / peak * 100) : 0;
+      const ddColor = drawdown >= limit * 100 ? C.red : drawdown >= 10 ? C.yellow : C.green;
+      print(`  Equity sekarang      ${C.white}${formatIDR(currentEquity)}${C.reset}`);
+      print(`  Drawdown sekarang    ${ddColor}${drawdown.toFixed(2)}%${C.reset}`);
+      if (drawdown >= limit * 100) {
+        print('');
+        print(`  ${C.red}⚠ Protection AKTIF — entry baru diblokir.${C.reset}`);
+        print(`  ${C.dim}Reset peak: apex equity reset${C.reset}`);
+        print(`  ${C.dim}Atau tunggu equity recover di atas trigger.${C.reset}`);
+      } else {
+        print(`  ${C.green}✓ Protection OK${C.reset}`);
+      }
+    }
+    return;
+  }
+
+  if (sub === 'reset') {
+    let newPeak = 0;
+    try {
+      const { getBalance } = require('./tools/exchange');
+      const bal = await getBalance();
+      newPeak = state.getTotalEquity(bal.idr);
+    } catch (err) {
+      print(`[ERR] Gagal ambil saldo: ${err.message}`);
+      return;
+    }
+    const raw = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));
+    const oldPeak = raw.equityPeak || 0;
+    raw.equityPeak = newPeak;
+    atomicWriteJSON(STATE_PATH, raw);
+    print(`${C.green}✓${C.reset} Equity peak di-reset:`);
+    print(`  ${C.dim}Lama:${C.reset} ${formatIDR(oldPeak)}`);
+    print(`  ${C.dim}Baru:${C.reset} ${formatIDR(newPeak)} ${C.dim}(= equity sekarang)${C.reset}`);
+    print('');
+    print(`${C.dim}Bot bisa entry baru di siklus berikutnya.${C.reset}`);
+    return;
+  }
+
+  if (sub === 'help') {
+    printHeader('EQUITY MANAGEMENT');
+    print(`  ${C.cyan}apex equity${C.reset}            ${C.dim}— tampilkan status protection${C.reset}`);
+    print(`  ${C.cyan}apex equity status${C.reset}     ${C.dim}— sama dengan di atas${C.reset}`);
+    print(`  ${C.cyan}apex equity reset${C.reset}      ${C.dim}— reset peak ke equity sekarang (recover dari trigger)${C.reset}`);
+    return;
+  }
+
+  print(`[ERR] Subcommand tidak dikenal: ${sub}\nJalankan: apex equity help`);
 }
 
 main().catch((err) => {
