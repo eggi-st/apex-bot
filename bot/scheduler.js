@@ -25,6 +25,7 @@ const { sleep }  = require('../utils/retry');
 
 const { getConfig, isDryRun }          = require('../config');
 const { resolveExitConfig }            = require('../utils/resolveExitConfig');
+const { setNotifier: setCategoryNotifier } = require('../utils/category');
 const { runAgent }                      = require('../agent');
 const {
   getPositions, updatePositionPrice, checkExitConditions,
@@ -50,6 +51,10 @@ const { createBackup, pruneOldBackups } = require('../scripts/backup');
  */
 function createScheduler({ appState, broadcast = null, notify = null, startDelayMs = 0 }) {
   const _emit = broadcast || (() => {});  // no-op jika tidak ada WebSocket
+
+  // Inject notify ke category helper supaya telegram notif dikirim saat
+  // bot menemukan pair baru yang belum di-mapping manual.
+  if (notify) setCategoryNotifier(notify);
 
   // ── State EXIT POLLER — satu per proses, tidak duplikasi ─────────────────
   /** pair → { triggeredAt, positionId } — pending trailing TP confirmation */
