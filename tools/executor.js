@@ -83,6 +83,10 @@ async function executeTool(name, args, role) {
     }
 
     case 'place_buy_order': {
+      // BUG-FIX | guard args null/invalid supaya tidak crash di property access
+      if (!args || typeof args !== 'object') {
+        return 'DITOLAK: args tidak valid (null atau bukan object)';
+      }
       // Safety gates
       if (state.isDailyLossLimitHit(config.dailyLossLimitIDR)) {
         return `DITOLAK: Batas kerugian harian ${formatIDR(config.dailyLossLimitIDR)} sudah tercapai (loss hari ini: ${formatIDR(Math.abs(state.getDailyLoss()))}). Entry baru diblokir sampai besok.`;
@@ -484,6 +488,10 @@ async function executeTool(name, args, role) {
     }
 
     case 'place_sell_order': {
+      // BUG-FIX | guard args null/invalid
+      if (!args || typeof args !== 'object') {
+        return 'DITOLAK: args tidak valid (null atau bukan object)';
+      }
       const pos = state.getPosition(args.pair);
       if (!pos) return `DITOLAK: Tidak ada posisi aktif untuk ${args.pair}`;
 
@@ -708,6 +716,10 @@ async function executeTool(name, args, role) {
     }
 
     case 'place_partial_sell': {
+      // BUG-FIX | guard args null/invalid
+      if (!args || typeof args !== 'object') {
+        return 'DITOLAK: args tidak valid (null atau bukan object)';
+      }
       const pos = state.getPosition(args.pair);
       if (!pos) return `DITOLAK: Tidak ada posisi aktif untuk ${args.pair}`;
 

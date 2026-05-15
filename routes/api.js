@@ -204,6 +204,10 @@ router.get('/config', (req, res) => {
 });
 
 router.post('/config', (req, res) => {
+  // BUG-FIX | guard req.body undefined (no Content-Type atau body kosong)
+  if (!req.body || typeof req.body !== 'object') {
+    return res.status(400).json({ ok: false, error: 'Body request kosong atau invalid JSON' });
+  }
   const { key, value } = req.body;
   if (!key || value === undefined) return res.json({ ok: false, error: 'key dan value wajib diisi' });
   try {

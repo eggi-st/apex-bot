@@ -104,6 +104,15 @@ function _stopPolling() {
  * @returns {Function}     Fungsi unsubscribe | panggil saat posisi ditutup
  */
 function subscribe(pair, cb) {
+  // BUG-FIX | validate pair string & callback function, hindari silent failure
+  if (typeof pair !== 'string' || !pair) {
+    logger.warn(`[priceStream] subscribe: pair invalid (${typeof pair}), abaikan`);
+    return () => {}; // no-op unsubscribe
+  }
+  if (typeof cb !== 'function') {
+    logger.warn(`[priceStream] subscribe ${pair}: callback bukan function (${typeof cb}), abaikan`);
+    return () => {};
+  }
   if (!subscribers.has(pair)) subscribers.set(pair, new Set());
   subscribers.get(pair).add(cb);
   _startPolling();
