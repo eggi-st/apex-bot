@@ -238,7 +238,13 @@ function checkExitConditions(pos, config) {
     ? slThreshold - 0.001   // -0.1% noise buffer — mencegah false trigger di tepat 0%
     : slThreshold;
   if (pos.pnlPercent <= slEffective) {
-    reasons.push({ trigger: 'STOP_LOSS', reason: `PnL ${(pos.pnlPercent * 100).toFixed(2)}% melewati SL ${(slThreshold * 100).toFixed(2)}%${pos.breakevenActive ? ' (breakeven)' : ''}` });
+    // Bedakan BREAKEVEN_STOP (protection success — exit di ~0%) vs STOP_LOSS asli (rugi).
+    // User & AI butuh tahu konteks: BE hit bukan kegagalan, tapi proteksi yang bekerja.
+    const trigger = pos.breakevenActive ? 'BREAKEVEN_STOP' : 'STOP_LOSS';
+    const reasonText = pos.breakevenActive
+      ? `Breakeven hit: PnL ${(pos.pnlPercent * 100).toFixed(2)}% — SL sudah di-geser ke entry, posisi keluar di ~0% (protection bekerja)`
+      : `PnL ${(pos.pnlPercent * 100).toFixed(2)}% melewati SL ${(slThreshold * 100).toFixed(2)}%`;
+    reasons.push({ trigger, reason: reasonText });
   }
 
   // TP Ladder — N-tier scale out (dicek sebelum legacy PARTIAL_TP)

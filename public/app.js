@@ -817,11 +817,37 @@ function renderClosedRow(p) {
   const arrowCls    = hasPrice ? (p.exitPrice >= p.entryPrice ? 'cr-arrow-up' : 'cr-arrow-down') : '';
 
   // Badge: prioritas exitReason, fallback ke outcome
-  let badgeText = '', badgeCls = 'badge-gray';
+  let badgeText = '', badgeCls = 'badge-gray', badgeTitle = '';
   if (p.exitReason) {
-    const map = { STOP_LOSS:'SL', TAKE_PROFIT:'TP', TRAILING_TP:'Trail TP', PARTIAL_TP:'Partial TP', MANUAL:'Manual' };
-    badgeText = map[p.exitReason] || p.exitReason.replace(/_/g, ' ');
-    badgeCls  = p.exitReason === 'STOP_LOSS' ? 'badge-red' : 'badge-green';
+    const map = {
+      STOP_LOSS      : 'SL',
+      BREAKEVEN_STOP : 'BE Exit',
+      TAKE_PROFIT    : 'TP',
+      TRAILING_TP    : 'Trail TP',
+      PARTIAL_TP     : 'Partial TP',
+      ROI_TABLE      : 'ROI',
+      MAX_HOLD       : 'Max Hold',
+      MANUAL         : 'Manual',
+    };
+    const titles = {
+      STOP_LOSS      : 'Stop Loss — harga turun ke SL threshold',
+      BREAKEVEN_STOP : 'Breakeven Exit — protection bekerja, exit di ~0%',
+      TAKE_PROFIT    : 'Take Profit — target tercapai',
+      TRAILING_TP    : 'Trailing TP — profit terkunci setelah turun dari peak',
+      PARTIAL_TP     : 'Partial Take Profit — jual sebagian',
+      ROI_TABLE      : 'ROI Table — time-decay exit',
+      MAX_HOLD       : 'Batas waktu hold tercapai',
+      MANUAL         : 'Manual sell',
+    };
+    badgeText  = map[p.exitReason] || p.exitReason.replace(/_/g, ' ');
+    badgeTitle = titles[p.exitReason] || '';
+    // BREAKEVEN_STOP & MAX_HOLD bukan loss murni — kasih warna netral (kuning),
+    // bukan merah (loss) atau hijau (profit)
+    badgeCls = p.exitReason === 'STOP_LOSS' ? 'badge-red'
+             : p.exitReason === 'BREAKEVEN_STOP' ? 'badge-yellow'
+             : p.exitReason === 'MAX_HOLD' ? 'badge-yellow'
+             : p.exitReason === 'ROI_TABLE' ? 'badge-blue'
+             : 'badge-green';
   } else if (p.outcome) {
     badgeText = p.outcome;
     badgeCls  = ['GREAT','GOOD'].includes(p.outcome) ? 'badge-green' : ['BAD','POOR'].includes(p.outcome) ? 'badge-red' : 'badge-gray';
@@ -834,7 +860,7 @@ function renderClosedRow(p) {
       <div class="cc-head">
         <span class="cc-pair">${p.pair}</span>
         ${renderCategoryBadge(p.category)}
-        ${badgeText ? `<span class="badge ${badgeCls} cc-badge">${badgeText}</span>` : ''}
+        ${badgeText ? `<span class="badge ${badgeCls} cc-badge"${badgeTitle ? ` title="${badgeTitle}"` : ''}>${badgeText}</span>` : ''}
         <span class="cc-pnl ${pnlClass}">${pnlSign}${pct(pnl)}</span>
       </div>
       <div class="cc-row2">

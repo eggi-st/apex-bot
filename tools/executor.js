@@ -551,11 +551,35 @@ async function executeTool(name, args, role) {
         : (config.cooldownAfterTpMinutes ?? 15);
       state.addCooldown(args.pair, cooldownMinutes);
 
+      // Label readable di decision log — frontend "Keputusan Terbaru" pakai field ini.
+      // Format: "Stop Loss — Harga turun ke SL threshold" (label + 1-liner explainer).
+      // Reason mentah (STOP_LOSS, BREAKEVEN_STOP, dst) tetap dipakai di tempat lain.
+      const SELL_REASON_LABELS_LOG = {
+        TRAILING_TP   : 'Trailing TP',
+        STOP_LOSS     : 'Stop Loss',
+        BREAKEVEN_STOP: 'Breakeven Exit',
+        TAKE_PROFIT   : 'Take Profit',
+        ROI_TABLE     : 'ROI Table',
+        MAX_HOLD      : 'Batas Waktu Hold',
+      };
+      const REASON_HINT = {
+        BREAKEVEN_STOP: 'protection aktif — SL geser ke entry, exit ~0%',
+        STOP_LOSS     : 'harga turun ke SL threshold',
+        TRAILING_TP   : 'profit terkunci setelah turun dari peak',
+        TAKE_PROFIT   : 'target profit tercapai',
+        ROI_TABLE     : 'time-decay exit',
+        MAX_HOLD      : 'hold lewat batas waktu',
+      };
+      const sellLogLabel = SELL_REASON_LABELS_LOG[args.reason] || args.reason;
+      const sellLogHint  = REASON_HINT[args.reason];
+      const reasoningLog = sellLogHint ? `${sellLogLabel} — ${sellLogHint}` : sellLogLabel;
+
       decisionLog.record({
         actor: role,
         action: 'sell',
         pair: args.pair,
-        reasoning: args.reason,
+        reasoning: reasoningLog,
+        exitReason: args.reason,         // mentah untuk frontend filtering/badge
         outcome: `P&L: ${pnlSign}${formatPercent(closed.pnlPercent)} | ${pnlSign}${formatIDR(closed.pnlIDR)}`,
         dryRun: !!order.dryRun,
       });
@@ -603,14 +627,22 @@ async function executeTool(name, args, role) {
       }
 
       const SELL_REASON_LABELS = {
-        TRAILING_TP: 'Trailing TP',
-        STOP_LOSS  : 'Stop Loss',
-        TAKE_PROFIT: 'Take Profit',
-        ROI_TABLE  : 'ROI Table',
-        MAX_HOLD   : 'Batas Waktu',
+        TRAILING_TP   : 'Trailing TP',
+        STOP_LOSS     : 'Stop Loss',
+        BREAKEVEN_STOP: 'Breakeven Exit (protection)',
+        TAKE_PROFIT   : 'Take Profit',
+        ROI_TABLE     : 'ROI Table',
+        MAX_HOLD      : 'Batas Waktu Hold',
       };
       const sellReasonLabel = SELL_REASON_LABELS[args.reason] || args.reason;
-      const sellEmoji = args.reason === 'STOP_LOSS' ? '🔴' : args.reason === 'TRAILING_TP' ? '📉' : '✅';
+      // Emoji per reason — BE hit pakai shield (protection success, bukan loss)
+      const sellEmoji =
+          args.reason === 'STOP_LOSS'      ? '🔴'
+        : args.reason === 'BREAKEVEN_STOP' ? '🛡'
+        : args.reason === 'TRAILING_TP'    ? '📉'
+        : args.reason === 'MAX_HOLD'       ? '⏰'
+        : args.reason === 'ROI_TABLE'      ? '⏱'
+        : '✅';
 
       // Category info — konteks "wajar atau anomali" untuk reader
       let catLine = '';
@@ -620,6 +652,19 @@ async function executeTool(name, args, role) {
         catLine = `🏷 Kategori: ${meta.category}`;
       } catch { /* non-fatal */ }
 
+      // Penjelasan singkat per reason — supaya user paham konteksnya
+      const REASON_EXPLAINER = {
+        BREAKEVEN_STOP: 'SL sudah di-geser ke entry (BE aktif), exit di ~0% — protection bekerja',
+        STOP_LOSS     : 'Harga turun ke SL — capital preservation',
+        TRAILING_TP   : 'Profit terkunci setelah harga turun dari peak',
+        TAKE_PROFIT   : 'Target profit tercapai',
+        ROI_TABLE     : 'Time-decay exit — profit ada tapi durasi sudah lama',
+        MAX_HOLD      : 'Hold sudah lewat batas waktu, recycling capital',
+      };
+      const explainerLine = REASON_EXPLAINER[args.reason]
+        ? `_${REASON_EXPLAINER[args.reason]}_`
+        : '';
+
       // Day stats sengaja TIDAK dimasukkan di sini — pindah ke /status (on-demand).
       // Alasan: SELL terjadi 4-10× sehari, day stats jadi spam visual.
       const sellLines = [
@@ -628,6 +673,7 @@ async function executeTool(name, args, role) {
         `P&L: ${pnlSign}${formatPercent(closed.pnlPercent)} (${pnlSign}${formatIDR(closed.pnlIDR)})`,
         `Alasan: ${sellReasonLabel}`,
       ];
+      if (explainerLine) sellLines.push(explainerLine);
       if (catLine) {
         sellLines.push('');
         sellLines.push(catLine);
