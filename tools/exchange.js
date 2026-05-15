@@ -381,11 +381,14 @@ async function cancelOrder(pair, orderId, orderType) {
 
 // Public API URL: 'SOL/IDR' → 'solidr'
 function normalizePair(pair) {
+  // BUG-FIX | guard non-string input | hindari crash kalau caller pass null/number
+  if (typeof pair !== 'string') return '';
   return pair.toLowerCase().replace('/', '').replace('_', '');
 }
 
 // ticker_all key: 'SOL/IDR' → 'sol_idr'
 function normalizePairUnderscore(pair) {
+  if (typeof pair !== 'string') return '';
   if (pair.includes('/')) return pair.toLowerCase().replace('/', '_');
   if (pair.includes('_')) return pair.toLowerCase();
   return pair.toLowerCase();
@@ -393,6 +396,7 @@ function normalizePairUnderscore(pair) {
 
 // Private API: 'SOL/IDR' → 'solidr'
 function normalizePairPrivate(pair) {
+  if (typeof pair !== 'string') return '';
   return pair.toLowerCase().replace('/', '').replace('_', '');
 }
 

@@ -196,7 +196,8 @@ function formatSqueezeForCLI(results, { timeframe, bbwThreshold } = {}) {
  * Format ringkas untuk notifikasi Telegram.
  */
 function formatSqueezeForTelegram(results, { timeframe, bbwThreshold } = {}) {
-  if (!results.length) return null; // null = tidak kirim notif
+  // BUG-FIX | guard results null/non-array
+  if (!Array.isArray(results) || !results.length) return null; // null = tidak kirim notif
 
   const catLabel = { large_cap: 'Large', mid_cap: 'Mid', small_cap: 'Small', memecoin: 'Meme' };
 
