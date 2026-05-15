@@ -794,21 +794,32 @@ function renderClosedRow(p) {
   const pnlClass = pnl >= 0 ? 'pnl-positive' : 'pnl-negative';
   const borderCls = pnl > 0 ? 'closed-win' : pnl < 0 ? 'closed-loss' : 'closed-neutral';
 
-  // Hold duration — support dua format (state vs lessons.json)
+  // Hold duration — singkat: "24h 5m" atau "45m" (drop detik & 0-minute)
   let holdStr = '';
+  let holdMs = null;
   if (p.holdHours != null && !isNaN(p.holdHours)) {
-    holdStr = formatHoldDuration(p.holdHours * 3600000);
+    holdMs = p.holdHours * 3600000;
   } else if (p.exitTime && p.entryTime) {
     const exit  = new Date(p.exitTime);
     const entry = new Date(p.entryTime);
-    if (!isNaN(exit) && !isNaN(entry)) holdStr = formatHoldDuration(exit - entry);
+    if (!isNaN(exit) && !isNaN(entry)) holdMs = exit - entry;
+  }
+  if (holdMs != null) {
+    const totalMin = Math.floor(holdMs / 60000);
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    holdStr = h > 0 ? `${h}h${m > 0 ? ` ${m}m` : ''}` : `${m}m`;
   }
 
+  // Tanggal singkat — "15 Mei 21:58" (tanpa detik & tanpa 'pukul')
   let closedDate = '—';
   const closedRaw = p.closedAt || p.exitTime;
   if (closedRaw) {
     const d = new Date(closedRaw);
-    if (!isNaN(d)) closedDate = d.toLocaleString('id-ID', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' });
+    if (!isNaN(d)) {
+      closedDate = d.toLocaleString('id-ID', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' })
+        .replace('.', ':');
+    }
   }
 
   // Price direction arrow
@@ -816,17 +827,18 @@ function renderClosedRow(p) {
   const priceArrow  = hasPrice ? (p.exitPrice >= p.entryPrice ? '↑' : '↓') : '';
   const arrowCls    = hasPrice ? (p.exitPrice >= p.entryPrice ? 'cr-arrow-up' : 'cr-arrow-down') : '';
 
-  // Badge: prioritas exitReason, fallback ke outcome
+  // Exit reason badge — drop outcome (redundant dengan border + percent).
+  // exitReason lebih actionable: tahu APA yang trigger exit.
   let badgeText = '', badgeCls = 'badge-gray', badgeTitle = '';
   if (p.exitReason) {
     const map = {
       STOP_LOSS      : 'SL',
-      BREAKEVEN_STOP : 'BE Exit',
+      BREAKEVEN_STOP : 'BE',
       TAKE_PROFIT    : 'TP',
-      TRAILING_TP    : 'Trail TP',
-      PARTIAL_TP     : 'Partial TP',
+      TRAILING_TP    : 'Trail',
+      PARTIAL_TP     : 'Partial',
       ROI_TABLE      : 'ROI',
-      MAX_HOLD       : 'Max Hold',
+      MAX_HOLD       : 'MaxHold',
       MANUAL         : 'Manual',
     };
     const titles = {
@@ -841,33 +853,34 @@ function renderClosedRow(p) {
     };
     badgeText  = map[p.exitReason] || p.exitReason.replace(/_/g, ' ');
     badgeTitle = titles[p.exitReason] || '';
-    // BREAKEVEN_STOP & MAX_HOLD bukan loss murni — kasih warna netral (kuning),
-    // bukan merah (loss) atau hijau (profit)
     badgeCls = p.exitReason === 'STOP_LOSS' ? 'badge-red'
              : p.exitReason === 'BREAKEVEN_STOP' ? 'badge-yellow'
              : p.exitReason === 'MAX_HOLD' ? 'badge-yellow'
              : p.exitReason === 'ROI_TABLE' ? 'badge-blue'
              : 'badge-green';
-  } else if (p.outcome) {
-    badgeText = p.outcome;
-    badgeCls  = ['GREAT','GOOD'].includes(p.outcome) ? 'badge-green' : ['BAD','POOR'].includes(p.outcome) ? 'badge-red' : 'badge-gray';
   }
 
   const pnlIDRStr = p.pnlIDR != null ? `${pnlSign}${formatIDR(p.pnlIDR)}` : '';
 
+  // 3-row layout — breathable, percent dapat ruang penuh.
+  //   Row 1: Pair + Percent (prominent, no badge interference)
+  //   Row 2: Category badge + Exit badge + date + hold
+  //   Row 3: Price arrow + entry→exit + IDR P&L
   return `
     <div class="closed-card ${borderCls}">
       <div class="cc-head">
         <span class="cc-pair">${p.pair}</span>
-        ${renderCategoryBadge(p.category)}
-        ${badgeText ? `<span class="badge ${badgeCls} cc-badge"${badgeTitle ? ` title="${badgeTitle}"` : ''}>${badgeText}</span>` : ''}
         <span class="cc-pnl ${pnlClass}">${pnlSign}${pct(pnl)}</span>
       </div>
-      <div class="cc-row2">
+      <div class="cc-meta">
+        ${renderCategoryBadge(p.category)}
+        ${badgeText ? `<span class="badge ${badgeCls} cc-badge"${badgeTitle ? ` title="${badgeTitle}"` : ''}>${badgeText}</span>` : ''}
         <span class="cc-date">${closedDate}${holdStr ? ` · ${holdStr}` : ''}</span>
+      </div>
+      <div class="cc-foot">
+        ${hasPrice ? `<span class="cc-price"><span class="${arrowCls}">${priceArrow}</span> ${formatIDR(p.entryPrice)} → ${formatIDR(p.exitPrice)}</span>` : '<span></span>'}
         <span class="cc-idr ${pnlClass}">${pnlIDRStr}</span>
       </div>
-      ${hasPrice ? `<div class="cc-price"><span class="${arrowCls}">${priceArrow}</span> ${formatIDR(p.entryPrice)} → ${formatIDR(p.exitPrice)}</div>` : ''}
     </div>`;
 }
 
