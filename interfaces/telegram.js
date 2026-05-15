@@ -66,7 +66,12 @@ async function initTelegram() {
 }
 
 async function handleCommand(chatId, text) {
-  const send = (msg) => bot.telegram.sendMessage(chatId, msg, { parse_mode: 'Markdown' });
+  // BUG-FIX | truncate msg ke 4000 char (Telegram API limit 4096, safe margin)
+  const send = (msg) => {
+    let m = String(msg || '');
+    if (m.length > 4000) m = m.slice(0, 4000) + '\n\n... (truncated)';
+    return bot.telegram.sendMessage(chatId, m, { parse_mode: 'Markdown' });
+  };
   // BUG-FIX | normalize case kalau ada slash command, mobile keyboard sering auto-capitalize.
   // Cek apakah message dimulai dengan /, kalau ya lowercase part pertama.
   // Args setelah space tetap original case (untuk pair seperti BTC/IDR).
@@ -319,8 +324,15 @@ async function handleCommand(chatId, text) {
 
 async function notify(message) {
   if (!bot || !telegramConfig.chatId) return;
+  // BUG-FIX | Telegram limit 4096 char per message, truncate kalau over
+  // Sebelumnya pesan panjang (misal reasoning AI dengan signal list besar)
+  // langsung error 400 dari API. Better truncate + indicator.
+  let msg = String(message || '');
+  if (msg.length > 4000) {
+    msg = msg.slice(0, 4000) + '\n\n... (truncated, total: ' + message.length + ' chars)';
+  }
   try {
-    await bot.telegram.sendMessage(telegramConfig.chatId, message);
+    await bot.telegram.sendMessage(telegramConfig.chatId, msg);
   } catch (err) {
     logger.warn(`[telegram] Gagal kirim notifikasi: ${err.message}`);
   }

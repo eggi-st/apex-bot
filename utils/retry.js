@@ -2,11 +2,15 @@ const logger = require('./logger');
 
 async function withRetry(fn, options = {}) {
   const {
-    retries = 3,
+    retries: rawRetries = 3,
     baseDelayMs = 1000,
     maxDelayMs = 10000,
     label = 'operation',
   } = options;
+
+  // BUG-FIX | guard retries invalid (negative/zero), minimal 1 attempt
+  // Sebelumnya retries=0 atau negative -> for loop tidak masuk, return undefined silently
+  const retries = Math.max(1, parseInt(rawRetries, 10) || 1);
 
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
