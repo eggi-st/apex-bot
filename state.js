@@ -355,7 +355,11 @@ const _pairExecutionLocks = new Set(); // in-memory only
 
 function lockPair(pair) {
   // Sell/execution locks → in-memory Set (tidak disimpan ke disk)
+  // BUG-FIX | return true kalau acquired, false kalau sudah dikunci.
+  // Sebelumnya return undefined | caller tidak bisa detect race condition.
+  if (_pairExecutionLocks.has(pair)) return false;
   _pairExecutionLocks.add(pair);
+  return true;
 }
 
 function unlockPair(pair) {

@@ -67,6 +67,17 @@ async function initTelegram() {
 
 async function handleCommand(chatId, text) {
   const send = (msg) => bot.telegram.sendMessage(chatId, msg, { parse_mode: 'Markdown' });
+  // BUG-FIX | normalize case kalau ada slash command, mobile keyboard sering auto-capitalize.
+  // Cek apakah message dimulai dengan /, kalau ya lowercase part pertama.
+  // Args setelah space tetap original case (untuk pair seperti BTC/IDR).
+  if (typeof text === 'string' && text.startsWith('/')) {
+    const spaceIdx = text.indexOf(' ');
+    if (spaceIdx > 0) {
+      text = text.slice(0, spaceIdx).toLowerCase() + text.slice(spaceIdx);
+    } else {
+      text = text.toLowerCase();
+    }
+  }
 
   try {
     if (text === '/start' || text === '/help') {
