@@ -12,7 +12,7 @@ const STATE_PATH = path.join(__dirname, 'data', 'state.json');
 // ─── In-memory state cache (BUG-M6 fix) ──────────────────────────────────────
 //
 // Problem sebelumnya: loadState() baca disk + JSON.parse setiap 5 detik per posisi.
-// Dengan 3 posisi aktif = 36 disk reads/menit — bottleneck di VPS slow disk.
+// Dengan 3 posisi aktif = 36 disk reads/menit | bottleneck di VPS slow disk.
 //
 // Fix: simpan state di memori. loadState() return cache langsung.
 // saveState() update cache DAN tulis ke disk (crash safety tetap terjaga).
@@ -24,7 +24,7 @@ const STATE_PATH = path.join(__dirname, 'data', 'state.json');
 let _stateCache = null;
 
 function loadState() {
-  if (_stateCache) return _stateCache;           // in-memory hit — 0 disk I/O
+  if (_stateCache) return _stateCache;           // in-memory hit | 0 disk I/O
   try {
     if (fs.existsSync(STATE_PATH)) {
       _stateCache = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));
@@ -89,7 +89,7 @@ function addPosition({
     currentPrice: entryPrice,
     pnlPercent: 0,
     pnlIDR: 0,
-    indicatorSnapshot,  // snapshot kondisi pasar saat entry — untuk analitik retroaktif
+    indicatorSnapshot,  // snapshot kondisi pasar saat entry | untuk analitik retroaktif
   };
   state.positions = state.positions || [];
   state.positions.push(pos);
@@ -135,10 +135,10 @@ function activateBreakeven(pair) {
   const pos = (state.positions || []).find((p) => p.pair === pair && p.status === 'active');
   if (!pos || pos.breakevenActive) return;
   pos.breakevenActive = true;
-  // SL = 0 karena pnlPercent sudah fee-adjusted — true breakeven.
+  // SL = 0 karena pnlPercent sudah fee-adjusted | true breakeven.
   pos.stopLoss = 0;
   saveState(state);
-  logger.info(`[state] Breakeven aktif ${pair} — SL dipindah ke 0.00% (fee-adjusted breakeven)`);
+  logger.info(`[state] Breakeven aktif ${pair} | SL dipindah ke 0.00% (fee-adjusted breakeven)`);
 }
 
 function closePosition(pair, exitPrice, exitOrderId) {
@@ -211,7 +211,7 @@ function markLadderTierHit(pair) {
   if (!pos) return;
   pos.tpLadderHit = (pos.tpLadderHit ?? 0) + 1;
   saveState(state);
-  logger.info(`[state] Ladder tier hit: ${pair} — total tiers hit: ${pos.tpLadderHit}`);
+  logger.info(`[state] Ladder tier hit: ${pair} | total tiers hit: ${pos.tpLadderHit}`);
 }
 
 // ─── Exit Condition Checks ────────────────────────────────────────────────────
@@ -235,19 +235,19 @@ function checkExitConditions(pos, config) {
   //     -BREAKEVEN_FEE_BUFFER*0.5 = -0.316% (terlalu lebar).
   const slThreshold = pos.stopLoss ?? config.stopLoss;
   const slEffective = pos.breakevenActive
-    ? slThreshold - 0.001   // -0.1% noise buffer — mencegah false trigger di tepat 0%
+    ? slThreshold - 0.001   // -0.1% noise buffer | mencegah false trigger di tepat 0%
     : slThreshold;
   if (pos.pnlPercent <= slEffective) {
-    // Bedakan BREAKEVEN_STOP (protection success — exit di ~0%) vs STOP_LOSS asli (rugi).
+    // Bedakan BREAKEVEN_STOP (protection success | exit di ~0%) vs STOP_LOSS asli (rugi).
     // User & AI butuh tahu konteks: BE hit bukan kegagalan, tapi proteksi yang bekerja.
     const trigger = pos.breakevenActive ? 'BREAKEVEN_STOP' : 'STOP_LOSS';
     const reasonText = pos.breakevenActive
-      ? `Breakeven hit: PnL ${(pos.pnlPercent * 100).toFixed(2)}% — SL sudah di-geser ke entry, posisi keluar di ~0% (protection bekerja)`
+      ? `Breakeven hit: PnL ${(pos.pnlPercent * 100).toFixed(2)}% | SL sudah di-geser ke entry, posisi keluar di ~0% (protection bekerja)`
       : `PnL ${(pos.pnlPercent * 100).toFixed(2)}% melewati SL ${(slThreshold * 100).toFixed(2)}%`;
     reasons.push({ trigger, reason: reasonText });
   }
 
-  // TP Ladder — N-tier scale out (dicek sebelum legacy PARTIAL_TP)
+  // TP Ladder | N-tier scale out (dicek sebelum legacy PARTIAL_TP)
   // Setiap tier dieksekusi satu per satu sesuai urutan roi naik.
   const tpLadder = config.tpLadder;
   if (Array.isArray(tpLadder) && tpLadder.length > 0) {
@@ -268,14 +268,14 @@ function checkExitConditions(pos, config) {
       }
     }
   } else if (config.partialTpEnabled && !pos.partialTpHit) {
-    // Legacy Partial Take Profit — hanya aktif saat tpLadder tidak dikonfigurasi
+    // Legacy Partial Take Profit | hanya aktif saat tpLadder tidak dikonfigurasi
     const ptpTrigger = config.partialTpTrigger ?? 0.05;
     if (pos.pnlPercent >= ptpTrigger) {
       reasons.push({ trigger: 'PARTIAL_TP', reason: `Partial TP: PnL +${(pos.pnlPercent * 100).toFixed(2)}% mencapai trigger ${(ptpTrigger * 100).toFixed(2)}%` });
     }
   }
 
-  // ROI Table — exit lebih awal berdasarkan waktu hold.
+  // ROI Table | exit lebih awal berdasarkan waktu hold.
   // Tetap aktif setelah partial TP (pos.partialTpHit) agar sisa posisi bisa exit via ROI table.
   if (config.roiTable?.length && (!pos.trailingTpActive || pos.partialTpHit)) {
     const applicable = config.roiTable
@@ -335,7 +335,7 @@ function isInCooldown(pair) {
 //  2. _pairExecutionLocks (IN-MEMORY ONLY, tidak pernah disimpan ke disk)
 //     → dipakai place_sell_order / place_partial_sell untuk cegah double-sell
 //       saat exit-poller dan manager cycle berjalan bersamaan.
-//     → Otomatis bersih saat server restart — tidak bisa "stuck" antar-restart.
+//     → Otomatis bersih saat server restart | tidak bisa "stuck" antar-restart.
 //
 // Bug sebelumnya: place_sell_order memakai sessionLocks (persisted). Jika sell
 // gagal sebelum unlock (crash, exception tak tertangkap), lock tersimpan di disk
@@ -357,7 +357,7 @@ function isLocked(pair) {
   return _pairExecutionLocks.has(pair);
 }
 
-// Screener session locks — disimpan ke disk agar tidak beli pair yang sama
+// Screener session locks | disimpan ke disk agar tidak beli pair yang sama
 // dua kali dalam satu siklus screener.
 function addSessionLock(pair) {
   const state = loadState();
@@ -377,7 +377,7 @@ function clearSessionLocks() {
   const state = loadState();
   state.sessionLocks = [];
   saveState(state);
-  // CATATAN: _pairExecutionLocks TIDAK dihapus di sini — bisa wipe lock sell yang sedang berjalan.
+  // CATATAN: _pairExecutionLocks TIDAK dihapus di sini | bisa wipe lock sell yang sedang berjalan.
   // Gunakan clearExecutionLocksOnStartup() hanya saat proses pertama kali start.
 }
 
@@ -418,7 +418,7 @@ function recordDailyLoss(pnlIDR) {
 
 function isDailyLossLimitHit(limitIDR) {
   if (!limitIDR || limitIDR <= 0) return false;
-  // Hanya terpicu saat net loss — Math.abs() salah karena bisa terpicu di hari profit besar
+  // Hanya terpicu saat net loss | Math.abs() salah karena bisa terpicu di hari profit besar
   return getDailyLoss() <= -limitIDR;
 }
 
@@ -428,7 +428,7 @@ function recordStoplossHit(pair) {
   const state = loadState();
   state.stoplossLog = state.stoplossLog || [];
   state.stoplossLog.push({ pair, time: new Date().toISOString() });
-  // Trim — simpan max 100 entri terakhir
+  // Trim | simpan max 100 entri terakhir
   if (state.stoplossLog.length > 100) state.stoplossLog.splice(0, state.stoplossLog.length - 100);
   saveState(state);
 }
@@ -486,7 +486,7 @@ function isEquityCurveDown(currentBalance, drawdownLimit) {
   const state = loadState();
   const peak = state.equityPeak;
   if (!peak || peak <= 0) return false;
-  // Bandingkan TOTAL equity (IDR + nilai koin) ke peak — bukan saldo IDR saja
+  // Bandingkan TOTAL equity (IDR + nilai koin) ke peak | bukan saldo IDR saja
   const equity = getTotalEquity(currentBalance);
   return (peak - equity) / peak >= drawdownLimit;
 }

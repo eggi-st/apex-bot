@@ -4,7 +4,7 @@ const { getConfig, getDefaults, updateConfig, isDryRun } = require('../config');
 const { getPositions, getPosition, clearSessionLocks, getDailyLoss, isDailyLossLimitHit } = require('../state');
 const { getCategoryWithMeta } = require('../utils/category');
 
-// Attach category info ke position/trade object — supaya frontend tidak perlu
+// Attach category info ke position/trade object | supaya frontend tidak perlu
 // round-trip lookup terpisah untuk setiap item.
 function enrichWithCategory(item) {
   if (!item || !item.pair) return item;
@@ -69,7 +69,7 @@ router.get('/balance', async (req, res) => {
 });
 
 router.get('/reconcile', async (req, res) => {
-  if (isDryRun) return res.json({ ok: true, dryRun: true, data: [], message: 'Dry run — posisi simulasi, tidak ada coin nyata di Indodax.' });
+  if (isDryRun) return res.json({ ok: true, dryRun: true, data: [], message: 'Dry run | posisi simulasi, tidak ada coin nyata di Indodax.' });
   try {
     const { reconcilePositions } = require('../tools/exchange');
     const positions = getPositions().filter((p) => p.status === 'active');
@@ -107,7 +107,7 @@ router.get('/trade-history', (req, res) => {
   });
 });
 
-// Endpoint kategori — dipakai frontend untuk lookup tanpa per-pair API call.
+// Endpoint kategori | dipakai frontend untuk lookup tanpa per-pair API call.
 // Return: { manualMapping, validCategories, defaultCategory }
 router.get('/categories', (req, res) => {
   try {
@@ -389,7 +389,7 @@ router.post('/buy', async (req, res) => {
   if (!pair || !amount_idr || !reasoning) {
     return res.json({ ok: false, error: 'pair, amount_idr, dan reasoning wajib diisi' });
   }
-  // Strict numeric validation — Number() reject "100 abc", parseFloat() accept it
+  // Strict numeric validation | Number() reject "100 abc", parseFloat() accept it
   const parsedAmount = Number(amount_idr);
   if (!isFinite(parsedAmount) || parsedAmount <= 0) {
     return res.json({ ok: false, error: 'amount_idr harus berupa angka positif' });
@@ -443,7 +443,7 @@ router.post('/grids', async (req, res) => {
   try {
     const { pair, total_capital_idr, grid_count, lower_price, upper_price, reasoning } = req.body;
     const result = await executeTool('setup_grid', { pair, total_capital_idr, grid_count, lower_price, upper_price, reasoning }, 'GENERAL');
-    // executeTool mengembalikan string 'DITOLAK: ...' untuk validasi gagal — bukan throw
+    // executeTool mengembalikan string 'DITOLAK: ...' untuk validasi gagal | bukan throw
     if (typeof result === 'string' && result.startsWith('DITOLAK:')) {
       return res.json({ ok: false, error: result });
     }

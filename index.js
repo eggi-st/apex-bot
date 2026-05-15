@@ -11,7 +11,7 @@ const { printBanner, C }            = require('./utils/banner');
 const priceStream                   = require('./utils/priceStream');
 const logger                        = require('./utils/logger');
 
-// State — di-mutasi dari Telegram pause/resume
+// State | di-mutasi dari Telegram pause/resume
 const appState = {
   paused      : false,
   isRunning   : false,
@@ -23,7 +23,7 @@ const appState = {
 async function start() {
   const config  = getConfig();
   const modeLabel = isDryRun
-    ? `${C.yellow}DRY-RUN${C.reset}  (simulasi — tidak ada order nyata)`
+    ? `${C.yellow}DRY-RUN${C.reset}  (simulasi | tidak ada order nyata)`
     : `${C.green}LIVE TRADING${C.reset}`;
   const hcMin = config.healthCheckIntervalMinutes || 60;
 
@@ -77,7 +77,7 @@ async function start() {
     logger.warn(`[telegram] Tidak aktif: ${err.message}`);
   }
 
-  // Startup validation — cek exchange, posisi aktif, circuit breaker
+  // Startup validation | cek exchange, posisi aktif, circuit breaker
   await runStartupChecks({ notify: notifyFn }).catch((err) => {
     logger.warn(`[startup] Checks gagal (non-fatal): ${err.message}`);
   });
@@ -89,7 +89,7 @@ async function start() {
   logger.info('[startup] Session locks dibersihkan');
 
   // Buat dan jalankan shared scheduler
-  // startDelayMs=120000 — tunggu 2 menit agar koneksi stabil sebelum screener pertama
+  // startDelayMs=120000 | tunggu 2 menit agar koneksi stabil sebelum screener pertama
   const scheduler = createScheduler({ appState, notify: notifyFn, startDelayMs: 120000 });
   appState.scheduler = scheduler;
 

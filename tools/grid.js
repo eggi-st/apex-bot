@@ -3,7 +3,7 @@ const { getIndicators } = require('./indicators');
 const { getConfig, isDryRun } = require('../config');
 const { toFloat, formatIDR } = require('../utils/number');
 
-// Pembulatan harga yang aman untuk semua range — integer untuk harga ≥1 IDR,
+// Pembulatan harga yang aman untuk semua range | integer untuk harga ≥1 IDR,
 // presisi desimal untuk coin sub-rupiah (PEPE, SHIB, dll).
 function roundPrice(p) {
   if (!p || p <= 0) return 0;
@@ -65,7 +65,7 @@ async function setupGrid({ pair, totalCapitalIDR, gridCount = 5, manualLower, ma
   // Validasi range
   if (lower >= upper) throw new Error(`Range tidak valid: lower ${lower} >= upper ${upper}`);
 
-  // Harga harus di dalam range — jika di luar, semua level jadi buy-only atau sell-only
+  // Harga harus di dalam range | jika di luar, semua level jadi buy-only atau sell-only
   if (currentPrice < lower || currentPrice > upper) {
     throw new Error(
       `Harga saat ini ${formatIDR(currentPrice)} di luar range [${formatIDR(lower)}, ${formatIDR(upper)}]. ` +
@@ -109,12 +109,12 @@ async function setupGrid({ pair, totalCapitalIDR, gridCount = 5, manualLower, ma
 
   if (gridStopLoss) {
     logger.info(
-      `[grid] Setup ${pair}: range ${formatIDR(lower)}—${formatIDR(upper)} | ` +
+      `[grid] Setup ${pair}: range ${formatIDR(lower)}|${formatIDR(upper)} | ` +
       `${gridCount} levels | step ${formatIDR(gridStep)} | SL @ ${formatIDR(gridStopLoss)}`
     );
   } else {
     logger.info(
-      `[grid] Setup ${pair}: range ${formatIDR(lower)}—${formatIDR(upper)} | ` +
+      `[grid] Setup ${pair}: range ${formatIDR(lower)}|${formatIDR(upper)} | ` +
       `${gridCount} levels | step ${formatIDR(gridStep)}`
     );
   }
@@ -179,7 +179,7 @@ async function placeGridOrders(grid, currentPrice) {
 
 let _monitorGridsRunning = false;
 async function monitorGrids({ notify = null } = {}) {
-  // Guard concurrent invocation — manager + screener cycles bisa overlap
+  // Guard concurrent invocation | manager + screener cycles bisa overlap
   if (_monitorGridsRunning) {
     logger.warn('[grid] monitorGrids sudah berjalan, skip');
     return;
@@ -214,7 +214,7 @@ async function monitorGrid(grid, grids, notify = null) {
     logger.warn(
       `[grid] STOP-LOSS triggered ${grid.pair}: ` +
       `harga ${formatIDR(currentPrice)} < SL ${formatIDR(grid.gridStopLoss)} ` +
-      `(lower=${formatIDR(grid.lower)}) — menutup grid`
+      `(lower=${formatIDR(grid.lower)}) | menutup grid`
     );
     if (notify) {
       notify(
@@ -235,7 +235,7 @@ async function monitorGrid(grid, grids, notify = null) {
     return; // jangan proses fill
   }
 
-  // Cek apakah harga keluar dari range (atas) — informational only
+  // Cek apakah harga keluar dari range (atas) | informational only
   if (currentPrice > grid.upper) {
     logger.warn(`[grid] ${grid.pair} di atas range! Harga: ${formatIDR(currentPrice)} | Upper: ${formatIDR(grid.upper)}`);
   }
@@ -246,7 +246,7 @@ async function monitorGrid(grid, grids, notify = null) {
     await checkRealGridFills(grid, currentPrice);
   }
 
-  // Trim orders — simpan hanya 100 order terakhir yang sudah filled + semua yang masih open
+  // Trim orders | simpan hanya 100 order terakhir yang sudah filled + semua yang masih open
   // Mencegah grids.json membengkak setelah ratusan siklus
   const openOrders   = grid.orders.filter((o) => o.status === 'open');
   const filledOrders = grid.orders.filter((o) => o.status !== 'open');
@@ -259,7 +259,7 @@ async function monitorGrid(grid, grids, notify = null) {
 }
 
 async function simulateGridFills(grid, currentPrice) {
-  // Snapshot sebelum iterasi — push ke grid.orders selama loop tidak boleh diproses di iterasi yang sama
+  // Snapshot sebelum iterasi | push ke grid.orders selama loop tidak boleh diproses di iterasi yang sama
   const snapshot = [...grid.orders];
   for (const order of snapshot) {
     if (order.status !== 'open') continue;
@@ -321,7 +321,7 @@ async function checkRealGridFills(grid, currentPrice) {
   const openOrders = await getOpenOrders(grid.pair);
   const openOrderIds = new Set(openOrders.map((o) => o.orderId));
 
-  // Snapshot sebelum iterasi — push ke grid.orders selama loop tidak boleh diproses di iterasi yang sama
+  // Snapshot sebelum iterasi | push ke grid.orders selama loop tidak boleh diproses di iterasi yang sama
   const snapshot = [...grid.orders];
   for (const order of snapshot) {
     if (order.status !== 'open') continue;
@@ -372,10 +372,10 @@ async function checkRealGridFills(grid, currentPrice) {
           logger.info(`[grid] Cycle selesai! Profit: ${formatIDR(profit)} | Total: ${formatIDR(grid.totalProfit)}`);
         }
 
-        // Buat ulang buy order — gunakan linkedBuyPrice jika ada
+        // Buat ulang buy order | gunakan linkedBuyPrice jika ada
         const refillPrice = order.linkedBuyPrice || roundPrice(order.price - grid.gridStep);
         if (!refillPrice || refillPrice <= 0) {
-          logger.warn(`[grid] Sell order ${grid.pair} tidak punya linkedBuyPrice valid — skip refill`);
+          logger.warn(`[grid] Sell order ${grid.pair} tidak punya linkedBuyPrice valid | skip refill`);
         } else {
           try {
             const buyResult = await placeBuyOrder({
@@ -440,7 +440,7 @@ function getGridSummary(grid) {
   return {
     id: grid.id,
     pair: grid.pair,
-    range: `${formatIDR(grid.lower)} — ${formatIDR(grid.upper)}`,
+    range: `${formatIDR(grid.lower)} | ${formatIDR(grid.upper)}`,
     gridStep: formatIDR(grid.gridStep),
     currentPrice: formatIDR(grid.currentPrice || 0),
     gridStopLoss: grid.gridStopLoss ? formatIDR(grid.gridStopLoss) : 'disabled',

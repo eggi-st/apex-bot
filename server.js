@@ -31,7 +31,7 @@ for (const [file, content] of Object.entries(defaults)) {
 // App state (shared dengan bot scheduler jika dijalankan bersamaan)
 const appState = { paused: false, isRunning: false };
 
-// Telegram notify function — tersedia setelah initTelegramOptional()
+// Telegram notify function | tersedia setelah initTelegramOptional()
 let _telegramNotify = null;
 
 const app = express();
@@ -114,7 +114,7 @@ function safeLogBroadcast(level, msg) {
   _isInLogger = true;
   try {
     broadcast({ type: 'log', level, message: typeof msg === 'string' ? msg : JSON.stringify(msg) });
-  } catch { /* swallow — never let broadcast crash logger */ }
+  } catch { /* swallow | never let broadcast crash logger */ }
   _isInLogger = false;
 }
 
@@ -136,7 +136,7 @@ logger.error = (msg, ...args) => {
 app.use(express.json());
 app.locals.appState = appState;
 
-// ── Rate limiting (Minggu 4) — proteksi API dari flood / abuse ────────────────
+// ── Rate limiting (Minggu 4) | proteksi API dari flood / abuse ────────────────
 // express-rate-limit: npm install express-rate-limit
 let rateLimit;
 try {
@@ -146,21 +146,21 @@ try {
 }
 
 if (rateLimit) {
-  // Global: 120 req/menit per IP (2/detik) — normal usage
+  // Global: 120 req/menit per IP (2/detik) | normal usage
   app.use('/api', rateLimit({
     windowMs: 60000, max: 120,
     standardHeaders: true, legacyHeaders: false,
-    message: { ok: false, error: 'Terlalu banyak permintaan — coba lagi dalam 1 menit' },
+    message: { ok: false, error: 'Terlalu banyak permintaan | coba lagi dalam 1 menit' },
   }));
-  // Trading endpoints lebih ketat — cegah accident double-order
+  // Trading endpoints lebih ketat | cegah accident double-order
   app.use('/api/buy',  rateLimit({ windowMs: 60000, max: 5,  message: { ok: false, error: 'Batas 5 buy/menit' } }));
   app.use('/api/sell', rateLimit({ windowMs: 60000, max: 10, message: { ok: false, error: 'Batas 10 sell/menit' } }));
   logger.info('[server] Rate limiting aktif (global: 120/mnt, buy: 5/mnt, sell: 10/mnt)');
 } else {
-  logger.warn('[server] express-rate-limit belum diinstall — jalankan: npm install express-rate-limit');
+  logger.warn('[server] express-rate-limit belum diinstall | jalankan: npm install express-rate-limit');
 }
 
-// Basic auth — aktif kalau WEB_PASSWORD diset di .env
+// Basic auth | aktif kalau WEB_PASSWORD diset di .env
 const WEB_PASSWORD = process.env.WEB_PASSWORD;
 if (WEB_PASSWORD && WEB_PASSWORD !== 'ganti_password_ini') {
   app.use((req, res, next) => {
@@ -179,7 +179,7 @@ if (WEB_PASSWORD && WEB_PASSWORD !== 'ganti_password_ini') {
   });
   logger.info('[server] Web UI dilindungi password');
 } else {
-  logger.warn('[server] [!] WEB_PASSWORD tidak diset — web UI dapat diakses tanpa autentikasi');
+  logger.warn('[server] [!] WEB_PASSWORD tidak diset | web UI dapat diakses tanpa autentikasi');
 }
 
 // app.js dan style.css: no-cache agar perubahan langsung terlihat tanpa hard refresh
@@ -233,7 +233,7 @@ async function startBotScheduler() {
   const { clearSessionLocks } = require('./state');
 
   // Bersihkan lock yang mungkin tersisa dari sesi sebelumnya (crash, restart mendadak).
-  // Sebelumnya lockPair disimpan ke disk — jika server crash saat sell berlangsung,
+  // Sebelumnya lockPair disimpan ke disk | jika server crash saat sell berlangsung,
   // lock tersimpan permanen dan SEMUA upaya sell berikutnya di-DITOLAK selamanya.
   // clearSessionLocks() membersihkan legacy sessionLocks dari state.json DAN
   // mereset in-memory _pairExecutionLocks Set.
@@ -246,7 +246,7 @@ async function startBotScheduler() {
     const before = getStats();
     const repair = cleanupLessons();
     if (repair.removed > 0)
-      logger.info(`[startup] Lessons dibersihkan: ${repair.removed} dihapus — ${repair.changes.join(', ')}`);
+      logger.info(`[startup] Lessons dibersihkan: ${repair.removed} dihapus | ${repair.changes.join(', ')}`);
     logger.info(`[startup] Knowledge: ${before.total} trade, ${before.lessonCount} lesson, WR ${before.winRate}`);
   } catch (err) {
     logger.warn(`[startup] Lessons repair gagal (non-fatal): ${err.message}`);
@@ -260,7 +260,7 @@ async function startBotScheduler() {
     appState,
     broadcast,
     notify      : _telegramNotify,
-    startDelayMs: 5000,  // 5 detik — lebih cepat dari index.js (120s) karena web sudah siap
+    startDelayMs: 5000,  // 5 detik | lebih cepat dari index.js (120s) karena web sudah siap
   });
 
   appState.scheduler = scheduler;
@@ -278,18 +278,23 @@ server.listen(PORT, HOST, async () => {
 
     const tgOk = await initTelegramOptional();
 
-    // Startup validation — cek exchange, posisi aktif, circuit breaker
+    // Startup validation | cek exchange, posisi aktif, circuit breaker
     await runStartupChecks({ notify: _telegramNotify }).catch((err) => {
       logger.warn(`[startup] Checks gagal (non-fatal): ${err.message}`);
     });
 
-    printBanner('Web UI', [
+    // Title dinamis sesuai mode aktif:
+    //   Web UI            (cuma server, no bot scheduler)
+    //   Web + Bot         (server + bot scheduler aktif)
+    const bannerTitle = hasBot ? 'Web + Bot' : 'Web UI';
+
+    printBanner(bannerTitle, [
       ['URL',       pubUrl,   C.bold + C.white],
       ['Mode',      isDryRun ? `${C.yellow}DRY-RUN${C.reset}  (simulasi)` : `${C.green}LIVE TRADING${C.reset}`],
       null,
       ['Auth',      hasAuth  ? `${C.green}✓ Password aktif${C.reset}` : `${C.yellow}[!] Tidak ada password${C.reset}`],
-      ['Bot',       hasBot   ? `${C.green}✓ Scheduler aktif${C.reset}` : `${C.gray}– Hanya Web UI${C.reset}`],
-      ['Telegram',  tgOk     ? `${C.green}✓ Aktif${C.reset}`          : `${C.gray}– Tidak dikonfigurasi${C.reset}`],
+      ['Bot',       hasBot   ? `${C.green}✓ Scheduler aktif${C.reset}` : `${C.gray}- Hanya Web UI${C.reset}`],
+      ['Telegram',  tgOk     ? `${C.green}✓ Aktif${C.reset}`          : `${C.gray}- Tidak dikonfigurasi${C.reset}`],
       null,
       ['Log',       'logs/apex.log', C.gray],
     ]);
@@ -314,7 +319,7 @@ function startServerRepl() {
 
   const doPrompt = () => process.stdout.write(PROMPT);
 
-  // Readline-safe print — same approach as cli.js to prevent display corruption
+  // Readline-safe print | same approach as cli.js to prevent display corruption
   function print(msg = '') {
     if (process.stdout.isTTY) {
       process.stdout.write('\r\x1b[K');
@@ -330,7 +335,7 @@ function startServerRepl() {
     }
   }
 
-  // Patch logger Console transport so output goes through print() — prevents
+  // Patch logger Console transport so output goes through print() | prevents
   // logger writes from corrupting the readline input area mid-typing
   const consoleTp = logger.transports.find((t) => t.name === 'console');
   let origTpLog = null;
@@ -359,7 +364,7 @@ function startServerRepl() {
     }
 
     if (isProcessing) {
-      print(`${C.dim}  [!] Sedang memproses — coba lagi setelah selesai${C.reset}`);
+      print(`${C.dim}  [!] Sedang memproses | coba lagi setelah selesai${C.reset}`);
       doPrompt();
       return;
     }
@@ -472,7 +477,7 @@ function startServerRepl() {
         const analytics = db.getIndicatorAnalytics();
         if (!analytics) { print('Belum cukup data (butuh 10+ trade dengan snapshot).'); doPrompt(); break; }
         print(`Sampel: ${analytics.sampleSize} trade\n`);
-        const wr = (s) => s.total > 0 ? `${(s.wins / s.total * 100).toFixed(0)}%` : '—';
+        const wr = (s) => s.total > 0 ? `${(s.wins / s.total * 100).toFixed(0)}%` : '|';
         print(`${C.bold}Win Rate per Jam WIB:${C.reset}`);
         Object.entries(analytics.hourly).filter(([, s]) => s.total >= 2).sort(([a], [b]) => +a - +b)
           .forEach(([h, s]) => print(`  ${String(h).padStart(2,'0')}:00  ${wr(s).padStart(4)} (${s.total})`));

@@ -1,11 +1,11 @@
 'use strict';
 
 /**
- * utils/autoCategorize.js — Multi-signal auto-classifier untuk pair.
+ * utils/autoCategorize.js | Multi-signal auto-classifier untuk pair.
  *
  * Tiga sinyal independent, di-vote dengan confidence:
  *   1. Market cap (CoinGecko top-250 cache, tolerant fail)
- *   2. ATR% behavioral (dari OHLCV 1H — selalu tersedia, no external dep)
+ *   2. ATR% behavioral (dari OHLCV 1H | selalu tersedia, no external dep)
  *   3. Name pattern (regex memecoin keywords)
  *
  * Output: { category, confidence, signals }
@@ -31,7 +31,7 @@ const VALID_CATEGORIES = ['large_cap', 'mid_cap', 'small_cap', 'memecoin'];
  *   $100M-1B → small_cap
  *   < $100M  → memecoin (low cap usually = high vol behavior)
  *
- * Threshold lebih ketat dari versi sebelumnya — DOGE ($20B) yang sebenarnya
+ * Threshold lebih ketat dari versi sebelumnya | DOGE ($20B) yang sebenarnya
  * memecoin behavior bisa terklasifikasi salah kalau threshold large_cap terlalu rendah.
  * Tapi karena DOGE biasanya di manual mapping, ini ok untuk fallback automatic.
  *
@@ -49,7 +49,7 @@ function classifyByMarketCap(marketCapUSD) {
 
 /**
  * Klasifikasi by ATR% (Average True Range relatif harga).
- * Indikator volatilitas — semakin tinggi, semakin memecoin-like.
+ * Indikator volatilitas | semakin tinggi, semakin memecoin-like.
  *
  * Threshold dari empirical observation pair Indodax:
  *   ATR ≤ 2%   → large_cap behavior
@@ -69,7 +69,7 @@ function classifyByATR(atrPercent) {
 
 // ─── Signal 3: Name pattern ───────────────────────────────────────────────────
 
-// Keywords kuat memecoin — match HIGH confidence
+// Keywords kuat memecoin | match HIGH confidence
 const MEME_KEYWORDS_STRONG = [
   'PEPE', 'SHIB', 'DOGE', 'INU', 'FLOKI', 'BONK', 'WIF', 'BRETT',
   'POPCAT', 'MEW', 'MOG', 'NEIRO', 'TURBO', 'BABYDOGE', 'MOODENG',
@@ -77,7 +77,7 @@ const MEME_KEYWORDS_STRONG = [
   'AIXBT', 'VIRTUAL', 'JELLY', 'TROLL', 'WOJAK', 'CHAD',
 ];
 
-// Pattern fuzzy — match MEDIUM confidence
+// Pattern fuzzy | match MEDIUM confidence
 const MEME_PATTERNS_FUZZY = [
   /\bMEME/i, /CAT$/i, /FROG/i, /MOON/i, /^BABY/i, /ELON/i, /TRUMP/i,
 ];

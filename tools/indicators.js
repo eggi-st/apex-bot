@@ -50,8 +50,8 @@ async function getIndicators(pair, timeframe = '1h') {
   const atrValues = ti.ATR.calculate({ high: highs, low: lows, close: closes, period: 14 });
   const atr = atrValues.length ? atrValues[atrValues.length - 1] : null;
 
-  // VWAP — typical price × volume / cumulative volume, hanya 24 candle terakhir (≈1 hari)
-  // VWAP adalah indikator intraday — tidak bermakna jika dihitung lintas hari.
+  // VWAP | typical price × volume / cumulative volume, hanya 24 candle terakhir (≈1 hari)
+  // VWAP adalah indikator intraday | tidak bermakna jika dihitung lintas hari.
   let vwap = null;
   try {
     const vwapCandles = candles.slice(-24);
@@ -68,7 +68,7 @@ async function getIndicators(pair, timeframe = '1h') {
     ? (lastClose >= vwap ? 'di atas VWAP (bullish bias)' : 'di bawah VWAP (bearish bias)')
     : 'N/A';
 
-  // ADX (14) — kekuatan trend
+  // ADX (14) | kekuatan trend
   // ADX < 20 = ranging/lemah; 20-25 = transisi; > 25 = trend kuat
   let adx = null;
   try {
@@ -165,10 +165,10 @@ function formatIndicatorsForLLM(ind) {
     const holdH = resolved.maxHoldDurationHours;
     const ladderStr = Array.isArray(resolved.tpLadder) && resolved.tpLadder.length
       ? resolved.tpLadder.map((t) => `${(t.roi * 100).toFixed(0)}%/${(t.fraction * 100).toFixed(0)}%`).join(' → ')
-      : '—';
+      : '|';
     const activeProfile = cfg.exitStrategyMode === 'per_category'
-      ? ` (AKTIF — exit pakai profile ini)`
-      : ` (referensi — sekarang mode global)`;
+      ? ` (AKTIF | exit pakai profile ini)`
+      : ` (referensi | sekarang mode global)`;
     categoryLine =
       `- Kategori token: ${meta.category} (${meta.source})${activeProfile}\n` +
       `- Exit profile: SL ${slPct}% | TP ${tpPct}% | Hold max ${holdH}h | Ladder: ${ladderStr}`;
@@ -177,13 +177,13 @@ function formatIndicatorsForLLM(ind) {
   return [
     `${ind.pair} Indicators (${ind.timeframe}):`,
     `- Harga: Rp ${(ind.lastClose || 0).toLocaleString('id-ID')}`,
-    `- RSI(14): ${ind.rsi != null ? ind.rsi.toFixed(1) : 'N/A'} — ${ind.rsiSignal}`,
+    `- RSI(14): ${ind.rsi != null ? ind.rsi.toFixed(1) : 'N/A'} | ${ind.rsiSignal}`,
     `- MA20: ${ind.ma20 != null ? ind.ma20.toLocaleString('id-ID') : 'N/A'} | MA50: ${ind.ma50 != null ? ind.ma50.toLocaleString('id-ID') : 'N/A'} → ${ind.maSignal}`,
     `- ${vwapLine}`,
     `- ${adxLine}`,
     `- ${bb}`,
     `- ${macd}`,
-    `- Volume: ${ind.volume?.ratio ?? 'N/A'}x MA — ${ind.volume?.signal ?? 'N/A'}`,
+    `- Volume: ${ind.volume?.ratio ?? 'N/A'}x MA | ${ind.volume?.signal ?? 'N/A'}`,
     ind.suggestedStopLoss ? `- Stop Loss Dinamis (ATR×2): Rp ${ind.suggestedStopLoss.toLocaleString('id-ID')}` : '',
     categoryLine,
   ].filter(Boolean).join('\n');
@@ -225,7 +225,7 @@ async function detectMarketRegime(pair = 'BTC/IDR') {
  *
  * @param {number} entryPrice  - harga entry
  * @param {number} atr         - ATR(14) dari getIndicators().atr
- * @param {object} config      - getConfig() — untuk multiplier & batas min/max
+ * @param {object} config      - getConfig() | untuk multiplier & batas min/max
  * @returns {{ stopLoss: number, takeProfit: number, method: string }}
  *          stopLoss  = negatif (misal -0.075 = -7.5%)
  *          takeProfit = positif (misal 0.105 = +10.5%)

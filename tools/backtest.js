@@ -112,7 +112,7 @@ function candlesPerDay(tf) {
 // ─── Private: _runSimulation ──────────────────────────────────────────────────
 
 /**
- * Inti simulasi backtest — dipanggil oleh runBacktest dan runAutoBacktest.
+ * Inti simulasi backtest | dipanggil oleh runBacktest dan runAutoBacktest.
  * @param {Array}  allCandles - array candle OHLCV
  * @param {object} opts
  * @param {number} opts.sl        - stop loss sebagai desimal, e.g. 0.10
@@ -226,7 +226,7 @@ function _runSimulation(allCandles, { sl, tp, minScore, tf, days, pair }) {
     const grossPnl  = (exitPrice - position.entryPrice) / position.entryPrice;
     const netPnl    = grossPnl - FEE_RATE * 2;
     equity         *= (1 + netPnl);
-    if (equity <= 0) equity = 0.0001; // floor — hindari equity negatif dari data ekstrem
+    if (equity <= 0) equity = 0.0001; // floor | hindari equity negatif dari data ekstrem
     trades.push({
       entryTime         : allCandles[position.entryIdx].time,
       exitTime          : lastC.time,
@@ -328,7 +328,7 @@ async function runBacktest({ pair, days = 30, tf = '1h', stopLoss, takeProfit, m
   const tp = takeProfit != null ? takeProfit : Math.abs(config.takeProfit || 0.15);
   const cpd = candlesPerDay(tf);
   const limit = Math.min(days * cpd + WARMUP + 10, 2000);
-  logger.info(`[backtest] ${pair} ${tf} ${days}d — SL=${(sl*100).toFixed(1)}% TP=${(tp*100).toFixed(1)}% minScore=${minScore}`);
+  logger.info(`[backtest] ${pair} ${tf} ${days}d | SL=${(sl*100).toFixed(1)}% TP=${(tp*100).toFixed(1)}% minScore=${minScore}`);
   let allCandles;
   try { allCandles = await getOHLCV(pair, tf, limit); }
   catch (err) { throw new Error(`Gagal mengambil OHLCV ${pair}: ${err.message}`); }
@@ -352,10 +352,10 @@ async function runAutoBacktest({ pairs, days = 30, tf = '1h', slValues = [5, 7, 
   const limit = Math.min(days * cpd + WARMUP + 10, 2000);
   const totalCombos = pairs.length * slValues.length * tpValues.length * scoreValues.length;
 
-  logger.info(`[autobacktest] Mulai: ${pairs.length} pair × ${slValues.length} SL × ${tpValues.length} TP × ${scoreValues.length} score = ${totalCombos} kombinasi — fetch paralel`);
+  logger.info(`[autobacktest] Mulai: ${pairs.length} pair × ${slValues.length} SL × ${tpValues.length} TP × ${scoreValues.length} score = ${totalCombos} kombinasi | fetch paralel`);
 
   // ── Fase 1: Fetch semua OHLCV secara paralel ──────────────────────────────
-  // Rate limiter (TokenBucket 3/10s) otomatis throttle — tidak perlu batching manual.
+  // Rate limiter (TokenBucket 3/10s) otomatis throttle | tidak perlu batching manual.
   // Waktu total ≈ ceil(pairs.length / 10) detik bukan pairs.length × latensi.
   const t0 = Date.now();
   const candleEntries = await Promise.all(
@@ -408,7 +408,7 @@ const BACKTEST_EXCLUDE = new Set([
   'wbtc', 'weth', 'wbnb',
 ]);
 
-// Minimum volume IDR 24 jam — cukup rendah agar pair mid-cap masuk
+// Minimum volume IDR 24 jam | cukup rendah agar pair mid-cap masuk
 const MIN_VOL_IDR = 500_000_000; // 500 juta IDR
 
 async function getTopPairsByVolume(n = 10) {
@@ -423,7 +423,7 @@ async function getTopPairsByVolume(n = 10) {
       const high   = parseFloat(t.high   || 0);
       const low    = parseFloat(t.low    || 0);
       const last   = parseFloat(t.last   || 0);
-      // Volatilitas 24h — high/low range dibagi harga terakhir
+      // Volatilitas 24h | high/low range dibagi harga terakhir
       const volatility = last > 0 ? (high - low) / last : 0;
       return { pair: `${coin.toUpperCase()}/IDR`, coin, volIdr, volatility };
     });

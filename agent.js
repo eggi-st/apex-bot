@@ -67,17 +67,17 @@ function calcEntryScore(ind1h, ind4h) {
   if ((ind1h.volume?.ratio ?? 0) > 1.5)          { total += 1; breakdown.push(`Vol ${(ind1h.volume.ratio).toFixed(1)}x +1`); }
   if (ind1h.vwapSignal?.includes('di atas'))     { total += 1; breakdown.push('VWAP+ +1'); }
 
-  // ADX — kekuatan trend (pair ranging = signal MA tidak reliable)
+  // ADX | kekuatan trend (pair ranging = signal MA tidak reliable)
   if (ind1h.adx?.adx != null) {
     if (ind1h.adx.adx >= 25 && ind1h.adx.pdi > ind1h.adx.mdi) {
       total += 2; breakdown.push(`ADX ${ind1h.adx.adx.toFixed(0)} uptrend +2`);
     } else if (ind1h.adx.adx >= 20) {
       total += 1; breakdown.push(`ADX ${ind1h.adx.adx.toFixed(0)} weak trend +1`);
     }
-    // ADX < 20: 0 poin — pair ranging, sinyal tidak reliable
+    // ADX < 20: 0 poin | pair ranging, sinyal tidak reliable
   }
 
-  // Bollinger Bands — harga dekat lower band = oversold
+  // Bollinger Bands | harga dekat lower band = oversold
   if (ind1h.bb?.lower != null && ind1h.bb?.upper != null && ind1h.lastClose != null) {
     const bbRange = ind1h.bb.upper - ind1h.bb.lower;
     if (bbRange > 0) {
@@ -116,7 +116,7 @@ async function runScreenerDirect(config, extraContext = '') {
   const { getBTCFundingRate } = require('./tools/sentiment');
   const { getPairStatsRecent } = require('./lessons');
 
-  // ── Pre-step: paralel — regime 1D + BTC 1H momentum + funding rate ──────────
+  // ── Pre-step: paralel | regime 1D + BTC 1H momentum + funding rate ──────────
   logger.info('[screener] Pre-step: regime, BTC 1H, funding rate');
   const [regimeResult, btc1hResult, fundingResult] = await Promise.allSettled([
     detectMarketRegime('BTC/IDR'),
@@ -128,10 +128,10 @@ async function runScreenerDirect(config, extraContext = '') {
   const btc1h   = btc1hResult.status   === 'fulfilled' ? btc1hResult.value   : null;
   const funding = fundingResult.status === 'fulfilled' ? fundingResult.value : null;
 
-  logger.info(`[screener] Regime: ${regime.regime} — ${regime.reason}`);
+  logger.info(`[screener] Regime: ${regime.regime} | ${regime.reason}`);
   if (funding) logger.info(`[screener] Funding rate BTC: ${funding.ratePercent} (${funding.signal})`);
 
-  // ── BTC 1H Crash Guard — block semua entry jika BTC sedang crash ─────────────
+  // ── BTC 1H Crash Guard | block semua entry jika BTC sedang crash ─────────────
   // Kondisi: MA bearish AND RSI < 38 (downtrend kuat jangka pendek)
   // Tambahan: funding VERY_POSITIVE juga blokir (pasar terlalu long, risiko dump)
   const btc1hCrash = btc1h && !btc1h.error
@@ -141,11 +141,11 @@ async function runScreenerDirect(config, extraContext = '') {
 
   if (btc1hCrash) {
     const info = `RSI=${btc1h.rsi.toFixed(1)}, MA=${btc1h.maSignal}, MACD=${btc1h.macd?.trend || 'N/A'}`;
-    logger.warn(`[screener] BTC 1H crash guard aktif (${info}) — semua entry diblokir`);
-    return `SCREENER skip: BTC/IDR 1H downtrend kuat (${info}). Entry semua pair ditahan — tunggu BTC stabil.`;
+    logger.warn(`[screener] BTC 1H crash guard aktif (${info}) | semua entry diblokir`);
+    return `SCREENER skip: BTC/IDR 1H downtrend kuat (${info}). Entry semua pair ditahan | tunggu BTC stabil.`;
   }
   if (fundingBlock) {
-    logger.warn(`[screener] Funding rate block aktif (${funding.ratePercent}) — risiko long squeeze tinggi`);
+    logger.warn(`[screener] Funding rate block aktif (${funding.ratePercent}) | risiko long squeeze tinggi`);
     return `SCREENER skip: Funding rate BTC ${funding.ratePercent} (${funding.signal}). ${funding.advice}`;
   }
 
@@ -210,7 +210,7 @@ async function runScreenerDirect(config, extraContext = '') {
     return { amount: min, label: 'HINDARI', wr };
   }
 
-  // ── Langkah 3: Rule engine — skor entry deterministik ────────────────────────
+  // ── Langkah 3: Rule engine | skor entry deterministik ────────────────────────
   logger.info('[screener] Langkah 3: Rule engine scoring');
 
   // Naikkan threshold 1 poin saat BEAR
@@ -222,7 +222,7 @@ async function runScreenerDirect(config, extraContext = '') {
   }));
 
   scored.forEach(({ pair, entryScore }) =>
-    logger.info(`[screener] ${pair} score: ${entryScore.total}/${entryScore.max} — ${entryScore.breakdown.join(', ')}`),
+    logger.info(`[screener] ${pair} score: ${entryScore.total}/${entryScore.max} | ${entryScore.breakdown.join(', ')}`),
   );
 
   const qualified = scored
@@ -231,14 +231,14 @@ async function runScreenerDirect(config, extraContext = '') {
 
   if (!qualified.length) {
     const summary = scored.map(({ pair, entryScore }) => `${pair}:${entryScore.total}pts`).join(' | ');
-    logger.info(`[screener] Tidak ada pair lolos rule engine (threshold ${threshold}) — skip`);
+    logger.info(`[screener] Tidak ada pair lolos rule engine (threshold ${threshold}) | skip`);
     return `SCREENER skip: tidak ada kandidat yang memenuhi skor entry (threshold: ${threshold}/15). [${summary}]`;
   }
 
-  // ── Langkah 4: LLM veto check — hanya untuk pair terbaik ────────────────────
+  // ── Langkah 4: LLM veto check | hanya untuk pair terbaik ────────────────────
   const best    = qualified[0];
   const kelly   = _kellySuggest(best.pair);
-  // HINDARI: WR < 40% — pakai minimum deployment, bukan score-based (score bisa tinggi walau WR rendah)
+  // HINDARI: WR < 40% | pakai minimum deployment, bukan score-based (score bisa tinggi walau WR rendah)
   const amount  = kelly?.label === 'HINDARI'
     ? (config.minDeploymentIDR || Math.round(config.maxDeploymentIDR * 0.5))
     : (kelly?.amount ?? _scoreToAmount(best.entryScore.total, config));
@@ -248,15 +248,15 @@ async function runScreenerDirect(config, extraContext = '') {
     : 'Kelly: belum cukup data historis';
 
   const fundingLine = funding
-    ? `Funding Rate BTC: ${funding.ratePercent} (${funding.signal}) — ${funding.advice}`
+    ? `Funding Rate BTC: ${funding.ratePercent} (${funding.signal}) | ${funding.advice}`
     : '';
 
-  const vetoPrompt = `PAIR LOLOS RULE ENGINE — VETO CHECK
+  const vetoPrompt = `PAIR LOLOS RULE ENGINE | VETO CHECK
 
 Pair   : ${best.pair}
 Skor   : ${best.entryScore.total}/${best.entryScore.max} (threshold: ${threshold})
 Sinyal : ${best.entryScore.breakdown.join(' | ')}
-Regime : ${regime.regime} — ${regime.reason}
+Regime : ${regime.regime} | ${regime.reason}
 ${fundingLine}
 ${kellyInfo} → amount: Rp ${amount.toLocaleString('id-ID')}
 
@@ -279,7 +279,7 @@ TUGASMU (pilih salah satu):
   const messages     = [{ role: 'user', content: vetoPrompt }];
   const sessionLocks = new Set();
 
-  logger.info(`[screener] Langkah 4: LLM veto check — ${best.pair} (score ${best.entryScore.total}/${best.entryScore.max})`);
+  logger.info(`[screener] Langkah 4: LLM veto check | ${best.pair} (score ${best.entryScore.total}/${best.entryScore.max})`);
 
   for (let iteration = 1; iteration <= 2; iteration++) {
     let response;
@@ -298,7 +298,7 @@ TUGASMU (pilih salah satu):
       if (block.text?.trim()) logger.info(`[screener] LLM: ${block.text.slice(0, 200)}`);
     }
 
-    // LLM memilih VETO — tidak ada tool call
+    // LLM memilih VETO | tidak ada tool call
     if (!toolBlocks.length) {
       const finalText = textBlocks.filter((b) => b.text).map((b) => b.text.trim()).join('\n').trim();
       logger.info(`[screener] VETO / skip: ${finalText.length > 200 ? finalText.slice(0, 200) + '…' : finalText}`);
@@ -337,7 +337,7 @@ TUGASMU (pilih salah satu):
 async function runAgent(role = 'GENERAL', userMessage = '', extraContext = '') {
   const config = getConfig();
 
-  // SCREENER pakai flow hardcoded — tidak bergantung LLM untuk urutan tool calls
+  // SCREENER pakai flow hardcoded | tidak bergantung LLM untuk urutan tool calls
   if (role === 'SCREENER' && !userMessage) {
     return runScreenerDirect(config, extraContext);
   }
@@ -361,9 +361,9 @@ async function runAgent(role = 'GENERAL', userMessage = '', extraContext = '') {
 
   logger.info(`[agent] Menjalankan ${role} agent`);
 
-  // Data sesi — simpan hasil candidates agar bisa di-inject ulang saat LLM looping
+  // Data sesi | simpan hasil candidates agar bisa di-inject ulang saat LLM looping
   const sessionData = {};
-  // Tools yang tersedia per iterasi — bisa dikurangi setelah tool tertentu dipanggil
+  // Tools yang tersedia per iterasi | bisa dikurangi setelah tool tertentu dipanggil
   let activeTools = [...tools];
 
   // Deduplication: catat tool+args yang sudah dipanggil agar tidak looping
@@ -383,7 +383,7 @@ async function runAgent(role = 'GENERAL', userMessage = '', extraContext = '') {
 
     const { content = [], stop_reason } = response;
     if (!response.content || content.length === 0) {
-      logger.warn(`[agent] LLM response kosong (stop_reason=${stop_reason}) — retry`);
+      logger.warn(`[agent] LLM response kosong (stop_reason=${stop_reason}) | retry`);
       await sleep(1000);
       continue;
     }
@@ -419,7 +419,7 @@ async function runAgent(role = 'GENERAL', userMessage = '', extraContext = '') {
         if (sessionLocks.has('get_top_candidates')) {
           // Seharusnya tidak tercapai karena tool sudah dihapus dari activeTools,
           // tapi jaga-jaga kalau model hallucinate tool call
-          logger.warn('[agent] get_top_candidates dipanggil lagi — DIBLOKIR');
+          logger.warn('[agent] get_top_candidates dipanggil lagi | DIBLOKIR');
           const topPair = sessionData.topPair || 'XRP/IDR';
           toolResults.push({
             type: 'tool_result',
@@ -435,7 +435,7 @@ async function runAgent(role = 'GENERAL', userMessage = '', extraContext = '') {
       if (role === 'SCREENER' && tool.name === 'get_technical_indicators') {
         sessionData.indicatorCount = (sessionData.indicatorCount || 0) + 1;
         if (sessionData.indicatorCount > 3) {
-          logger.warn('[agent] get_technical_indicators >3x — DIBLOKIR');
+          logger.warn('[agent] get_technical_indicators >3x | DIBLOKIR');
           toolResults.push({
             type: 'tool_result',
             tool_use_id: tool.id,
@@ -451,7 +451,7 @@ async function runAgent(role = 'GENERAL', userMessage = '', extraContext = '') {
       const callCount = (calledToolKeys.get(toolKey) || 0) + 1;
       calledToolKeys.set(toolKey, callCount);
       if (callCount > 2) {
-        logger.warn(`[agent] ${tool.name} dipanggil ${callCount}x dengan args sama — DIBLOKIR, paksa text response`);
+        logger.warn(`[agent] ${tool.name} dipanggil ${callCount}x dengan args sama | DIBLOKIR, paksa text response`);
         toolResults.push({
           type: 'tool_result',
           tool_use_id: tool.id,
@@ -490,7 +490,7 @@ async function runAgent(role = 'GENERAL', userMessage = '', extraContext = '') {
         if (match && !sessionData.topPair) sessionData.topPair = match[1];
         // Hapus dari activeTools agar model tidak bisa memanggilnya lagi
         activeTools = activeTools.filter((t) => t.name !== 'get_top_candidates');
-        logger.info(`[agent] get_top_candidates dihapus dari tools aktif — top pair: ${sessionData.topPair || '?'}`);
+        logger.info(`[agent] get_top_candidates dihapus dari tools aktif | top pair: ${sessionData.topPair || '?'}`);
       }
 
       const agentResultStr = String(result);
@@ -525,7 +525,7 @@ async function callLLM({ systemPrompt, messages, tools, config }) {
   };
 
   // Format untuk OpenRouter/OpenAI-compatible
-  // System prompt harus masuk ke messages[0] — bukan field terpisah (itu format Anthropic)
+  // System prompt harus masuk ke messages[0] | bukan field terpisah (itu format Anthropic)
   const messagesWithSystem = [
     { role: 'system', content: systemPrompt },
     ...messages,
@@ -554,13 +554,13 @@ async function callLLM({ systemPrompt, messages, tools, config }) {
   } catch (err) {
     const status = err?.response?.status;
     const errBody = JSON.stringify(err?.response?.data || {}).slice(0, 300);
-    logger.error(`[agent] LLM error detail — status: ${status} | model: ${body.model} | body: ${errBody}`);
+    logger.error(`[agent] LLM error detail | status: ${status} | model: ${body.model} | body: ${errBody}`);
 
-    // Fallback ke model gratis via OpenRouter — termasuk network errors (status=undefined)
+    // Fallback ke model gratis via OpenRouter | termasuk network errors (status=undefined)
     // Selalu gunakan OpenRouter untuk fallback (model fallback adalah OpenRouter model ID)
     if (!status || status >= 500 || status === 429) {
       if (!llmConfig.openrouterKey) {
-        logger.warn('[agent] Fallback dilewati — OPENROUTER_API_KEY tidak dikonfigurasi');
+        logger.warn('[agent] Fallback dilewati | OPENROUTER_API_KEY tidak dikonfigurasi');
         throw err;
       }
       logger.warn(`[agent] Provider error (${status}), fallback ke ${config.fallbackModel} via OpenRouter`);
@@ -573,7 +573,7 @@ async function callLLM({ systemPrompt, messages, tools, config }) {
       } catch (fallbackErr) {
         const fs = fallbackErr?.response?.status;
         const fb = JSON.stringify(fallbackErr?.response?.data || {}).slice(0, 300);
-        logger.error(`[agent] Fallback juga gagal — status: ${fs} | body: ${fb}`);
+        logger.error(`[agent] Fallback juga gagal | status: ${fs} | body: ${fb}`);
         throw fallbackErr;
       }
     }
@@ -613,7 +613,7 @@ function parseOpenAIResponse(data) {
           logger.warn(`[agent] Gagal parse tool args: ${tc.function.arguments}`);
         }
       }
-      // tc.id bisa undefined dari beberapa OpenRouter model — generate fallback agar message history valid
+      // tc.id bisa undefined dari beberapa OpenRouter model | generate fallback agar message history valid
       const toolId = tc.id || `tool_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       content.push({ type: 'tool_use', id: toolId, name: tc.function.name, input });
     }

@@ -17,13 +17,13 @@ const PRIVATE_BASE = 'https://indodax.com/tapi';
 let tickerAllCache     = null;
 let tickerAllCachedAt  = 0;
 let tickerAllFetching  = null;
-const TICKER_CACHE_TTL = 300000; // 5 menit — screener & manager tidak butuh lebih fresh
+const TICKER_CACHE_TTL = 300000; // 5 menit | screener & manager tidak butuh lebih fresh
 
 async function getTickerAll() {
   if (tickerAllCache && Date.now() - tickerAllCachedAt < TICKER_CACHE_TTL) {
     return tickerAllCache;
   }
-  // Deduplicate concurrent fetches — return the same promise to all callers
+  // Deduplicate concurrent fetches | return the same promise to all callers
   if (tickerAllFetching) return tickerAllFetching;
   tickerAllFetching = (async () => {
     await publicLimiter.consume();
@@ -244,7 +244,7 @@ async function privateRequest(method, params = {}) {
     if (res.data.success !== 1) {
       const errMsg = res.data.error || JSON.stringify(res.data);
 
-      // Invalid nonce: timestamp server tidak sinkron — tambah offset lalu retry
+      // Invalid nonce: timestamp server tidak sinkron | tambah offset lalu retry
       // Docs resmi: "add 86400 to the nonce" (dalam detik); karena nonce kita ms, pakai 86400000
       if (errMsg.toLowerCase().includes('invalid nonce')) {
         const nonceErr = new Error(`INVALID_NONCE: ${errMsg}`);
@@ -254,7 +254,7 @@ async function privateRequest(method, params = {}) {
 
       // 403-equivalent dari API level: IP belum di-whitelist
       if (errMsg.toLowerCase().includes('no permission') || errMsg.toLowerCase().includes('unauthorized')) {
-        throw new Error(`Indodax API error: ${errMsg} — Pastikan IP Anda sudah di-whitelist di customer service Indodax.`);
+        throw new Error(`Indodax API error: ${errMsg} | Pastikan IP Anda sudah di-whitelist di customer service Indodax.`);
       }
 
       throw new Error(`Indodax API error: ${errMsg}`);
@@ -271,7 +271,7 @@ async function getBalance() {
   const balance       = data.balance      || {};
   const balanceFrozen = data.balance_hold || {};
 
-  // Gabung kunci dari balance DAN balance_hold — coin bisa ada di frozen tapi bukan di available
+  // Gabung kunci dari balance DAN balance_hold | coin bisa ada di frozen tapi bukan di available
   const allCoinKeys = new Set([
     ...Object.keys(balance),
     ...Object.keys(balanceFrozen),
@@ -416,7 +416,7 @@ function parseTradeResult(data, pair, type) {
   const amountIDR   = toFloat(data.receive_idr || data.spend_idr || 0);
 
   // Hitung actual fill price dari spend/receive aktual (bukan data.price yang merupakan
-  // harga limit yang disubmit — bisa beda dari fill aktual jika ada price improvement).
+  // harga limit yang disubmit | bisa beda dari fill aktual jika ada price improvement).
   // Fallback ke data.price hanya jika pembagian tidak bisa dihitung.
   const spendIDR    = type === 'buy'  ? toFloat(data.spend_idr  || 0) : 0;
   const receiveIDR  = type === 'sell' ? toFloat(data.receive_idr || 0) : 0;

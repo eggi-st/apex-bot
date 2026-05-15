@@ -16,7 +16,7 @@ const logger = require('../utils/logger');
 let telegramNotify = null;
 function setTelegramNotify(fn) { telegramNotify = fn; }
 
-// Cooldown untuk alert berulang — hindari spam Telegram saat screener loop
+// Cooldown untuk alert berulang | hindari spam Telegram saat screener loop
 const _alertCooldown = new Map(); // key → last alert timestamp
 function _canAlert(key, cooldownMs = 3600000) {
   const last = _alertCooldown.get(key) || 0;
@@ -90,11 +90,11 @@ async function executeTool(name, args, role) {
       if (state.isStoplossGuardActive(config.stoplossGuardMaxHits || 3, config.stoplossGuardWindowHours || 1)) {
         const g = state.getStoplossGuardStatus(config.stoplossGuardMaxHits || 3, config.stoplossGuardWindowHours || 1);
         if (_canAlert('stoploss_guard')) {
-          telegramNotify?.(`⚠️ StoplossGuard aktif!\n${g.hits} Stop Loss dalam ${g.windowHours} jam terakhir.\nEntry baru diblokir sementara — pasar mungkin volatile.`);
+          telegramNotify?.(`⚠️ StoplossGuard aktif!\n${g.hits} Stop Loss dalam ${g.windowHours} jam terakhir.\nEntry baru diblokir sementara | pasar mungkin volatile.`);
         }
-        return `DITOLAK: StoplossGuard aktif — ${g.hits} SL hit dalam ${g.windowHours} jam terakhir (maks: ${g.maxHits}). Entry baru diblokir sementara.`;
+        return `DITOLAK: StoplossGuard aktif | ${g.hits} SL hit dalam ${g.windowHours} jam terakhir (maks: ${g.maxHits}). Entry baru diblokir sementara.`;
       }
-      // Equity Curve Protection — di-bypass di dry-run karena:
+      // Equity Curve Protection | di-bypass di dry-run karena:
       //   1. Tidak ada uang real yang dilindungi.
       //   2. Tujuan dry-run = eksperimen bebas, protection malah jadi rintangan.
       //   3. Equity peak dari sesi simulasi sebelumnya tidak reflective.
@@ -117,7 +117,7 @@ async function executeTool(name, args, role) {
                 `Entry baru diblokir. Butuh recovery manual.`
               );
             }
-            return `DITOLAK: Equity curve protection — total equity turun ${drawdownPct}% dari peak ${formatIDR(peak)}. Entry diblokir, butuh recovery manual.`;
+            return `DITOLAK: Equity curve protection | total equity turun ${drawdownPct}% dari peak ${formatIDR(peak)}. Entry diblokir, butuh recovery manual.`;
           }
         } catch { /* non-fatal */ }
       }
@@ -129,14 +129,14 @@ async function executeTool(name, args, role) {
         return `DITOLAK: Sudah ada ${positions.length} posisi aktif (maks: ${config.maxPositions})`;
       }
 
-      // ── Korelasi check — jangan buka 2 posisi di grup pair yang sama ────────
+      // ── Korelasi check | jangan buka 2 posisi di grup pair yang sama ────────
       const corrGroups = config.correlationGroups || [];
       const maxPerGroup = config.maxPerCorrelationGroup ?? 1;
       for (const group of corrGroups) {
         if (!group.includes(args.pair)) continue;
         const existing = positions.filter((p) => group.includes(p.pair));
         if (existing.length >= maxPerGroup) {
-          return `DITOLAK: Korelasi tinggi — sudah ada posisi ${existing.map((p) => p.pair).join(', ')} di grup yang sama dengan ${args.pair}`;
+          return `DITOLAK: Korelasi tinggi | sudah ada posisi ${existing.map((p) => p.pair).join(', ')} di grup yang sama dengan ${args.pair}`;
         }
       }
 
@@ -156,19 +156,19 @@ async function executeTool(name, args, role) {
       // ── Tentukan order type & limit price ─────────────────────────────────
       // Prioritas: (1) eksplisit dari args, (2) auto-limit via config, (3) market.
       // Auto-limit: fetch ticker dulu, pakai ask × (1 + slipCap) sebagai price cap.
-      // Ini mencegah slippage di book tipis tanpa risiko order tidak terisi —
+      // Ini mencegah slippage di book tipis tanpa risiko order tidak terisi |
       // karena price ≥ ask, order hampir selalu fill seketika.
       let orderType   = args.order_type || null;
       let limitPrice  = args.limit_price || null;
       let buyFeeType  = 'taker'; // limit di-ask = taker fill; selalu taker untuk akurasi biaya
 
-      // Fetch ticker SEBELUM order — dipakai untuk limit price DAN entryPrice nanti.
+      // Fetch ticker SEBELUM order | dipakai untuk limit price DAN entryPrice nanti.
       // Pakai getFreshTicker (bypass cache 5 menit) agar limit price akurat saat entry.
       let ticker;
       try {
         ticker = await exchange.getFreshTicker(args.pair);
       } catch (tickerErr) {
-        logger.warn(`[executor] getFreshTicker pra-order gagal: ${tickerErr.message} — fallback ke market order`);
+        logger.warn(`[executor] getFreshTicker pra-order gagal: ${tickerErr.message} | fallback ke market order`);
         ticker = null;
       }
 
@@ -187,7 +187,7 @@ async function executeTool(name, args, role) {
       // Validasi TP harus di atas break-even biaya trading
       const sellFeeType = 'taker'; // exit biasanya market
       const minProfit = breakEvenPercent(buyFeeType, sellFeeType);
-      // Selalu pakai config.takeProfit — AI tidak boleh override setting user
+      // Selalu pakai config.takeProfit | AI tidak boleh override setting user
       const requestedTp = config.takeProfit;
       if (requestedTp <= minProfit) {
         return `DITOLAK: Take profit ${formatPercent(requestedTp)} tidak cukup menutupi biaya trading. Minimum: ${formatPercent(minProfit, 4)} (${feeSummaryText(buyFeeType, sellFeeType)})`;
@@ -224,22 +224,22 @@ async function executeTool(name, args, role) {
           entryPrice = freshTicker.last;
           ticker = freshTicker;
         } catch (err) {
-          // Jangan abandon posisi — gunakan limitPrice (harga yang sudah dikonfirmasi ke exchange)
+          // Jangan abandon posisi | gunakan limitPrice (harga yang sudah dikonfirmasi ke exchange)
           // sebagai fallback agar posisi tetap tercatat dan SL/TP tetap berjalan.
           entryPrice = limitPrice || 0;
           ticker = null;
-          logger.warn(`[executor] getTicker gagal setelah buy ${order.orderId}: ${err.message} — pakai limitPrice ${entryPrice} sebagai fallback`);
+          logger.warn(`[executor] getTicker gagal setelah buy ${order.orderId}: ${err.message} | pakai limitPrice ${entryPrice} sebagai fallback`);
         }
       }
       if (!entryPrice || entryPrice <= 0) {
-        // Semua sumber harga gagal — jangan simpan posisi dengan harga 0 (SL/TP tidak bisa dihitung)
+        // Semua sumber harga gagal | jangan simpan posisi dengan harga 0 (SL/TP tidak bisa dihitung)
         state.unlockPair(args.pair);
-        logger.error(`[executor] Tidak bisa dapatkan harga untuk order ${order.orderId} — posisi tidak disimpan. Cek Indodax manual.`);
+        logger.error(`[executor] Tidak bisa dapatkan harga untuk order ${order.orderId} | posisi tidak disimpan. Cek Indodax manual.`);
         return `PERINGATAN: Order ${order.orderId} tereksekusi di exchange tapi harga tidak bisa diverifikasi. Cek posisi manual di Indodax.`;
       }
 
       // BUG-1 FIX: pakai amountCoin dari fill aktual exchange (parseTradeResult receive_${coin})
-      // agar jumlah coin yang dicatat di state akurat — bukan hasil kalkulasi dari harga estimasi.
+      // agar jumlah coin yang dicatat di state akurat | bukan hasil kalkulasi dari harga estimasi.
       // Fallback ke kalkulasi hanya untuk dry-run atau jika exchange tidak return receive_coin.
       const amountCoin = (order.amountCoin && order.amountCoin > 0)
         ? order.amountCoin
@@ -251,7 +251,7 @@ async function executeTool(name, args, role) {
         return `GAGAL: Jumlah coin yang diterima dari exchange tidak valid (${amountCoin}). Cek posisi manual di Indodax.`;
       }
 
-      // Fetch indikator SEBELUM addPosition — butuh untuk snapshot & signal weighting
+      // Fetch indikator SEBELUM addPosition | butuh untuk snapshot & signal weighting
       // Promise.allSettled: semua non-fatal, posisi tetap dibuka meski data partial
       let ind = null, ind4 = null, fgVal = null;
       try {
@@ -263,7 +263,7 @@ async function executeTool(name, args, role) {
         ind   = ind1h.status === 'fulfilled' && !ind1h.value?.error  ? ind1h.value  : null;
         ind4  = ind4h.status === 'fulfilled' && !ind4h.value?.error  ? ind4h.value  : null;
         fgVal = fg.status   === 'fulfilled'                          ? fg.value     : null;
-      } catch { /* non-fatal — lanjut tanpa snapshot */ }
+      } catch { /* non-fatal | lanjut tanpa snapshot */ }
 
       // ── Build indicator snapshot ──────────────────────────────────────────
       // Disimpan ke posisi dan ke tradeHistory agar bisa dianalisis nanti:
@@ -309,7 +309,7 @@ async function executeTool(name, args, role) {
         if (isFinite(argTp) && argTp > 0 && argTp < 1) { dynTp = argTp; }
       }
 
-      // Daftarkan posisi dengan snapshot — wrap agar pair tidak stuck locked jika throw
+      // Daftarkan posisi dengan snapshot | wrap agar pair tidak stuck locked jika throw
       let pos;
       try {
         pos = state.addPosition({
@@ -421,7 +421,7 @@ async function executeTool(name, args, role) {
         const exitCfg = resolveExitConfig(args.pair, config);
         const ladderStr = Array.isArray(exitCfg.tpLadder) && exitCfg.tpLadder.length
           ? exitCfg.tpLadder.map((t) => `${(t.roi * 100).toFixed(0)}%`).join('→')
-          : '—';
+          : '|';
         const profileTag = config.exitStrategyMode === 'per_category'
           ? ` · Hold ${exitCfg.maxHoldDurationHours}h · Ladder ${ladderStr}`
           : '';
@@ -476,7 +476,7 @@ async function executeTool(name, args, role) {
       let closed;
       let fillPrice = 0;  // declared outside try so it's accessible for telegram/return below
       try {
-        // ── Slippage guard — estimasi slippage dari orderbook sebelum market sell ─
+        // ── Slippage guard | estimasi slippage dari orderbook sebelum market sell ─
         let sellOrderType = args.order_type || 'market';
         let sellLimitPrice = args.limit_price || null;
         const slippageThreshold = config.slippageGuardThreshold || 0;
@@ -487,7 +487,7 @@ async function executeTool(name, args, role) {
             const slippage = estimateSellSlippage(ob.bids, pos.amountCoin);
             if (slippage > slippageThreshold) {
               // Pakai limit order untuk membatasi slippage. Harga dipasang 1 bp DI BAWAH
-              // bestBid agar order langsung cross-spread dan match sebagai TAKER —
+              // bestBid agar order langsung cross-spread dan match sebagai TAKER |
               // konsisten dengan sellFeeType='taker' yang diset saat addPosition.
               // Limit TEPAT di bestBid bisa duduk di book sebagai MAKER kalau bid tipis,
               // sehingga: (a) tidak fill segera (bot tetap holding), atau (b) fee aktual
@@ -496,11 +496,11 @@ async function executeTool(name, args, role) {
               sellLimitPrice = parseFloat((ob.bestBid * 0.9999).toFixed(8));
               logger.warn(
                 `[executor] Slippage guard ${args.pair}: estimasi ${(slippage * 100).toFixed(2)}% > ` +
-                `threshold ${(slippageThreshold * 100).toFixed(2)}% — pakai limit @ ${formatIDR(sellLimitPrice)} (bestBid ${formatIDR(ob.bestBid)} - 1bp untuk pastikan taker fill)`
+                `threshold ${(slippageThreshold * 100).toFixed(2)}% | pakai limit @ ${formatIDR(sellLimitPrice)} (bestBid ${formatIDR(ob.bestBid)} - 1bp untuk pastikan taker fill)`
               );
             }
           } catch (slipErr) {
-            logger.warn(`[executor] Slippage estimation gagal: ${slipErr.message} — lanjut market order`);
+            logger.warn(`[executor] Slippage estimation gagal: ${slipErr.message} | lanjut market order`);
           }
         }
 
@@ -517,7 +517,7 @@ async function executeTool(name, args, role) {
         }
 
         // Gunakan harga fill aktual dari order, fallback ke ticker, lalu ke currentPrice posisi.
-        // fillPrice TIDAK boleh 0 — closePosition akan hitung PnL salah (rugi 100%) jika 0.
+        // fillPrice TIDAK boleh 0 | closePosition akan hitung PnL salah (rugi 100%) jika 0.
         fillPrice = order.price || 0;
         if (!fillPrice) {
           try {
@@ -531,17 +531,17 @@ async function executeTool(name, args, role) {
           // Fallback terakhir: currentPrice dari stream, lalu entryPrice.
           // Mencegah closePosition menyimpan exitPrice=0 yang merusak PnL, circuit breaker, dan lessons.
           fillPrice = pos.currentPrice || pos.entryPrice;
-          logger.warn(`[executor] fillPrice fallback ke ${fillPrice} untuk ${args.pair} — PnL mungkin tidak presisi`);
+          logger.warn(`[executor] fillPrice fallback ke ${fillPrice} untuk ${args.pair} | PnL mungkin tidak presisi`);
         }
 
         closed = state.closePosition(args.pair, fillPrice, order.orderId);
       } finally {
-        // Lepaskan lock SELALU — termasuk saat exception tak terduga
+        // Lepaskan lock SELALU | termasuk saat exception tak terduga
         state.unlockPair(args.pair);
       }
 
       if (!closed) {
-        logger.error(`[executor] closePosition ${args.pair} return null — posisi mungkin sudah ditutup sebelumnya`);
+        logger.error(`[executor] closePosition ${args.pair} return null | posisi mungkin sudah ditutup sebelumnya`);
         return `PERINGATAN: Order jual ${order.orderId} tereksekusi tapi posisi ${args.pair} tidak ditemukan di state (mungkin sudah ditutup).`;
       }
       const pnlSign = closed.pnlPercent >= 0 ? '+' : '';
@@ -552,8 +552,8 @@ async function executeTool(name, args, role) {
         : (config.cooldownAfterTpMinutes ?? 15);
       state.addCooldown(args.pair, cooldownMinutes);
 
-      // Label readable di decision log — frontend "Keputusan Terbaru" pakai field ini.
-      // Format: "Stop Loss — Harga turun ke SL threshold" (label + 1-liner explainer).
+      // Label readable di decision log | frontend "Keputusan Terbaru" pakai field ini.
+      // Format: "Stop Loss | Harga turun ke SL threshold" (label + 1-liner explainer).
       // Reason mentah (STOP_LOSS, BREAKEVEN_STOP, dst) tetap dipakai di tempat lain.
       const SELL_REASON_LABELS_LOG = {
         TRAILING_TP   : 'Trailing TP',
@@ -564,7 +564,7 @@ async function executeTool(name, args, role) {
         MAX_HOLD      : 'Batas Waktu Hold',
       };
       const REASON_HINT = {
-        BREAKEVEN_STOP: 'protection aktif — SL geser ke entry, exit ~0%',
+        BREAKEVEN_STOP: 'protection aktif | SL geser ke entry, exit ~0%',
         STOP_LOSS     : 'harga turun ke SL threshold',
         TRAILING_TP   : 'profit terkunci setelah turun dari peak',
         TAKE_PROFIT   : 'target profit tercapai',
@@ -573,7 +573,7 @@ async function executeTool(name, args, role) {
       };
       const sellLogLabel = SELL_REASON_LABELS_LOG[args.reason] || args.reason;
       const sellLogHint  = REASON_HINT[args.reason];
-      const reasoningLog = sellLogHint ? `${sellLogLabel} — ${sellLogHint}` : sellLogLabel;
+      const reasoningLog = sellLogHint ? `${sellLogLabel} | ${sellLogHint}` : sellLogLabel;
 
       decisionLog.record({
         actor: role,
@@ -598,7 +598,7 @@ async function executeTool(name, args, role) {
         if (guard.active && guard.hits === (config.stoplossGuardMaxHits || 3)) {
           telegramNotify?.(
             `⚠️ StoplossGuard baru aktif!\n` +
-            `${guard.hits} Stop Loss dalam ${guard.windowHours} jam — entry baru diblokir.\n` +
+            `${guard.hits} Stop Loss dalam ${guard.windowHours} jam | entry baru diblokir.\n` +
             `Pair terakhir SL: ${args.pair}`
           );
           _alertCooldown.set('stoploss_guard', Date.now()); // set cooldown agar tidak double-alert
@@ -636,7 +636,7 @@ async function executeTool(name, args, role) {
         MAX_HOLD      : 'Batas Waktu Hold',
       };
       const sellReasonLabel = SELL_REASON_LABELS[args.reason] || args.reason;
-      // Emoji per reason — BE hit pakai shield (protection success, bukan loss)
+      // Emoji per reason | BE hit pakai shield (protection success, bukan loss)
       const sellEmoji =
           args.reason === 'STOP_LOSS'      ? '🔴'
         : args.reason === 'BREAKEVEN_STOP' ? '🛡'
@@ -645,7 +645,7 @@ async function executeTool(name, args, role) {
         : args.reason === 'ROI_TABLE'      ? '⏱'
         : '✅';
 
-      // Category info — konteks "wajar atau anomali" untuk reader
+      // Category info | konteks "wajar atau anomali" untuk reader
       let catLine = '';
       try {
         const { getCategoryWithMeta } = require('../utils/category');
@@ -653,20 +653,20 @@ async function executeTool(name, args, role) {
         catLine = `🏷 Kategori: ${meta.category}`;
       } catch { /* non-fatal */ }
 
-      // Penjelasan singkat per reason — supaya user paham konteksnya
+      // Penjelasan singkat per reason | supaya user paham konteksnya
       const REASON_EXPLAINER = {
-        BREAKEVEN_STOP: 'SL sudah di-geser ke entry (BE aktif), exit di ~0% — protection bekerja',
-        STOP_LOSS     : 'Harga turun ke SL — capital preservation',
+        BREAKEVEN_STOP: 'SL sudah di-geser ke entry (BE aktif), exit di ~0% | protection bekerja',
+        STOP_LOSS     : 'Harga turun ke SL | capital preservation',
         TRAILING_TP   : 'Profit terkunci setelah harga turun dari peak',
         TAKE_PROFIT   : 'Target profit tercapai',
-        ROI_TABLE     : 'Time-decay exit — profit ada tapi durasi sudah lama',
+        ROI_TABLE     : 'Time-decay exit | profit ada tapi durasi sudah lama',
         MAX_HOLD      : 'Hold sudah lewat batas waktu, recycling capital',
       };
       const explainerLine = REASON_EXPLAINER[args.reason]
         ? `_${REASON_EXPLAINER[args.reason]}_`
         : '';
 
-      // Day stats sengaja TIDAK dimasukkan di sini — pindah ke /status (on-demand).
+      // Day stats sengaja TIDAK dimasukkan di sini | pindah ke /status (on-demand).
       // Alasan: SELL terjadi 4-10× sehari, day stats jadi spam visual.
       const sellLines = [
         `${sellEmoji} SELL *${args.pair}*${closed.dryRun ? ' [DRY-RUN]' : ''}`,
@@ -749,7 +749,7 @@ async function executeTool(name, args, role) {
         // Tandai tier ladder setelah partial close berhasil
         if (isLadder) state.markLadderTierHit(args.pair);
       } finally {
-        // Selalu unlock — pastikan pair tidak stuck locked meski partialClosePosition throw
+        // Selalu unlock | pastikan pair tidak stuck locked meski partialClosePosition throw
         state.unlockPair(args.pair);
       }
 
@@ -758,7 +758,7 @@ async function executeTool(name, args, role) {
         return `PERINGATAN: Partial sell tereksekusi tapi state tidak bisa diperbarui. Cek posisi manual.`;
       }
 
-      // Hitung realized PnL dari bagian yang dijual — HARUS fee-adjusted, samakan dengan full-close
+      // Hitung realized PnL dari bagian yang dijual | HARUS fee-adjusted, samakan dengan full-close
       // Sebelumnya: raw (exit-entry)*coin tanpa potong fee → realizedPnlIDR inflated → dailyLoss salah
       // → circuit breaker bisa salah tidak terpicu saat akumulasi rugi sudah lewat batas.
       // Partial sell selalu market order (line 612) → sellFeeType = taker.
@@ -775,7 +775,7 @@ async function executeTool(name, args, role) {
       const realizedPnlIDR     = realized.pnlIDR;
       state.recordDailyLoss(realizedPnlIDR);
 
-      // Catat ke trade history — exitReason berbeda per tier untuk analitik yang akurat
+      // Catat ke trade history | exitReason berbeda per tier untuk analitik yang akurat
       const exitReason = isLadder ? `LADDER_TP_${args.tierNum}` : 'PARTIAL_TP';
       lessons.recordTradeOutcome({
         pair            : pos.pair,
@@ -825,7 +825,7 @@ async function executeTool(name, args, role) {
         `🟡 PARTIAL TP *${args.pair}*${dryTag}\n` +
         `${(fraction * 100).toFixed(0)}% dijual @ ${formatIDR(partialFill)}\n` +
         `P&L saat ini: ${pnlSign}${formatPercent(updatedPos.pnlPercent)}\n` +
-        `Sisa: ${updatedPos.amountCoin.toFixed(8)} coin — trailing TP aktif`
+        `Sisa: ${updatedPos.amountCoin.toFixed(8)} coin | trailing TP aktif`
       );
 
       logger.info(`[executor] Partial sell ${args.pair}: ${(fraction * 100).toFixed(0)}% @ ${formatIDR(partialFill)}`);
@@ -890,16 +890,16 @@ async function executeTool(name, args, role) {
         action: 'setup_grid',
         pair: args.pair,
         reasoning: args.reasoning,
-        outcome: `Grid ${grid.id} aktif | Range: ${formatIDR(grid.lower)}—${formatIDR(grid.upper)} | ${grid.gridCount} levels`,
+        outcome: `Grid ${grid.id} aktif | Range: ${formatIDR(grid.lower)}|${formatIDR(grid.upper)} | ${grid.gridCount} levels`,
       });
 
-      telegramNotify?.(`📊 GRID SETUP ${args.pair}\nRange: ${formatIDR(grid.lower)} — ${formatIDR(grid.upper)}\nModal: ${formatIDR(capital)}\nLevels: ${grid.gridCount}\n${args.reasoning}`);
+      telegramNotify?.(`📊 GRID SETUP ${args.pair}\nRange: ${formatIDR(grid.lower)} | ${formatIDR(grid.upper)}\nModal: ${formatIDR(capital)}\nLevels: ${grid.gridCount}\n${args.reasoning}`);
 
       return [
         `Grid berhasil di-setup${isDryRun ? ' [DRY-RUN]' : ''}!`,
         `ID: ${grid.id}`,
         `Pair: ${args.pair}`,
-        `Range: ${formatIDR(grid.lower)} — ${formatIDR(grid.upper)}`,
+        `Range: ${formatIDR(grid.lower)} | ${formatIDR(grid.upper)}`,
         `Step: ${formatIDR(grid.gridStep)} per level`,
         `Modal per grid: ${formatIDR(grid.capitalPerGrid)}`,
         `Buy orders dipasang: ${grid.orders.filter((o) => o.type === 'buy').length}`,
@@ -912,7 +912,7 @@ async function executeTool(name, args, role) {
       return grids.map((g) => {
         const s = getGridSummary(g);
         return [
-          `Grid ${s.id} — ${s.pair}`,
+          `Grid ${s.id} | ${s.pair}`,
           `  Range: ${s.range} | Step: ${s.gridStep}`,
           `  Harga: ${s.currentPrice} | Open orders: ${s.openOrders}`,
           `  Cycles: ${s.completedCycles} | Profit: ${formatIDR(s.totalProfit)} (ROI: ${s.roi})`,
@@ -975,7 +975,7 @@ function estimateSellSlippage(bids, amountCoin) {
   }
 
   if (remaining > 0) {
-    // Orderbook tidak cukup dalam — estimasi sisa dengan harga bid terakhir yang tersedia
+    // Orderbook tidak cukup dalam | estimasi sisa dengan harga bid terakhir yang tersedia
     const lastBidRaw = Array.isArray(bids[bids.length - 1]) ? bids[bids.length - 1][0] : bids[bids.length - 1]?.price;
     const lastBid = parseFloat(lastBidRaw) || bestBid; // fallback to bestBid if NaN/zero
     totalIDR += remaining * lastBid;

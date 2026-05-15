@@ -52,10 +52,10 @@ async function main() {
   console.log('\n[5/5] Web UI Security');
   console.log('  Password untuk melindungi akses web dashboard.');
   console.log('  ⚠️  Jangan biarkan kosong kalau server bisa diakses dari jaringan!');
-  const webPassword = await ask('  WEB_PASSWORD (tekan Enter untuk skip — tidak aman di LAN): ');
+  const webPassword = await ask('  WEB_PASSWORD (tekan Enter untuk skip | tidak aman di LAN): ');
 
   const envContent = [
-    '# APEX Bot — Environment Variables',
+    '# APEX Bot | Environment Variables',
     '# JANGAN commit file ini ke git!',
     '',
     '# Exchange',
@@ -74,7 +74,7 @@ async function main() {
     `DAILY_LOSS_LIMIT_IDR=${dailyLimit}`,
     '',
     '# Web UI',
-    webPassword ? `WEB_PASSWORD=${webPassword}` : '# WEB_PASSWORD=  (tidak diset — akses tanpa password)',
+    webPassword ? `WEB_PASSWORD=${webPassword}` : '# WEB_PASSWORD=  (tidak diset | akses tanpa password)',
     'HOST=127.0.0.1',
     'PORT=3000',
     '',

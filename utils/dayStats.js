@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * utils/dayStats.js — Ringkasan performa harian dari trade history.
+ * utils/dayStats.js | Ringkasan performa harian dari trade history.
  *
  * Dipakai untuk notifikasi Telegram (startup & after-SELL) agar user
  * dapat konteks: hari ini sudah berapa trade, win rate, avg %, dll.
@@ -10,7 +10,7 @@
 const { formatIDR, formatPercent } = require('./number');
 
 function getTodayKey() {
-  // WIB = UTC+7 — sinkron dengan state.getTodayKey()
+  // WIB = UTC+7 | sinkron dengan state.getTodayKey()
   const wib = new Date(Date.now() + 7 * 3600000);
   return wib.toISOString().slice(0, 10); // 'YYYY-MM-DD'
 }

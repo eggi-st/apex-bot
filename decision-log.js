@@ -62,7 +62,7 @@ function record({ actor, action, pair, reasoning, outcome, alternatives = [], dr
   if (entries.length > MAX_ENTRIES) entries.splice(MAX_ENTRIES);
   save(entries);
 
-  logger.info(`[decision] [${actor}] ${(action || '').toUpperCase()} ${pair || ''} — ${entry.reasoning}`);
+  logger.info(`[decision] [${actor}] ${(action || '').toUpperCase()} ${pair || ''} | ${entry.reasoning}`);
   return entry;
 }
 

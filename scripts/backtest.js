@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * scripts/backtest.js — Backtesting sederhana berbasis OHLCV historis.
+ * scripts/backtest.js | Backtesting sederhana berbasis OHLCV historis.
  *
  * Cara kerja:
  *   1. Fetch N candle OHLCV untuk pair yang dipilih (via exchange.getOHLCV)
@@ -114,14 +114,14 @@ function calcPnl(entryPrice, exitPrice) {
  * Returns { exitPrice, reason } atau null.
  */
 function checkIntraCandle(entryPrice, candle, sl, tp) {
-  // SL — hit low
+  // SL | hit low
   if (sl != null) {
     const pnlLow = (candle.low - entryPrice) / entryPrice;
     if (pnlLow <= sl) {
       return { exitPrice: entryPrice * (1 + sl), reason: 'STOP_LOSS' };
     }
   }
-  // TP — hit high
+  // TP | hit high
   if (tp != null) {
     const pnlHigh = (candle.high - entryPrice) / entryPrice;
     if (pnlHigh >= tp) {
@@ -166,7 +166,7 @@ async function runBacktest(args) {
     const entryCandle = candles[i];
     if (!entryCandle.open || entryCandle.open <= 0) continue;
 
-    // Posisi virtual — buka di open candle i
+    // Posisi virtual | buka di open candle i
     const pos = makeVirtualPosition(entryCandle, btConfig, {
       pair: args.pair,
       sl:   btConfig.stopLoss,
@@ -213,7 +213,7 @@ async function runBacktest(args) {
       }
     }
 
-    // Jika tidak ada exit — tutup paksa di candle terakhir (max hold)
+    // Jika tidak ada exit | tutup paksa di candle terakhir (max hold)
     if (!exitCandle) {
       const last = candles[candles.length - 1];
       exitPrice  = last.close;
@@ -289,7 +289,7 @@ function printReport(args, trades, btConfig) {
   const sep = `${C.dim}${'─'.repeat(60)}${C.reset}`;
 
   console.log(`\n${sep}`);
-  console.log(`${C.bold}  BACKTEST RESULT — ${args.pair} ${args.tf} (${args.candles} candles)${C.reset}`);
+  console.log(`${C.bold}  BACKTEST RESULT | ${args.pair} ${args.tf} (${args.candles} candles)${C.reset}`);
   console.log(sep);
   console.log(`  SL: ${(btConfig.stopLoss * 100).toFixed(1)}%   TP: ${(btConfig.takeProfit * 100).toFixed(1)}%   MaxHold: ${btConfig.maxHoldDurationHours}h   ROI table: ${btConfig.roiTable?.length ? 'aktif' : 'off'}   Trailing: ${args.trailing ? 'aktif' : 'off'}`);
   console.log(sep);
@@ -323,12 +323,12 @@ function printReport(args, trades, btConfig) {
     suggestion = 'Parameter bisa dipakai live.';
   } else if (winRate >= 0.45 && profitFactor >= 1.0) {
     grade      = `${C.yellow}CUKUP${C.reset}`;
-    suggestion = 'Perlu tuning — coba ketatkan SL atau longgarkan TP.';
+    suggestion = 'Perlu tuning | coba ketatkan SL atau longgarkan TP.';
   } else {
     grade      = `${C.red}BURUK${C.reset}`;
     suggestion = 'Parameter tidak cocok untuk pair/timeframe ini.';
   }
-  console.log(`  Verdict       : ${grade}  — ${suggestion}`);
+  console.log(`  Verdict       : ${grade}  | ${suggestion}`);
   console.log(sep + '\n');
 }
 

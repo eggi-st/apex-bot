@@ -57,11 +57,11 @@ function createBackup(label = '') {
     path.join(backupDir, 'user-config.json')
   );
 
-  // Backup .env (tanpa nilai sensitif — hanya struktur key)
+  // Backup .env (tanpa nilai sensitif | hanya struktur key)
   const envPath = path.join(ROOT, '.env');
   if (fs.existsSync(envPath)) {
     const envContent = fs.readFileSync(envPath, 'utf8');
-    // Samarkan nilai — simpan hanya nama key
+    // Samarkan nilai | simpan hanya nama key
     const safeEnv = envContent
       .split('\n')
       .map((line) => {
@@ -98,7 +98,7 @@ function listBackups() {
       let meta = {};
       try {
         if (fs.existsSync(metaPath)) meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-      } catch { /* metadata corrupt — abaikan */ }
+      } catch { /* metadata corrupt | abaikan */ }
       return { name: d, ...meta };
     });
 }

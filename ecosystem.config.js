@@ -27,7 +27,7 @@ module.exports = {
       max_restarts:  10,
       restart_delay: 5000,      // tunggu 5s sebelum restart
 
-      // Batas memori — restart otomatis jika melebihi 400MB
+      // Batas memori | restart otomatis jika melebihi 400MB
       max_memory_restart: '400M',
 
       // Env production (default)

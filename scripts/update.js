@@ -70,7 +70,7 @@ function printInfo(msg) { console.log(`  ℹ  ${msg}`); }
 
 async function main() {
   console.log('\n══════════════════════════════════════════');
-  console.log(`   APEX Bot Update — versi saat ini: v${pkg.version}`);
+  console.log(`   APEX Bot Update | versi saat ini: v${pkg.version}`);
   console.log('══════════════════════════════════════════');
 
   const useGit = isGitRepo() && isGitAvailable();
@@ -194,7 +194,7 @@ async function main() {
   // ─── Summary ─────────────────────────────────────────────────────────────────
   const newPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   console.log('\n══════════════════════════════════════════');
-  console.log(`   Update selesai — versi baru: v${newPkg.version}`);
+  console.log(`   Update selesai | versi baru: v${newPkg.version}`);
   console.log('══════════════════════════════════════════');
   console.log('\nKalau ada masalah setelah update, restore backup dengan:');
   console.log('   node scripts/backup.js list');

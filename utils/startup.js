@@ -1,10 +1,10 @@
 'use strict';
 
 /**
- * utils/startup.js — Validasi prasyarat sebelum bot mulai trading.
+ * utils/startup.js | Validasi prasyarat sebelum bot mulai trading.
  *
  * Dipanggil dari index.js dan server.js setelah Telegram aktif.
- * Tidak memblokir startup — hanya notifikasi.
+ * Tidak memblokir startup | hanya notifikasi.
  */
 
 const logger   = require('./logger');
@@ -35,7 +35,7 @@ async function runStartupChecks({ notify = null } = {}) {
     const bal = await getBalance();
     balIDR = bal.idr;
     exchOk = true;
-    logger.info(`[startup] ✓ Exchange — IDR: ${formatIDR(balIDR)}`);
+    logger.info(`[startup] ✓ Exchange | IDR: ${formatIDR(balIDR)}`);
 
     if (balIDR < (config.minBalanceReserve || 50000)) {
       const msg = `Saldo ${formatIDR(balIDR)} di bawah minimum reserve ${formatIDR(config.minBalanceReserve)}`;
@@ -59,10 +59,10 @@ async function runStartupChecks({ notify = null } = {}) {
       .join(', ');
     logger.info(`[startup] ${active.length} posisi aktif: ${pairList}`);
 
-    // Notifikasi hanya mode live — dry-run tidak perlu
+    // Notifikasi hanya mode live | dry-run tidak perlu
     if (!isDryRun && notify) {
       notify(
-        `🔄 Bot restart — ${active.length} posisi masih aktif:\n${pairList}\n` +
+        `🔄 Bot restart | ${active.length} posisi masih aktif:\n${pairList}\n` +
         `Gunakan /manage untuk evaluasi ulang.`
       );
     }
@@ -72,7 +72,7 @@ async function runStartupChecks({ notify = null } = {}) {
   if (isDailyLossLimitHit(config.dailyLossLimitIDR)) {
     const loss  = Math.abs(getDailyLoss());
     const limit = config.dailyLossLimitIDR;
-    const msg   = `Circuit breaker aktif — loss hari ini ${formatIDR(loss)} dari limit ${formatIDR(limit)}`;
+    const msg   = `Circuit breaker aktif | loss hari ini ${formatIDR(loss)} dari limit ${formatIDR(limit)}`;
     issues.push(`🚨 ${msg}`);
     logger.warn(`[startup] ${msg}`);
   }
@@ -83,7 +83,7 @@ async function runStartupChecks({ notify = null } = {}) {
     config.stoplossGuardWindowHours || 1,
   );
   if (guard.active) {
-    const msg = `StoplossGuard aktif — ${guard.hits} SL hit dalam ${guard.windowHours} jam terakhir`;
+    const msg = `StoplossGuard aktif | ${guard.hits} SL hit dalam ${guard.windowHours} jam terakhir`;
     issues.push(`⚠️ ${msg}`);
     logger.warn(`[startup] ${msg}`);
   }
@@ -94,7 +94,7 @@ async function runStartupChecks({ notify = null } = {}) {
     const exchStr = exchOk ? `💰 Saldo: ${formatIDR(balIDR)}` : '🔴 Exchange tidak terjangkau';
     const posStr  = `📍 Posisi aktif: ${active.length}/${config.maxPositions}`;
 
-    // Day stats sengaja TIDAK di-include — pindah ke /status (on-demand).
+    // Day stats sengaja TIDAK di-include | pindah ke /status (on-demand).
     // Startup juga sering, jadi keep singkat & to-the-point.
     const lines = [
       `🤖 ${mode}APEX Bot aktif`,

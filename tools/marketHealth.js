@@ -1,16 +1,16 @@
 /**
- * Market Health — deteksi kondisi pasar secara agregat.
+ * Market Health | deteksi kondisi pasar secara agregat.
  *
  * Score 0–100 dari 4 komponen (masing-masing 0–25):
- *   breadth     — % pair IDR trading di upper half 24h range
- *   btcTrend    — BTC/IDR posisi vs MA50
- *   fearGreed   — Fear & Greed Index (contrarian: Fear = baik untuk beli)
- *   botPerform  — Win rate 10 trade terakhir bot
+ *   breadth     | % pair IDR trading di upper half 24h range
+ *   btcTrend    | BTC/IDR posisi vs MA50
+ *   fearGreed   | Fear & Greed Index (contrarian: Fear = baik untuk beli)
+ *   botPerform  | Win rate 10 trade terakhir bot
  *
  * Action:
- *   >= 65 → normal   — entry seperti biasa
- *   40–64 → cautious — lebih selektif, AI diperingatkan
- *   < 40  → pause    — skip semua entry baru
+ *   >= 65 → normal   | entry seperti biasa
+ *   40–64 → cautious | lebih selektif, AI diperingatkan
+ *   < 40  → pause    | skip semua entry baru
  */
 
 const axios                       = require('axios');
@@ -155,10 +155,10 @@ async function getMarketHealth() {
     reason = 'Kondisi pasar baik';
   } else if (score >= 40) {
     action = 'cautious';
-    reason = 'Kondisi pasar mixed — lebih selektif';
+    reason = 'Kondisi pasar mixed | lebih selektif';
   } else {
     action = 'pause';
-    reason = 'Kondisi pasar buruk — tahan entry baru';
+    reason = 'Kondisi pasar buruk | tahan entry baru';
   }
 
   const result = {
@@ -177,7 +177,7 @@ async function getMarketHealth() {
   _cache   = result;
   _cacheAt = Date.now();
 
-  logger.info(`[market-health] Score ${score}/100 (${action}) — breadth ${breadthData.pct}% | BTC ${btcData ? (btcData.aboveMa50 ? '▲' : '▼') + 'MA50' : '?'} | F&G ${fgData?.value ?? '?'} | botWR ${Math.round(s4 / 25 * 100)}%`);
+  logger.info(`[market-health] Score ${score}/100 (${action}) | breadth ${breadthData.pct}% | BTC ${btcData ? (btcData.aboveMa50 ? '▲' : '▼') + 'MA50' : '?'} | F&G ${fgData?.value ?? '?'} | botWR ${Math.round(s4 / 25 * 100)}%`);
 
   return result;
 }

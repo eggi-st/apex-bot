@@ -73,15 +73,15 @@ async function handleCommand(chatId, text) {
       return send([
         '*APEX Trading Bot*',
         '',
-        '`/status` — Lihat posisi aktif',
-        '`/balance` — Lihat saldo',
-        '`/stats` — Statistik trading',
-        '`/history` — 10 trade terakhir',
-        '`/stop PAIR` — Paksa jual posisi (misal: `/stop DOGE/IDR`)',
-        '`/pause` — Pause bot',
-        '`/resume` — Lanjutkan bot',
-        '`/screen` — Screener manual',
-        '`/manage` — Manager manual',
+        '`/status` | Lihat posisi aktif',
+        '`/balance` | Lihat saldo',
+        '`/stats` | Statistik trading',
+        '`/history` | 10 trade terakhir',
+        '`/stop PAIR` | Paksa jual posisi (misal: `/stop DOGE/IDR`)',
+        '`/pause` | Pause bot',
+        '`/resume` | Lanjutkan bot',
+        '`/screen` | Screener manual',
+        '`/manage` | Manager manual',
         '',
         'Atau ketik pesan bebas untuk tanya ke AI.',
       ].join('\n'));
@@ -90,7 +90,7 @@ async function handleCommand(chatId, text) {
     if (text === '/status') {
       const positions = getPositions().filter((p) => p.status === 'active');
 
-      // Day stats — pindah dari spam SELL/Startup ke sini (on-demand).
+      // Day stats | pindah dari spam SELL/Startup ke sini (on-demand).
       let dayStatsBlock = '';
       try {
         const { formatTodayStatsLine } = require('../utils/dayStats');
@@ -99,7 +99,7 @@ async function handleCommand(chatId, text) {
         if (s) dayStatsBlock = s.replace(/^\n/, '');
       } catch { /* non-fatal */ }
 
-      // Kategori — surface di tiap posisi
+      // Kategori | surface di tiap posisi
       let getCategory = () => null;
       try { getCategory = require('../utils/category').getCategory; } catch {}
 
@@ -158,7 +158,7 @@ async function handleCommand(chatId, text) {
     }
 
     if (text === '/screen') {
-      if (_sharedAppState?.isRunning) return send('⚠️ Screener sedang berjalan — coba lagi sebentar.');
+      if (_sharedAppState?.isRunning) return send('⚠️ Screener sedang berjalan | coba lagi sebentar.');
       send('🔍 Menjalankan screener...');
       _sharedAppState && (_sharedAppState.isRunning = true);
       try {
@@ -172,7 +172,7 @@ async function handleCommand(chatId, text) {
     }
 
     if (text === '/manage') {
-      if (_sharedAppState?.managerBusy) return send('⚠️ Manager sedang berjalan — coba lagi sebentar.');
+      if (_sharedAppState?.managerBusy) return send('⚠️ Manager sedang berjalan | coba lagi sebentar.');
       send('📊 Menjalankan manager...');
       _sharedAppState && (_sharedAppState.managerBusy = true);
       try {
@@ -183,7 +183,7 @@ async function handleCommand(chatId, text) {
       }
     }
 
-    // /stop PAIR — paksa jual posisi tertentu
+    // /stop PAIR | paksa jual posisi tertentu
     if (text.startsWith('/stop')) {
       const pair = text.replace('/stop', '').trim().toUpperCase();
       if (!pair) {
@@ -202,11 +202,11 @@ async function handleCommand(chatId, text) {
       if (!pos) return send(`Tidak ada posisi aktif untuk *${normalPair}*`);
       send(`⏳ Menjual *${normalPair}*...`);
       const result = await executeTool('place_sell_order', { pair: normalPair, reason: 'MANUAL_STOP' }, 'TELEGRAM');
-      // Kirim hasil apapun ke user — termasuk kalau DITOLAK
+      // Kirim hasil apapun ke user | termasuk kalau DITOLAK
       return send(result);
     }
 
-    // /history — 10 trade terakhir
+    // /history | 10 trade terakhir
     if (text === '/history') {
       const { getTradeHistory } = require('../lessons');
       const history = (getTradeHistory?.() || []).slice(0, 10);

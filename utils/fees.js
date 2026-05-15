@@ -1,8 +1,8 @@
 /**
  * Biaya trading Indodax IDR Market (PRO tier)
  *
- * BUY  — Maker: 0.1111%  | Taker: 0.2111%
- * SELL — Maker: 0.3211%  | Taker: 0.4211%  (termasuk PPN 0.21%)
+ * BUY  | Maker: 0.1111%  | Taker: 0.2111%
+ * SELL | Maker: 0.3211%  | Taker: 0.4211%  (termasuk PPN 0.21%)
  *
  * Aturan:
  *   - Market order  → Taker

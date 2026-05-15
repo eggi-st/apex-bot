@@ -1,5 +1,5 @@
 /**
- * SQLite wrapper — penyimpanan trade history yang efisien dan bisa di-query.
+ * SQLite wrapper | penyimpanan trade history yang efisien dan bisa di-query.
  *
  * Mengapa SQLite bukan JSON:
  *   - JSON: baca file penuh setiap query, tidak bisa filter/aggregate
@@ -30,7 +30,7 @@ function getDb() {
   try {
     Database = require('better-sqlite3');
   } catch {
-    // Module belum diinstall — graceful degradation
+    // Module belum diinstall | graceful degradation
     return null;
   }
 
@@ -160,12 +160,12 @@ function insertTrade(record) {
 }
 
 /**
- * Pastikan kolom ada di tabel — ALTER TABLE IF NOT EXISTS (SQLite tidak support ini,
+ * Pastikan kolom ada di tabel | ALTER TABLE IF NOT EXISTS (SQLite tidak support ini,
  * jadi kita cek dulu lewat PRAGMA, lalu ALTER jika belum ada).
- * Idempotent — aman dipanggil setiap kali insertTrade.
+ * Idempotent | aman dipanggil setiap kali insertTrade.
  */
 function _ensureColumns(db, table, columns) {
-  // Cek cache dulu — hanya jalankan PRAGMA sekali per session per kombinasi kolom
+  // Cek cache dulu | hanya jalankan PRAGMA sekali per session per kombinasi kolom
   const cacheKey = `${table}:${columns.map((c) => c.name).join(',')}`;
   if (_ensuredColumnsCache.has(cacheKey)) return;
 
@@ -177,9 +177,9 @@ function _ensureColumns(db, table, columns) {
         logger.info(`[db] Kolom ditambahkan: ${table}.${name}`);
       }
     }
-    _ensuredColumnsCache.add(cacheKey); // tandai sudah selesai — skip PRAGMA di call berikutnya
+    _ensuredColumnsCache.add(cacheKey); // tandai sudah selesai | skip PRAGMA di call berikutnya
   } catch (err) {
-    // Non-fatal — jika gagal, insertTrade akan tetap berjalan dengan kolom lama
+    // Non-fatal | jika gagal, insertTrade akan tetap berjalan dengan kolom lama
     logger.warn(`[db] _ensureColumns gagal: ${err.message}`);
   }
 }
@@ -370,7 +370,7 @@ function getTradeCount() {
 }
 
 /**
- * Analitik dari indicator_snapshot — menjawab pertanyaan:
+ * Analitik dari indicator_snapshot | menjawab pertanyaan:
  * "Di kondisi apa bot paling sering profit?"
  *
  * Mengembalikan:

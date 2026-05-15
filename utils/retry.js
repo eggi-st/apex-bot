@@ -14,7 +14,7 @@ async function withRetry(fn, options = {}) {
     } catch (err) {
       const isLast = attempt === retries;
 
-      // Cek retry-after header (rate limit) — cap 30s agar tidak blocking terlalu lama
+      // Cek retry-after header (rate limit) | cap 30s agar tidak blocking terlalu lama
       const retryAfter = err?.response?.headers?.['retry-after'];
       if (retryAfter) {
         if (isLast) throw err;
@@ -28,7 +28,7 @@ async function withRetry(fn, options = {}) {
       // Invalid nonce: retry sekali dengan nonce yang sudah di-offset
       if (err.isInvalidNonce) {
         if (isLast) throw err;
-        logger.warn(`[retry] ${label} invalid nonce — retry dengan nonce offset`);
+        logger.warn(`[retry] ${label} invalid nonce | retry dengan nonce offset`);
         await sleep(500);
         continue;
       }
@@ -38,9 +38,9 @@ async function withRetry(fn, options = {}) {
       if (status === 403) {
         const isPrivate = label.includes('privateRequest') || label.includes('trade') || label.includes('getInfo');
         if (isPrivate) {
-          logger.error(`[retry] ${label} HTTP 403 — Whitelist IP Anda di customer service Indodax (indodax.com/trade_api)`);
+          logger.error(`[retry] ${label} HTTP 403 | Whitelist IP Anda di customer service Indodax (indodax.com/trade_api)`);
         } else {
-          logger.warn(`[retry] ${label} HTTP 403 — rate limit sementara dari Indodax, skip`);
+          logger.warn(`[retry] ${label} HTTP 403 | rate limit sementara dari Indodax, skip`);
         }
         throw err;
       }

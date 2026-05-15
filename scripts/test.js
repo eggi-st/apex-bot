@@ -90,14 +90,14 @@ test('updatePositionPrice & PnL calc', () => {
   assert(updated.pnlIDR === 100, `PnL IDR harus 100, got ${updated.pnlIDR}`);
 });
 
-test('checkExitConditions — take profit', () => {
+test('checkExitConditions | take profit', () => {
   const pos = state.getPosition('TEST/IDR');
   const exits = state.checkExitConditions(pos, { stopLoss: -0.1, takeProfit: 0.1, trailingTpTrigger: 0.05, trailingTpRetracement: 0.02, maxHoldDurationHours: 72 });
   assert(exits.length > 0, 'Harus ada exit trigger');
   assert(exits[0].trigger === 'TAKE_PROFIT');
 });
 
-test('checkExitConditions — stop loss', () => {
+test('checkExitConditions | stop loss', () => {
   state.updatePositionPrice('TEST/IDR', 850);
   const pos = state.getPosition('TEST/IDR');
   const exits = state.checkExitConditions(pos, { stopLoss: -0.1, takeProfit: 0.1, trailingTpTrigger: 0.05, trailingTpRetracement: 0.02, maxHoldDurationHours: 72 });

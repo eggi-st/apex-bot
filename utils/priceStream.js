@@ -1,8 +1,8 @@
 /**
- * priceStream — real-time harga via polling ticker_all setiap 5 detik.
+ * priceStream | real-time harga via polling ticker_all setiap 5 detik.
  *
  * Mengapa polling ticker_all bukan WebSocket per pair:
- *   1. ticker_all = 1 HTTP call untuk semua pair — lebih efisien dari N calls
+ *   1. ticker_all = 1 HTTP call untuk semua pair | lebih efisien dari N calls
  *   2. Indodax tidak punya WebSocket publik yang stabil & terdokumentasi
  *   3. Interval 5 detik cukup responsif untuk SL/TP exit detection
  *
@@ -40,7 +40,7 @@ async function _poll() {
   if (_polling) return; // skip jika poll sebelumnya belum selesai
   _polling = true;
   try {
-    await publicLimiter.consume(); // rate limit — 1 token per call
+    await publicLimiter.consume(); // rate limit | 1 token per call
     const res = await axios.get(`${PUBLIC_BASE}/ticker_all`, { timeout: 10000 });
     const tickers = res.data?.tickers;
     if (!tickers) return;
@@ -56,7 +56,7 @@ async function _poll() {
       const prev = _lastPrices[pair];
       _lastPrices[pair] = price;
 
-      // Panggil callbacks — setiap tick, bukan hanya saat harga berubah
+      // Panggil callbacks | setiap tick, bukan hanya saat harga berubah
       // (biar exit poller selalu jalan, tidak macet saat harga flat)
       for (const cb of cbSet) {
         try {
@@ -70,7 +70,7 @@ async function _poll() {
 
       if (prev && prev !== price) {
         // Log hanya saat harga berubah agar tidak spammy
-        // (debug level — dihilangkan dari prod log)
+        // (debug level | dihilangkan dari prod log)
       }
     }
   } catch (err) {
@@ -85,14 +85,14 @@ function _startPolling() {
   // Langsung poll sekali agar harga tersedia sebelum interval pertama
   _poll().catch(() => {});
   _pollInterval = setInterval(_poll, POLL_INTERVAL_MS);
-  logger.info(`[priceStream] Aktif — polling ticker_all setiap ${POLL_INTERVAL_MS / 1000}s (12 req/mnt)`);
+  logger.info(`[priceStream] Aktif | polling ticker_all setiap ${POLL_INTERVAL_MS / 1000}s (12 req/mnt)`);
 }
 
 function _stopPolling() {
   if (!_pollInterval) return;
   clearInterval(_pollInterval);
   _pollInterval = null;
-  logger.info('[priceStream] Berhenti — tidak ada subscriber aktif');
+  logger.info('[priceStream] Berhenti | tidak ada subscriber aktif');
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────
@@ -101,7 +101,7 @@ function _stopPolling() {
  * Subscribe ke update harga untuk satu pair.
  * @param {string}   pair  Contoh: 'BTC/IDR'
  * @param {Function} cb    Dipanggil (price: number, pair: string) setiap tick
- * @returns {Function}     Fungsi unsubscribe — panggil saat posisi ditutup
+ * @returns {Function}     Fungsi unsubscribe | panggil saat posisi ditutup
  */
 function subscribe(pair, cb) {
   if (!subscribers.has(pair)) subscribers.set(pair, new Set());

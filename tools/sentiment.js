@@ -3,7 +3,7 @@ const { withRetry } = require('../utils/retry');
 const { toFloat } = require('../utils/number');
 const logger = require('../utils/logger');
 
-// Cache 1 jam — data ini tidak berubah cepat
+// Cache 1 jam | data ini tidak berubah cepat
 let fearGreedCache = null;
 let fearGreedCachedAt = 0;
 const CACHE_TTL = 3600000;
@@ -31,7 +31,7 @@ async function getFearGreedIndex() {
     let signal, advice;
     if (value <= 25) {
       signal = 'EXTREME_FEAR';
-      advice = 'Peluang beli bagus — market panik berlebihan';
+      advice = 'Peluang beli bagus | market panik berlebihan';
     } else if (value <= 45) {
       signal = 'FEAR';
       advice = 'Kondisi bearish, entry hati-hati dengan konfirmasi kuat';
@@ -43,7 +43,7 @@ async function getFearGreedIndex() {
       advice = 'Market mulai greedy, perketat take profit';
     } else {
       signal = 'EXTREME_GREED';
-      advice = 'Hindari entry baru — pasar overbought secara sentimen';
+      advice = 'Hindari entry baru | pasar overbought secara sentimen';
     }
 
     const result = {
@@ -89,10 +89,10 @@ async function getOrderbookDepth(pair, { getOrderBook } = {}) {
     const askVolume = topAsks.reduce((s, [, v]) => s + toFloat(v), 0);
     const totalVolume = bidVolume + askVolume;
 
-    // Rasio bid/ask — > 1 berarti lebih banyak pembeli
+    // Rasio bid/ask | > 1 berarti lebih banyak pembeli
     const bidAskRatio = askVolume > 0 ? bidVolume / askVolume : (bidVolume > 0 ? 99 : 1);
 
-    // Deteksi bid wall — satu level yang volumenya > 40% total bid
+    // Deteksi bid wall | satu level yang volumenya > 40% total bid
     const bidWall = bidVolume > 0 ? topBids.find(([, v]) => toFloat(v) / bidVolume > 0.4) : null;
     const askWall = askVolume > 0 ? topAsks.find(([, v]) => toFloat(v) / askVolume > 0.4) : null;
 
@@ -100,10 +100,10 @@ async function getOrderbookDepth(pair, { getOrderBook } = {}) {
     let signal, advice;
     if (bidAskRatio >= 1.5) {
       signal = 'BUY_PRESSURE';
-      advice = 'Tekanan beli kuat — lebih banyak pembeli di orderbook';
+      advice = 'Tekanan beli kuat | lebih banyak pembeli di orderbook';
     } else if (bidAskRatio <= 0.67) {
       signal = 'SELL_PRESSURE';
-      advice = 'Tekanan jual kuat — lebih banyak penjual di orderbook';
+      advice = 'Tekanan jual kuat | lebih banyak penjual di orderbook';
     } else {
       signal = 'BALANCED';
       advice = 'Orderbook seimbang';
@@ -134,7 +134,7 @@ function formatSentimentForLLM(fg, ob) {
 
   if (fg) {
     lines.push(`Market Sentiment:`);
-    lines.push(`  Fear & Greed: ${fg.value}/100 — ${fg.classification} (${fg.signal})`);
+    lines.push(`  Fear & Greed: ${fg.value}/100 | ${fg.classification} (${fg.signal})`);
     lines.push(`  Trend: ${fg.trend} dari ${fg.prevValue}`);
     lines.push(`  → ${fg.advice}`);
   }
@@ -172,26 +172,41 @@ function getSentimentScore(fg, ob) {
 }
 
 // ─── BTC Funding Rate (Binance Futures) ──────────────────────────────────────
-// Cache 5 menit — funding rate berubah setiap 8 jam, tapi kita update lebih sering
+// Cache lebih panjang (30 menit) karena funding rate update setiap 8 jam.
+// Circuit breaker: kalau gagal 3x berturut, skip 1 jam (silent, hindari log spam).
 let _fundingRateCache    = null;
 let _fundingRateCachedAt = 0;
-const FUNDING_CACHE_TTL  = 300000; // 5 menit
+const FUNDING_CACHE_TTL  = 30 * 60 * 1000;       // 30 menit (was 5 menit)
+const FUNDING_TIMEOUT_MS = 6000;                  // 6 detik (was 12 detik)
+let _fundingFailCount    = 0;
+let _fundingSkipUntil    = 0;
+const FUNDING_FAIL_MAX   = 3;                     // skip setelah 3 gagal berturut
+const FUNDING_SKIP_MS    = 60 * 60 * 1000;        // skip 1 jam
 
 /**
- * Ambil funding rate BTC dari Binance Futures (public endpoint, tidak perlu API key).
- * Funding rate negatif = market terlalu short → potensi short squeeze → bullish spot.
- * Funding rate positif tinggi = pasar terlalu long → risiko long squeeze → waspada.
+ * Ambil funding rate BTC dari Binance Futures (public, no API key).
+ * Funding rate negatif: market terlalu short, potensi short squeeze, contrarian bullish.
+ * Funding rate positif tinggi: pasar terlalu long, risiko long squeeze, waspada.
+ *
+ * Reliability: Binance fapi sering tidak terjangkau dari beberapa region (geo block).
+ * Circuit breaker mencegah spam timeout 12 detik tiap screener cycle.
  *
  * @returns {{ rate, ratePercent, signal, advice } | null}
  */
 async function getBTCFundingRate() {
+  // Cache hit
   if (_fundingRateCache && Date.now() - _fundingRateCachedAt < FUNDING_CACHE_TTL) {
     return _fundingRateCache;
   }
+  // Circuit breaker active: skip silently, return cache lama bila ada
+  if (Date.now() < _fundingSkipUntil) {
+    return _fundingRateCache || null;
+  }
+
   try {
     const res = await axios.get(
       'https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT',
-      { timeout: 12000 }
+      { timeout: FUNDING_TIMEOUT_MS }
     );
     const rate = parseFloat(res.data.lastFundingRate);
     if (isNaN(rate)) throw new Error('Funding rate tidak valid');
@@ -199,34 +214,43 @@ async function getBTCFundingRate() {
     let signal, advice;
     if (rate <= -0.0003) {
       signal = 'VERY_NEGATIVE';
-      advice  = 'Funding sangat negatif — pasar terlalu short, potensi short squeeze → contrarian bullish';
+      advice = 'Funding sangat negatif: pasar terlalu short, potensi short squeeze, contrarian bullish';
     } else if (rate <= -0.0001) {
       signal = 'NEGATIVE';
-      advice  = 'Funding negatif — sentimen bearish futures, bisa jadi contrarian signal';
+      advice = 'Funding negatif: sentimen bearish futures, bisa jadi contrarian signal';
     } else if (rate < 0.0001) {
       signal = 'NEUTRAL';
-      advice  = 'Funding netral — tidak ada tekanan khusus dari futures';
+      advice = 'Funding netral: tidak ada tekanan khusus dari futures';
     } else if (rate < 0.0003) {
       signal = 'POSITIVE';
-      advice  = 'Funding positif — market long-heavy, waspadai potential long squeeze';
+      advice = 'Funding positif: market long-heavy, waspadai potential long squeeze';
     } else {
       signal = 'VERY_POSITIVE';
-      advice  = 'Funding sangat positif — pasar terlalu long, risiko dump tinggi → hindari entry';
+      advice = 'Funding sangat positif: pasar terlalu long, risiko dump tinggi, hindari entry';
     }
 
-    const result = {
+    _fundingRateCache    = {
       rate,
       ratePercent: (rate * 100).toFixed(4) + '%',
       signal,
       advice,
       cachedAt: new Date().toISOString(),
     };
-    _fundingRateCache    = result;
     _fundingRateCachedAt = Date.now();
-    return result;
+    _fundingFailCount    = 0;     // reset counter setelah sukses
+    return _fundingRateCache;
   } catch (err) {
-    logger.warn(`[sentiment] BTC funding rate gagal: ${err.message}`);
-    return null;
+    _fundingFailCount++;
+    if (_fundingFailCount === 1) {
+      // Log hanya saat fail pertama, hindari spam
+      logger.warn(`[sentiment] BTC funding rate gagal: ${err.message}`);
+    }
+    if (_fundingFailCount >= FUNDING_FAIL_MAX) {
+      _fundingSkipUntil = Date.now() + FUNDING_SKIP_MS;
+      logger.warn(`[sentiment] Funding rate ${FUNDING_FAIL_MAX}x gagal berturut, skip 1 jam ke depan (cache lama tetap dipakai)`);
+      _fundingFailCount = 0; // reset, supaya saat skip period habis bisa retry lagi
+    }
+    return _fundingRateCache || null;  // pakai cache lama kalau ada
   }
 }
 

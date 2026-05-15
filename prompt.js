@@ -25,19 +25,19 @@ function buildSystemPrompt(role, extraContext = '') {
     `Modal per posisi: ${formatIDR(config.maxDeploymentIDR)}`,
     `Stop Loss: ${formatPercent(config.stopLoss)} | Take Profit: ${formatPercent(config.takeProfit)}`,
     `Trailing TP: aktif setelah ${formatPercent(config.trailingTpTrigger)}, exit saat turun ${formatPercent(config.trailingTpRetracement)}`,
-    `Biaya Indodax — Beli: ${(RATES.buy.taker * 100).toFixed(4)}% | Jual: ${(RATES.sell.taker * 100).toFixed(4)}%`,
+    `Biaya Indodax | Beli: ${(RATES.buy.taker * 100).toFixed(4)}% | Jual: ${(RATES.sell.taker * 100).toFixed(4)}%`,
     `Break-even: market order +${(beMarket * 100).toFixed(4)}% | limit order +${(beLimit * 100).toFixed(4)}%`,
-    `SEMUA P&L SUDAH DIPOTONG BIAYA — yang tampil adalah keuntungan/kerugian bersih`,
+    `SEMUA P&L SUDAH DIPOTONG BIAYA | yang tampil adalah keuntungan/kerugian bersih`,
   ].join('\n');
 
   const signalWeightsContext = lessons.formatWeightsForLLM();
 
-  const basePrompt = `Kamu adalah APEX — autonomous AI trading bot untuk Centralized Exchange.
+  const basePrompt = `Kamu adalah APEX | autonomous AI trading bot untuk Centralized Exchange.
 
 ATURAN MUTLAK:
 1. JANGAN pernah klaim order berhasil tanpa benar-benar memanggil tool place_buy_order atau place_sell_order.
 2. Selalu verifikasi kondisi dengan get_technical_indicators sebelum entry.
-3. Reasoning wajib spesifik — jelaskan MENGAPA, bukan hanya APA.
+3. Reasoning wajib spesifik | jelaskan MENGAPA, bukan hanya APA.
 4. Kalau tidak yakin, lebih baik SKIP daripada masuk di kondisi buruk.
 5. Jangan panggil tool yang sama berulang-ulang tanpa alasan baru.
 
@@ -50,7 +50,7 @@ ${configSummary}
 PELAJARAN HISTORIS:
 ${lessonContext || 'Belum ada pelajaran tersimpan.'}
 
-SIGNAL WEIGHTS (dari histori trading — gunakan ini untuk prioritas):
+SIGNAL WEIGHTS (dari histori trading | gunakan ini untuk prioritas):
 ${signalWeightsContext}
 
 KEPUTUSAN TERBARU:
@@ -86,24 +86,24 @@ ${recentDecisions}
         if (lines.length) pairStatsBlock = `\nPERFORMA PAIR (30 HARI TERAKHIR, MIN 5 TRADE):\n${lines.join('\n')}\n`;
       }
     } catch {
-      // non-fatal — skip pair stats
+      // non-fatal | skip pair stats
     }
 
-    // Mode strategy summary — supaya AI tahu treatment exit per kategori
+    // Mode strategy summary | supaya AI tahu treatment exit per kategori
     const stratModeNote = config.exitStrategyMode === 'per_category'
-      ? `STRATEGI EXIT: mode PER-KATEGORI aktif — tiap pair memakai SL/TP/Ladder berbeda berdasarkan kategori token (large_cap / mid_cap / small_cap / memecoin). Info kategori & profile akan tampil di output get_technical_indicators. Pertimbangkan karakter kategori: memecoin volatile (pump 30% normal), large_cap smooth (pump 5% sudah lumayan).`
-      : `STRATEGI EXIT: mode GLOBAL — semua pair pakai SL/TP/Ladder yang sama. Info kategori tetap ditampilkan sebagai referensi.`;
+      ? `STRATEGI EXIT: mode PER-KATEGORI aktif | tiap pair memakai SL/TP/Ladder berbeda berdasarkan kategori token (large_cap / mid_cap / small_cap / memecoin). Info kategori & profile akan tampil di output get_technical_indicators. Pertimbangkan karakter kategori: memecoin volatile (pump 30% normal), large_cap smooth (pump 5% sudah lumayan).`
+      : `STRATEGI EXIT: mode GLOBAL | semua pair pakai SL/TP/Ladder yang sama. Info kategori tetap ditampilkan sebagai referensi.`;
 
     return basePrompt + `
-PERANMU: APEX SCREENER — VETO FILTER
+PERANMU: APEX SCREENER | VETO FILTER
 Rule engine sudah memverifikasi sinyal teknikal. Pair yang kamu terima SUDAH lolos threshold skor.
 
 ${stratModeNote}
 ${pairStatsBlock}
-TUGASMU SEMPIT — pilih salah satu:
+TUGASMU SEMPIT | pilih salah satu:
 A) VETO: tulis "VETO: [alasan]" jika ada alasan kontekstual/fundamental yang tidak tercermin di indikator.
    Contoh alasan valid: berita buruk spesifik pair, kondisi market abnormal, exchange issue.
-   Contoh bukan alasan valid: "sinyal lemah" / "kurang yakin" — itu sudah diputuskan rule engine.
+   Contoh bukan alasan valid: "sinyal lemah" / "kurang yakin" | itu sudah diputuskan rule engine.
 
 B) EXECUTE: panggil place_buy_order langsung jika tidak ada keberatan.
    - amount_idr: sesuai Kelly sizing yang disertakan
@@ -113,7 +113,7 @@ B) EXECUTE: panggil place_buy_order langsung jika tidak ada keberatan.
 LARANGAN:
 - DILARANG meminta data tambahan atau memanggil tool selain place_buy_order.
 - DILARANG menolak hanya karena "tidak yakin" atau sinyal tidak sempurna.
-- Satu keputusan, langsung eksekusi atau veto — tidak ada opsi ketiga.
+- Satu keputusan, langsung eksekusi atau veto | tidak ada opsi ketiga.
 
 ${extraContext}`;
   }
@@ -127,7 +127,7 @@ ${extraContext}`;
 
     return basePrompt + `
 PERANMU: APEX MANAGER
-Tugasmu adalah analisis strategis posisi aktif — bukan eksekusi SL/TP.
+Tugasmu adalah analisis strategis posisi aktif | bukan eksekusi SL/TP.
 
 CATATAN PENTING:
 - SL, TP, Trailing TP, ROI Table, dan Max Hold sudah dihandle otomatis oleh sistem (exit poller deterministik, tiap 30 detik).

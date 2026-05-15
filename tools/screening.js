@@ -26,7 +26,7 @@ async function getCachedFearGreed() {
   return cachedFG;
 }
 
-// ─── Bear Regime: BTC/IDR 1H MA20 vs MA50 — cache 1 jam ─────────────────────
+// ─── Bear Regime: BTC/IDR 1H MA20 vs MA50 | cache 1 jam ─────────────────────
 // Jika MA20 < MA50 → Bear Regime → blokir semua entry baru.
 
 let _bearRegimeCache   = null;
@@ -55,7 +55,7 @@ async function getBtcBearRegime() {
 
     const ma20    = closes.slice(-20).reduce((a, b) => a + b, 0) / 20;
     const ma50    = closes.slice(-50).reduce((a, b) => a + b, 0) / 50;
-    // MA50 sebelumnya (1 jam lalu) untuk cek slope — cegah false bear dari spike sesaat
+    // MA50 sebelumnya (1 jam lalu) untuk cek slope | cegah false bear dari spike sesaat
     const ma50prev = closes.slice(-51, -1).reduce((a, b) => a + b, 0) / 50;
     // Bear hanya jika MA20 < MA50 DAN MA50 sedang turun (slope negatif)
     const isBear  = ma20 < ma50 && ma50 < ma50prev;
@@ -63,13 +63,13 @@ async function getBtcBearRegime() {
     _bearRegimeCacheAt = Date.now();
     return _bearRegimeCache;
   } catch (err) {
-    logger.warn(`[screening] Bear Regime check gagal: ${err.message} — fail-open`);
+    logger.warn(`[screening] Bear Regime check gagal: ${err.message} | fail-open`);
     _bearRegimeCache = null;
     return null; // fail-open: jika fetch gagal, tidak blokir
   }
 }
 
-// CoinGecko top-250 coins by market cap — cache 1 jam
+// CoinGecko top-250 coins by market cap | cache 1 jam
 // Map: symbol lowercase → marketCapUSD
 let cachedMcap = null;
 let cachedMcapAt = 0;
@@ -120,7 +120,7 @@ async function getVolumeQuality(pair) {
   }
 }
 
-// Batch async helper — concurrency-limited untuk hindari rate limit
+// Batch async helper | concurrency-limited untuk hindari rate limit
 async function batchAsync(items, fn, concurrency = 3) {
   const results = [];
   for (let i = 0; i < items.length; i += concurrency) {
@@ -150,12 +150,12 @@ async function discoverPairs(overrides = {}) {
     }
   }
 
-  // Ambil semua ticker sekaligus — 1 request, hemat rate limit
+  // Ambil semua ticker sekaligus | 1 request, hemat rate limit
   let allTickers;
   try {
     allTickers = await getTickerAll();
   } catch (err) {
-    logger.warn(`[screening] getTickerAll gagal (${err.message}) — skip cycle ini, coba lagi berikutnya`);
+    logger.warn(`[screening] getTickerAll gagal (${err.message}) | skip cycle ini, coba lagi berikutnya`);
     return [];
   }
   if (!allTickers) return [];
@@ -193,7 +193,7 @@ async function discoverPairs(overrides = {}) {
     // Sanity: high harus >= low (data corruption guard)
     if (ticker.high < ticker.low || ticker.high <= 0) continue;
 
-    // Estimasi spread dari bid/ask ticker — hemat 1 orderbook request per pair.
+    // Estimasi spread dari bid/ask ticker | hemat 1 orderbook request per pair.
     // ticker.sell = best ask, ticker.buy = best bid.
     // sell > buy → spread normal | sell == buy → spread 0% (valid, bukan korup)
     // sell < buy → inverted book (data korup) → tetap 1.0 agar dibuang
@@ -228,9 +228,9 @@ async function getTopCandidates(limit = 5, regime1D = null) {
     getBtcBearRegime(),
   ]);
 
-  // Market health pause — skip semua entry
+  // Market health pause | skip semua entry
   if (health?.action === 'pause') {
-    logger.warn(`[screening] Market Health PAUSE (score ${health.score}/100) — skip semua entry baru`);
+    logger.warn(`[screening] Market Health PAUSE (score ${health.score}/100) | skip semua entry baru`);
     return [];
   }
 
@@ -240,12 +240,12 @@ async function getTopCandidates(limit = 5, regime1D = null) {
     if (regime1D === 'BULL') {
       logger.warn(
         `[screening] Bear Regime 1H aktif (MA20=${bearRegime.ma20.toLocaleString('id-ID')} < MA50=${bearRegime.ma50.toLocaleString('id-ID')}) ` +
-        `tapi 1D BULL — lanjut dengan selektifitas lebih tinggi`
+        `tapi 1D BULL | lanjut dengan selektifitas lebih tinggi`
       );
     } else {
       logger.warn(
-        `[screening] Bear Regime aktif — BTC MA20(${bearRegime.ma20.toLocaleString('id-ID')}) < MA50(${bearRegime.ma50.toLocaleString('id-ID')}) ` +
-        `[1D=${regime1D ?? 'UNKNOWN'}] — skip semua entry baru`
+        `[screening] Bear Regime aktif | BTC MA20(${bearRegime.ma20.toLocaleString('id-ID')}) < MA50(${bearRegime.ma50.toLocaleString('id-ID')}) ` +
+        `[1D=${regime1D ?? 'UNKNOWN'}] | skip semua entry baru`
       );
       return [];
     }
@@ -253,7 +253,7 @@ async function getTopCandidates(limit = 5, regime1D = null) {
 
   // Hard block: kalau Extreme Greed, screener berhenti
   if (fg?.signal === 'EXTREME_GREED') {
-    logger.warn('[screening] Fear & Greed EXTREME GREED — skip semua entry baru');
+    logger.warn('[screening] Fear & Greed EXTREME GREED | skip semua entry baru');
     return [];
   }
 
@@ -269,12 +269,12 @@ async function getTopCandidates(limit = 5, regime1D = null) {
 
     const volumeScore = Math.min(ticker.volume / 1000000000, 10);
     // Normalisasi dalam rentang [minVolatilityDay, maxVolatilityDay] → skor 0–10
-    // Formula lama (centered 3%, window 5%) memberi 0 untuk volatility >8% — bug.
+    // Formula lama (centered 3%, window 5%) memberi 0 untuk volatility >8% | bug.
     const volRange = config.maxVolatilityDay - config.minVolatilityDay;
     const volScore = (volatility >= config.minVolatilityDay && volatility <= config.maxVolatilityDay && volRange > 0)
       ? Math.max(0, Math.min(10, ((volatility - config.minVolatilityDay) / volRange) * 10)) : 0;
     // Momentum: seberapa jauh harga di atas midpoint harian.
-    // ticker.buy (bid) bukan reference yang tepat — spread terlalu kecil (~0.1%), selalu 0.
+    // ticker.buy (bid) bukan reference yang tepat | spread terlalu kecil (~0.1%), selalu 0.
     // Pakai midpoint (high+low)/2 sebagai referensi: bullish jika last > mid.
     const mid = (ticker.high + ticker.low) / 2;
     const priceChange = mid > 0 ? (ticker.last - mid) / mid : 0;
@@ -300,7 +300,7 @@ async function getTopCandidates(limit = 5, regime1D = null) {
       else if (fg.signal === 'GREED')   sentimentMult = 0.85;
     }
 
-    // Market cap filter — fail-open: kalau data tidak ada, tetap lolos
+    // Market cap filter | fail-open: kalau data tidak ada, tetap lolos
     const symbol = p.pair.split('/')[0].toLowerCase();
     const mcap = marketCaps[symbol] ?? null;
     let mcapReject = false;
@@ -335,7 +335,7 @@ async function getTopCandidates(limit = 5, regime1D = null) {
   const mcapRejected = scored.length - preFiltered.length;
   if (mcapRejected > 0) logger.info(`[screening] ${mcapRejected} pair ditolak market cap filter`);
 
-  // Volume quality check — batch dengan concurrency 3 untuk hindari rate limit (429)
+  // Volume quality check | batch dengan concurrency 3 untuk hindari rate limit (429)
   const buffer = preFiltered.slice(0, limit * 3);
   const qualityResults = await batchAsync(buffer, (p) => getVolumeQuality(p.pair), 3);
 
@@ -355,7 +355,7 @@ async function getTopCandidates(limit = 5, regime1D = null) {
         logger.info(`[screening] ${p.pair} ditolak: price pump +${(q.priceChange24h * 100).toFixed(1)}% (maks: ${(config.maxDailyPriceChange * 100).toFixed(0)}%)`);
         continue;
       }
-      // Minimum price change — filter pair stagnan
+      // Minimum price change | filter pair stagnan
       if (config.minPriceChangePercent > 0 && q.priceChange24h !== null && Math.abs(q.priceChange24h) < config.minPriceChangePercent) {
         logger.info(`[screening] ${p.pair} ditolak: perubahan harga ${(q.priceChange24h * 100).toFixed(2)}% terlalu kecil (min: ${(config.minPriceChangePercent * 100).toFixed(2)}%)`);
         continue;
@@ -379,13 +379,13 @@ function formatCandidatesForLLM(candidates) {
   // Tampilkan sentiment sekali di atas (sama untuk semua)
   const fg = candidates[0]?.sentiment;
   const fgLine = fg
-    ? `Market Sentiment: Fear & Greed ${fg.value}/100 — ${fg.signal} (${fg.advice})\n\n`
+    ? `Market Sentiment: Fear & Greed ${fg.value}/100 | ${fg.signal} (${fg.advice})\n\n`
     : '';
 
   // Market health warning jika cautious
   const health = candidates[0]?.marketHealth;
   const healthLine = health && health.action === 'cautious'
-    ? `⚠️ MARKET HEALTH CAUTIOUS (score ${health.score}/100) — ${health.reason}. Lebih selektif dalam entry.\n\n`
+    ? `⚠️ MARKET HEALTH CAUTIOUS (score ${health.score}/100) | ${health.reason}. Lebih selektif dalam entry.\n\n`
     : '';
 
   // Lazy require untuk hindari circular dep saat module load
@@ -402,7 +402,7 @@ function formatCandidatesForLLM(candidates) {
     const qualityLine = c.volumeSpike != null
       ? `\n   Vol spike: ${c.volumeSpike.toFixed(1)}× | Change 24h: ${c.priceChange24h != null ? (c.priceChange24h * 100).toFixed(1) + '%' : '?'}`
       : '';
-    // Kategori — pass mcap supaya unknown pair bisa auto-classify
+    // Kategori | pass mcap supaya unknown pair bisa auto-classify
     let catLine = '';
     try {
       const meta = getCategoryWithMeta(c.pair, { marketCapUSD: c.mcap });

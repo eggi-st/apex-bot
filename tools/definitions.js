@@ -116,7 +116,7 @@ const tools = [
   },
   {
     name: 'setup_grid',
-    description: 'Setup grid trading — pasang jaring order buy/sell otomatis dalam range harga. Cocok untuk market sideways.',
+    description: 'Setup grid trading | pasang jaring order buy/sell otomatis dalam range harga. Cocok untuk market sideways.',
     input_schema: {
       type: 'object',
       properties: {

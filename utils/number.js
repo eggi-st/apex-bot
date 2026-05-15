@@ -19,7 +19,7 @@ function formatIDR(amount) {
 }
 
 function formatPercent(value, decimals = 2) {
-  if (value === undefined || value === null || isNaN(value)) return '—';
+  if (value === undefined || value === null || isNaN(value)) return '|';
   return `${(value * 100).toFixed(decimals)}%`;
 }
 

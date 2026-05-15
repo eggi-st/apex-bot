@@ -154,12 +154,12 @@ function recordTradeOutcome(closedPosition) {
     takeProfit,
     entryTime,
     closedAt:    exitTime,
-    // Snapshot kondisi indikator saat entry — untuk analitik retroaktif
+    // Snapshot kondisi indikator saat entry | untuk analitik retroaktif
     // null untuk trade lama yang belum punya data ini
     indicatorSnapshot: indicatorSnapshot || null,
   };
 
-  // Simpan ke SQLite (primary) — non-blocking, tidak blok alur utama jika gagal
+  // Simpan ke SQLite (primary) | non-blocking, tidak blok alur utama jika gagal
   try { db.insertTrade(record); } catch (err) {
     logger.warn(`[lessons] SQLite insertTrade gagal (non-fatal): ${err.message}`);
   }
@@ -169,7 +169,7 @@ function recordTradeOutcome(closedPosition) {
   if (data.tradeHistory.length > 200) data.tradeHistory.splice(200);
 
   // Sinkron counter dengan SQLite (source of truth).
-  // getTradeCount() sudah include trade yang baru di-insert — tidak perlu increment manual.
+  // getTradeCount() sudah include trade yang baru di-insert | tidak perlu increment manual.
   // Fallback ke +1 hanya jika SQLite tidak tersedia.
   try {
     const sqlCount = db.getTradeCount();
@@ -183,7 +183,7 @@ function recordTradeOutcome(closedPosition) {
     generateAutoLesson(record, data);
   }
 
-  // Resolve signal weights berdasarkan outcome — gunakan data yang sama (hindari load() ganda)
+  // Resolve signal weights berdasarkan outcome | gunakan data yang sama (hindari load() ganda)
   const won = pnlPercent > 0;
   const posId = closedPosition.positionId || closedPosition.id;
   if (posId) {
@@ -201,7 +201,7 @@ function recordTradeOutcome(closedPosition) {
     try { analyzeEntryPatterns(data); } catch (err) { logger.error(`[lessons] analyzeEntryPatterns error: ${err.message}`); }
   }
 
-  // Single save di akhir — atomic write, tidak ada lost-update antar nested save
+  // Single save di akhir | atomic write, tidak ada lost-update antar nested save
   save(data);
   logger.info(`[lessons] Trade dicatat: ${pair} | ${outcome} | P&L: ${(pnlPercent * 100).toFixed(2)}%`);
 
@@ -220,13 +220,13 @@ function resolveSignalOutcomeInData(data, positionId, won) {
   delete data.signalLog[positionId];
   if (data.signalHistory.length > 500) data.signalHistory.splice(500);
 
-  // Recalculate weights — modifies data.signalWeights in-place
+  // Recalculate weights | modifies data.signalWeights in-place
   recalculateWeightsInData(data);
 }
 
 /**
  * Analisis snapshot indikator dari tradeHistory untuk menemukan pola entry.
- * Dipanggil setiap 10 trade — memodifikasi data in-place.
+ * Dipanggil setiap 10 trade | memodifikasi data in-place.
  *
  * Yang dianalisis:
  *   1. Jam WIB dengan win rate konsisten rendah → update noEntryHoursWIB
@@ -255,7 +255,7 @@ function analyzeEntryPatterns(data) {
 
   // Jam dengan >= 10 trade dan win rate < 30% → masuk no-entry window
   // Jam dengan >= 10 trade dan win rate >= 40% → keluar dari no-entry window (recovery)
-  // Minimal 10 trade untuk signifikansi statistik — 3 trade terlalu kecil (bias tinggi).
+  // Minimal 10 trade untuk signifikansi statistik | 3 trade terlalu kecil (bias tinggi).
   const badHours  = Object.entries(hourStats)
     .filter(([, s]) => s.total >= 10 && s.wins / s.total < 0.30)
     .map(([h]) => parseInt(h, 10));
@@ -307,7 +307,7 @@ function analyzeEntryPatterns(data) {
   if (bestBucket && bestWr >= 0.65) {
     const n = rsiBuckets[bestBucket].length;
     const lesson = `Pattern: Entry saat RSI ${bestBucket} memiliki win rate ${(bestWr * 100).toFixed(0)}% dari ${n} trade. Prioritaskan range ini.`;
-    // Hindari duplikasi — cek apakah lesson serupa sudah ada
+    // Hindari duplikasi | cek apakah lesson serupa sudah ada
     const isDup = (data.lessons || []).some((l) => l.content.includes(`RSI ${bestBucket}`) && l.auto);
     if (!isDup) {
       addLessonToData(data, { content: lesson, role: 'SCREENER', pinned: false });
@@ -341,10 +341,10 @@ function analyzeEntryPatterns(data) {
   }
 }
 
-// BUG-4 FIX: konstanta dideklarasikan di sini — sebelum recalculateWeightsInData
+// BUG-4 FIX: konstanta dideklarasikan di sini | sebelum recalculateWeightsInData
 // yang pertama kali menggunakannya. Sebelumnya ada di bawah (~50 baris kemudian)
 // sehingga dalam urutan source, fungsi mendahului konstanta yang digunakan.
-// Sinyal yang dilacak — harus di-record saat entry
+// Sinyal yang dilacak | harus di-record saat entry
 const TRACKED_SIGNALS = ['rsi_oversold', 'volume_above_ma', 'ma_bullish', 'bb_lower_touch', 'macd_bullish', 'fear_greed_low', 'orderbook_buy_pressure', 'tf4h_bullish', 'tf4h_bearish', 'tf4h_oversold'];
 const WEIGHT_MIN    = 0.3;
 const WEIGHT_MAX    = 2.5;
@@ -376,12 +376,12 @@ function generateAutoLesson(trade, data) {
   let content = '';
 
   if (trade.outcome === 'GREAT') {
-    content = `PREFER: ${trade.pair} dengan strategi ${trade.strategy} — menghasilkan +${(trade.pnlPercent * 100).toFixed(1)}% dalam ${trade.holdHours.toFixed(1)} jam.`;
+    content = `PREFER: ${trade.pair} dengan strategi ${trade.strategy} | menghasilkan +${(trade.pnlPercent * 100).toFixed(1)}% dalam ${trade.holdHours.toFixed(1)} jam.`;
     addLessonToData(data, { content, role: 'SCREENER', pinned: false });
   }
 
   if (trade.outcome === 'BAD') {
-    content = `AVOID: ${trade.pair} dengan strategi ${trade.strategy} — menghasilkan ${(trade.pnlPercent * 100).toFixed(1)}% dalam ${trade.holdHours.toFixed(1)} jam. Evaluasi ulang kondisi entry.`;
+    content = `AVOID: ${trade.pair} dengan strategi ${trade.strategy} | menghasilkan ${(trade.pnlPercent * 100).toFixed(1)}% dalam ${trade.holdHours.toFixed(1)} jam. Evaluasi ulang kondisi entry.`;
     addLessonToData(data, { content, role: 'SCREENER', pinned: false });
   }
 }
@@ -415,9 +415,9 @@ function evolveThresholds(data) {
 
   // BUG-M3 FIX: threshold bisa naik (saat banyak loss) DAN turun (saat win rate pulih).
   // Ini mencegah bot makin konservatif tanpa batas setelah periode drawdown.
-  // userBase HARUS konstanta — jika pakai Math.max(BASE, current), maka saat current sudah
+  // userBase HARUS konstanta | jika pakai Math.max(BASE, current), maka saat current sudah
   // naik ke 760M, userBase=760M dan cek recovery (current > userBase*1.1) selalu FALSE.
-  const BASE_VOLUME = 500000000; // 500 juta IDR — floor dari user-config default
+  const BASE_VOLUME = 500000000; // 500 juta IDR | floor dari user-config default
   const userBase    = BASE_VOLUME;
 
   if (lossRate > 0.5) {
@@ -452,7 +452,7 @@ function evolveThresholds(data) {
     : 0;
 
   if (avgLossHold < 2 && (winners.length === 0 || avgWinHold > avgLossHold * 2)) {
-    const lesson = `Hindari exit terlalu cepat — rata-rata loss terjadi dalam ${avgLossHold.toFixed(1)} jam, sedangkan winner butuh ${avgWinHold.toFixed(1)} jam.`;
+    const lesson = `Hindari exit terlalu cepat | rata-rata loss terjadi dalam ${avgLossHold.toFixed(1)} jam, sedangkan winner butuh ${avgWinHold.toFixed(1)} jam.`;
     addLessonToData(data, { content: lesson, role: 'MANAGER', pinned: true });
     changes.push('Tambah lesson: hindari exit terlalu cepat');
   }
@@ -464,8 +464,8 @@ function evolveThresholds(data) {
 
 // ─── Darwinian Signal Weighting ──────────────────────────────────────────────
 // TRACKED_SIGNALS / WEIGHT_MIN / WEIGHT_MAX / LOOKBACK_DAYS dideklarasikan lebih
-// atas (sebelum recalculateWeightsInData) — BUG-4 FIX.
-// recalculateWeights (standalone, call save() sendiri) dihapus — BUG-11 FIX:
+// atas (sebelum recalculateWeightsInData) | BUG-4 FIX.
+// recalculateWeights (standalone, call save() sendiri) dihapus | BUG-11 FIX:
 // dead code yang tidak pernah dipanggil + path save berbeda dari recalculateWeightsInData.
 
 function recordSignalsAtEntry(positionId, signals = []) {
@@ -501,7 +501,7 @@ function formatWeightsForLLM() {
 function getStats({ since = null } = {}) {
   _ensureMigration();
 
-  // Coba SQLite dulu — jauh lebih cepat untuk dataset besar
+  // Coba SQLite dulu | jauh lebih cepat untuk dataset besar
   const sqlStats = db.getTradeStats({ since });
   const data = load(); // masih dibutuhkan untuk lessonCount
 
@@ -586,7 +586,7 @@ function getPairStats() {
   })).sort((a, b) => b.total - a.total);
 }
 
-// Pair stats rolling window — hanya trade dalam windowDays hari terakhir.
+// Pair stats rolling window | hanya trade dalam windowDays hari terakhir.
 // Digunakan di system prompt agar LLM tidak menghukum pair berdasarkan data basi.
 function getPairStatsRecent(windowDays = 30) {
   _ensureMigration();
@@ -647,7 +647,7 @@ function getAutoBlacklist(minTrades = 5, maxWinRate = 0.25) {
 function getTradeHistory(limit = 200, { offset = 0, pair = null, outcome = null, since = null } = {}) {
   _ensureMigration();
 
-  // Coba SQLite dulu — support filtering + offset
+  // Coba SQLite dulu | support filtering + offset
   const sqlRows = db.getTrades({ limit, offset, pair, outcome, since });
   if (sqlRows && sqlRows.length > 0) {
     // Normalize snake_case → camelCase untuk kompatibilitas
@@ -668,7 +668,7 @@ function getTradeHistory(limit = 200, { offset = 0, pair = null, outcome = null,
     }));
   }
 
-  // Fallback ke JSON — apply same filters as SQLite version
+  // Fallback ke JSON | apply same filters as SQLite version
   const data = load();
   let history = data.tradeHistory || [];
   if (pair)    history = history.filter((t) => t.pair === pair);
@@ -679,7 +679,7 @@ function getTradeHistory(limit = 200, { offset = 0, pair = null, outcome = null,
 
 /**
  * Hitung total trade history (untuk pagination metadata).
- * Cepat — pakai SQL COUNT, no row scan.
+ * Cepat | pakai SQL COUNT, no row scan.
  */
 function getTradeHistoryCount({ pair = null, outcome = null, since = null } = {}) {
   _ensureMigration();
@@ -744,7 +744,7 @@ function cleanupLessons() {
     const pnl    = s ? s.totalPnlIDR : 0;
 
     if (!s || s.total < 3) {
-      // Data belum cukup — hapus keduanya
+      // Data belum cukup | hapus keduanya
       [...avIdxs, ...prIdxs].forEach(i => toRemove.add(i));
       changes.push(`${pair}: hapus AVOID+PREFER (trade < 3, belum cukup data)`);
     } else if (wr < 0.45 || pnl < 0) {
@@ -758,7 +758,7 @@ function cleanupLessons() {
       prIdxs.slice(1).forEach(i => toRemove.add(i));
       changes.push(`${pair}: hapus AVOID (WR ${(wr*100).toFixed(0)}%, PnL ${pnl.toFixed(0)})`);
     } else {
-      // Borderline — hapus semua, biarkan bot tulis ulang setelah lebih banyak data
+      // Borderline | hapus semua, biarkan bot tulis ulang setelah lebih banyak data
       [...avIdxs, ...prIdxs].forEach(i => toRemove.add(i));
       changes.push(`${pair}: hapus AVOID+PREFER (borderline WR ${(wr*100).toFixed(0)}%)`);
     }
@@ -785,7 +785,7 @@ function cleanupLessons() {
   if (toRemove.size > 0) {
     data.lessons = lessons.filter((_, i) => !toRemove.has(i));
     save(data);
-    logger.info(`[lessons] cleanupLessons: hapus ${toRemove.size} lesson — ${changes.join(' | ')}`);
+    logger.info(`[lessons] cleanupLessons: hapus ${toRemove.size} lesson | ${changes.join(' | ')}`);
   } else {
     logger.info('[lessons] cleanupLessons: tidak ada yang perlu dibersihkan');
   }
@@ -858,7 +858,7 @@ function learnFromBacktest(btTrades, { pair, stats }) {
     const wr       = realTrades.length ? (realTrades.filter((t) => t.pnlPct > 0).length / realTrades.length * 100).toFixed(0) : 0;
     const totalPnl = realTrades.reduce((s, t) => s + t.pnlPct, 0).toFixed(1);
     const content  = `Backtest ${pair} ${stats.tf} ${stats.days}d (SL ${stats.sl}% TP ${stats.tp}% minScore ${stats.minScore}): ${realTrades.length} trade, win rate ${wr}%, total P&L ${totalPnl > 0 ? '+' : ''}${totalPnl}%.`;
-    // Cegah duplikasi — cek apakah ringkasan pair+tf+days sudah ada
+    // Cegah duplikasi | cek apakah ringkasan pair+tf+days sudah ada
     const dupKey = `Backtest ${pair} ${stats.tf} ${stats.days}d`;
     const isDup  = (data.lessons || []).some((l) => l.auto && l.content.startsWith(dupKey));
     if (!isDup) {

@@ -1,13 +1,13 @@
 'use strict';
 
 /**
- * utils/category.js — Pair categorization helper.
+ * utils/category.js | Pair categorization helper.
  *
  * Tiga layer resolution (priority desc):
- *   1. Manual mapping       data/pair-categories.json       — source of truth
- *   2. Auto-classified file data/pair-categories-auto.json  — hasil bg job
- *   3. Live multi-signal    autoCategorize.classify()       — best-effort
- *   4. Fallback             'mid_cap'                       — aman
+ *   1. Manual mapping       data/pair-categories.json       | source of truth
+ *   2. Auto-classified file data/pair-categories-auto.json  | hasil bg job
+ *   3. Live multi-signal    autoCategorize.classify()       | best-effort
+ *   4. Fallback             'mid_cap'                       | aman
  *
  * Background job (bot/categoryDiscovery.js) update pair-categories-auto.json
  * harian: untuk semua pair Indodax yang tidak ada di manual file, hitung
@@ -16,7 +16,7 @@
  * Pair yang masuk fallback di-LOG + di-PERSIST ke data/unmapped-pairs.json
  * untuk review periodik. Telegram notifikasi dikirim sekali per pair baru.
  *
- * Update manual: edit data/pair-categories.json langsung — perubahan
+ * Update manual: edit data/pair-categories.json langsung | perubahan
  * langsung terbaca karena di-load setiap call (cached 60 detik).
  */
 
@@ -35,9 +35,9 @@ let _cache = null;
 let _cacheAt = 0;
 let _autoCache = null;
 let _autoCacheAt = 0;
-const CACHE_TTL_MS = 60_000; // 1 menit — manual edit ke JSON langsung terbaca cepat
+const CACHE_TTL_MS = 60_000; // 1 menit | manual edit ke JSON langsung terbaca cepat
 
-// In-memory set pair yang sudah di-warn — hindari spam log dalam 1 sesi
+// In-memory set pair yang sudah di-warn | hindari spam log dalam 1 sesi
 const _warnedUnmapped = new Set();
 
 // Optional notifier dependency injection (telegram). Di-set dari startup/scheduler.
@@ -62,20 +62,20 @@ function _loadCategories() {
     _cacheAt = Date.now();
     return map;
   } catch (err) {
-    logger.warn(`[category] Gagal load pair-categories.json: ${err.message} — pakai fallback`);
+    logger.warn(`[category] Gagal load pair-categories.json: ${err.message} | pakai fallback`);
     _cache = {};
     _cacheAt = Date.now();
     return _cache;
   }
 }
 
-// Auto-classifier — wrapped untuk backward compat (test masih reference fungsi ini).
+// Auto-classifier | wrapped untuk backward compat (test masih reference fungsi ini).
 // Implementasi pindah ke utils/autoCategorize.js untuk modularisasi.
 const { classifyByMarketCap: _classifyMcap, classify: _classifyMulti } =
   require('./autoCategorize');
 
 /**
- * Auto-classify by market cap saja — lightweight legacy helper.
+ * Auto-classify by market cap saja | lightweight legacy helper.
  * Untuk classifier penuh (multi-signal), pakai utils/autoCategorize.classify().
  */
 function classifyByMarketCap(marketCapUSD) {
@@ -194,7 +194,7 @@ function getCategoryWithMeta(pair, opts = {}) {
 }
 
 /**
- * Convenience wrapper — return string kategori saja (backward compatible).
+ * Convenience wrapper | return string kategori saja (backward compatible).
  * @param {string} pair
  * @param {object} [opts] - sama dengan getCategoryWithMeta
  */
@@ -218,7 +218,7 @@ function _trackUnmapped(pair, assignedCategory, marketCapUSD) {
     ? `mcap $${(marketCapUSD / 1e6).toFixed(1)}M`
     : 'mcap tidak tersedia';
   logger.warn(
-    `[category] Pair ${pair} belum di-mapping manual — assigned '${assignedCategory}' (${info.source}, ${mcapStr}). ` +
+    `[category] Pair ${pair} belum di-mapping manual | assigned '${assignedCategory}' (${info.source}, ${mcapStr}). ` +
     `Edit data/pair-categories.json untuk override.`
   );
 
@@ -248,7 +248,7 @@ function listUnmappedPairs() {
 }
 
 /**
- * Hapus pair dari unmapped list — dipanggil saat user sudah add ke manual mapping.
+ * Hapus pair dari unmapped list | dipanggil saat user sudah add ke manual mapping.
  * (Optional helper untuk maintenance script.)
  */
 function clearUnmapped(pair) {

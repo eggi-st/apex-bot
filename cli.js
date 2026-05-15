@@ -33,7 +33,7 @@ const COMMANDS = {
   ask:      'Kirim perintah bebas ke GENERAL agent',
   history:  'Lihat decision log terakhir',
   stats:    'Statistik trading (win rate, P&L, dll)',
-  insights: 'Analisis pola entry dari histori — jam terbaik, RSI optimal, dll',
+  insights: 'Analisis pola entry dari histori | jam terbaik, RSI optimal, dll',
   lessons:  'Lihat semua lessons tersimpan',
   config:   'Lihat atau ubah konfigurasi',
   pairs:    'Scan pasangan trading yang tersedia',
@@ -219,11 +219,11 @@ async function cmdHistory(countStr) {
   const decisions = getRecentDecisions(count);
   if (!decisions.length) { print('Belum ada keputusan tercatat.'); return; }
 
-  // Lazy-load category helper — supaya tidak crash kalau modulnya bermasalah
+  // Lazy-load category helper | supaya tidak crash kalau modulnya bermasalah
   let getCategory = () => null;
   try { getCategory = require('./utils/category').getCategory; } catch {}
 
-  // Color map per kategori — konsisten dengan apex status
+  // Color map per kategori | konsisten dengan apex status
   const catColor = (cat) =>
       cat === 'memecoin'  ? C.magenta
     : cat === 'large_cap' ? C.blue
@@ -234,7 +234,7 @@ async function cmdHistory(countStr) {
   for (const d of decisions) {
     const icon = d.action === 'buy' ? `${C.green}[B]${C.reset}` : d.action === 'sell' ? `${C.red}[S]${C.reset}` : `${C.dim}[-]${C.reset}`;
 
-    // Badge kategori — surface visual cepat saat scan history banyak entry
+    // Badge kategori | surface visual cepat saat scan history banyak entry
     let catBadge = '';
     if (d.pair) {
       const cat = getCategory(d.pair);
@@ -278,7 +278,7 @@ async function cmdInsights() {
 
   print(`${C.dim}Sampel: ${analytics.sampleSize} trade dengan snapshot indikator${C.reset}\n`);
 
-  const wr = (s) => s.total > 0 ? `${(s.wins / s.total * 100).toFixed(0)}%` : '—';
+  const wr = (s) => s.total > 0 ? `${(s.wins / s.total * 100).toFixed(0)}%` : '|';
   const bar = (s) => {
     const pct = s.total > 0 ? s.wins / s.total : 0;
     const filled = Math.round(pct * 10);
@@ -346,7 +346,7 @@ async function cmdLessons(filter) {
       (l.content || '').toLowerCase().includes(f) ||
       (l.role || '').toLowerCase() === f
     );
-    print(`Filter: "${filter}" — ${lessons.length} hasil\n`);
+    print(`Filter: "${filter}" | ${lessons.length} hasil\n`);
   }
 
   if (!lessons.length) { print('Belum ada lessons.'); return; }
@@ -354,7 +354,7 @@ async function cmdLessons(filter) {
   for (const l of lessons) {
     const pin = l.pinned ? `${C.yellow}*${C.reset} ` : '  ';
     print(`${pin} [${l.role.padEnd(8)}] ${l.content}`);
-    print(`      Dibuat: ${(l.createdAt || '').slice(0, 10) || '—'} | Dipakai: ${l.useCount || 0}x`);
+    print(`      Dibuat: ${(l.createdAt || '').slice(0, 10) || '|'} | Dipakai: ${l.useCount || 0}x`);
     print('');
   }
 }
@@ -416,7 +416,7 @@ async function cmdConfig(key, value) {
           if (val.length === 0) {
             display = `${C.dim}(kosong)${C.reset}`;
           } else if (typeof val[0] === 'object') {
-            // Array of arrays/objects (mis. correlationGroups, roiTable) — ringkas
+            // Array of arrays/objects (mis. correlationGroups, roiTable) | ringkas
             const json = JSON.stringify(val);
             display = `${C.dim}${json.length > 70 ? json.slice(0, 67) + '...' : json}${C.reset}`;
           } else {
@@ -429,7 +429,7 @@ async function cmdConfig(key, value) {
         } else if (pctKeys.includes(k)) {
           display = formatPercent(val);
         } else {
-          display = String(val ?? '—');
+          display = String(val ?? '|');
         }
         print(`    ${C.dim}${k.padEnd(32)}${C.reset}${C.white}${display}${C.reset}`);
       }
@@ -588,7 +588,7 @@ async function cmdSell(pair) {
     print('Posisi aktif:');
     positions.forEach((p, i) => {
       const pnlSign = p.pnlPercent >= 0 ? '+' : '';
-      print(`  ${i + 1}. ${p.pair} — P&L: ${pnlSign}${formatPercent(p.pnlPercent)}`);
+      print(`  ${i + 1}. ${p.pair} | P&L: ${pnlSign}${formatPercent(p.pnlPercent)}`);
     });
     print('');
     print('Usage: apex sell <PAIR>\nContoh: apex sell SOL/IDR');
@@ -618,7 +618,7 @@ async function cmdSell(pair) {
     const { getTicker } = require('./tools/exchange');
     const ticker = await getTicker(pair);
     if (!pos.entryPrice || pos.entryPrice <= 0) {
-      print('[ERR] Harga entry tidak valid — tidak bisa hitung P&L.');
+      print('[ERR] Harga entry tidak valid | tidak bisa hitung P&L.');
       return;
     }
     // Hitung P&L dengan fee (fee-adjusted) menggunakan harga live
@@ -728,7 +728,7 @@ async function cmdRun() {
     }
   };
 
-  // Semua input masuk sini — termasuk jawaban untuk askConfirm/askInput
+  // Semua input masuk sini | termasuk jawaban untuk askConfirm/askInput
   _runRl.on('line', (rawInput) => {
     const input = rawInput.replace(/\x1b\[200~/g, '').replace(/\x1b\[201~/g, '').trim();
 
@@ -749,7 +749,7 @@ async function cmdRun() {
     }
 
     if (isProcessing) {
-      print(`${C.dim}  [!] Bot sedang memproses — coba lagi setelah selesai${C.reset}`);
+      print(`${C.dim}  [!] Bot sedang memproses | coba lagi setelah selesai${C.reset}`);
       doPrompt();
       return;
     }
@@ -797,7 +797,7 @@ function printRunHelp() {
     ['sell <pair>',       'Jual posisi aktif dengan konfirmasi'],
     ['history [n]',       'Decision log (default: 10 terakhir)'],
     ['stats',             'Win rate, total P&L, lessons tersimpan'],
-    ['insights',          'Analisis pola entry — RSI, jam, MA, Fear&Greed'],
+    ['insights',          'Analisis pola entry | RSI, jam, MA, Fear&Greed'],
     ['lessons [filter]',  'Semua lessons yang tersimpan'],
     ['config [key] [v]',  'Lihat atau ubah konfigurasi'],
     ['category <sub>',    'Manage pair categories (list/add/auto/discover/...)'],
@@ -816,11 +816,11 @@ function printRunHelp() {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-// Shared readline instance saat di dalam cmdRun — mencegah konflik multiple rl pada stdin
+// Shared readline instance saat di dalam cmdRun | mencegah konflik multiple rl pada stdin
 let _runRl = null;
-// Current prompt string in run mode — used by print() to redraw after output
+// Current prompt string in run mode | used by print() to redraw after output
 let _runPrompt = '';
-// Resolver aktif dari askConfirm/askInput — intercept baris berikutnya dari rl.on('line')
+// Resolver aktif dari askConfirm/askInput | intercept baris berikutnya dari rl.on('line')
 let _lineResolver = null;
 
 function printHeader(title) {
@@ -849,7 +849,7 @@ function print(msg = '') {
   }
 }
 
-// Tanya yes/no — dalam REPL mode, intercept line berikutnya via _lineResolver
+// Tanya yes/no | dalam REPL mode, intercept line berikutnya via _lineResolver
 async function askConfirm(question) {
   if (_runRl) {
     process.stdout.write(question + ' ');
@@ -861,7 +861,7 @@ async function askConfirm(question) {
   return answer === 'y' || answer === 'yes';
 }
 
-// Input teks bebas — dalam REPL mode, intercept line berikutnya via _lineResolver
+// Input teks bebas | dalam REPL mode, intercept line berikutnya via _lineResolver
 async function askInput(question) {
   if (_runRl) {
     process.stdout.write(question);
@@ -916,8 +916,8 @@ function printHelp() {
     {
       title: 'Manajemen',
       items: [
-        ['category <sub>',   'Pair categories — list, add, remove, auto, discover, unmapped, digest'],
-        ['equity [sub]',     'Equity Curve Protection — status (default), reset'],
+        ['category <sub>',   'Pair categories | list, add, remove, auto, discover, unmapped, digest'],
+        ['equity [sub]',     'Equity Curve Protection | status (default), reset'],
       ],
     },
     {
@@ -990,13 +990,13 @@ async function cmdCategory(sub, arg1, arg2) {
 
   if (!sub || sub === 'help') {
     printHeader('CATEGORY MANAGEMENT');
-    print(`  ${C.cyan}apex category list${C.reset}              ${C.dim}— tampilkan semua pair + kategori${C.reset}`);
-    print(`  ${C.cyan}apex category add <pair> <cat>${C.reset}   ${C.dim}— tambah ke manual mapping${C.reset}`);
-    print(`  ${C.cyan}apex category remove <pair>${C.reset}      ${C.dim}— hapus dari manual mapping${C.reset}`);
-    print(`  ${C.cyan}apex category auto${C.reset}               ${C.dim}— tampilkan auto-classified pairs${C.reset}`);
-    print(`  ${C.cyan}apex category discover${C.reset}           ${C.dim}— trigger discovery job sekarang${C.reset}`);
-    print(`  ${C.cyan}apex category unmapped${C.reset}           ${C.dim}— tampilkan pair yang masih fallback${C.reset}`);
-    print(`  ${C.cyan}apex category digest${C.reset}             ${C.dim}— preview weekly digest${C.reset}`);
+    print(`  ${C.cyan}apex category list${C.reset}              ${C.dim}| tampilkan semua pair + kategori${C.reset}`);
+    print(`  ${C.cyan}apex category add <pair> <cat>${C.reset}   ${C.dim}| tambah ke manual mapping${C.reset}`);
+    print(`  ${C.cyan}apex category remove <pair>${C.reset}      ${C.dim}| hapus dari manual mapping${C.reset}`);
+    print(`  ${C.cyan}apex category auto${C.reset}               ${C.dim}| tampilkan auto-classified pairs${C.reset}`);
+    print(`  ${C.cyan}apex category discover${C.reset}           ${C.dim}| trigger discovery job sekarang${C.reset}`);
+    print(`  ${C.cyan}apex category unmapped${C.reset}           ${C.dim}| tampilkan pair yang masih fallback${C.reset}`);
+    print(`  ${C.cyan}apex category digest${C.reset}             ${C.dim}| preview weekly digest${C.reset}`);
     print('');
     print(`  ${C.dim}Kategori valid: large_cap, mid_cap, small_cap, memecoin${C.reset}`);
     return;
@@ -1135,7 +1135,7 @@ async function cmdEquity(sub) {
       print(`  Drawdown sekarang    ${ddColor}${drawdown.toFixed(2)}%${C.reset}`);
       if (drawdown >= limit * 100) {
         print('');
-        print(`  ${C.red}⚠ Protection AKTIF — entry baru diblokir.${C.reset}`);
+        print(`  ${C.red}⚠ Protection AKTIF | entry baru diblokir.${C.reset}`);
         print(`  ${C.dim}Reset peak: apex equity reset${C.reset}`);
         print(`  ${C.dim}Atau tunggu equity recover di atas trigger.${C.reset}`);
       } else {
@@ -1169,9 +1169,9 @@ async function cmdEquity(sub) {
 
   if (sub === 'help') {
     printHeader('EQUITY MANAGEMENT');
-    print(`  ${C.cyan}apex equity${C.reset}            ${C.dim}— tampilkan status protection${C.reset}`);
-    print(`  ${C.cyan}apex equity status${C.reset}     ${C.dim}— sama dengan di atas${C.reset}`);
-    print(`  ${C.cyan}apex equity reset${C.reset}      ${C.dim}— reset peak ke equity sekarang (recover dari trigger)${C.reset}`);
+    print(`  ${C.cyan}apex equity${C.reset}            ${C.dim}| tampilkan status protection${C.reset}`);
+    print(`  ${C.cyan}apex equity status${C.reset}     ${C.dim}| sama dengan di atas${C.reset}`);
+    print(`  ${C.cyan}apex equity reset${C.reset}      ${C.dim}| reset peak ke equity sekarang (recover dari trigger)${C.reset}`);
     return;
   }
 

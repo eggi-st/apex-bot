@@ -132,17 +132,17 @@ if (require.main === module) {
   let anyMigrated = false;
   for (const [file, result] of Object.entries(results)) {
     if (result.skipped) {
-      console.log(`  ⏭  ${file} — dilewati (${result.reason || 'tidak perlu'})`);
+      console.log(`  ⏭  ${file} | dilewati (${result.reason || 'tidak perlu'})`);
     } else if (result.upToDate) {
-      console.log(`  ✅ ${file} — sudah versi terbaru (v${result.version})`);
+      console.log(`  ✅ ${file} | sudah versi terbaru (v${result.version})`);
     } else if (result.error) {
-      console.log(`  ❌ ${file} — ERROR: ${result.error}`);
+      console.log(`  ❌ ${file} | ERROR: ${result.error}`);
       if (result.applied?.length) {
         result.applied.forEach((a) => console.log(`       ✓ ${a}`));
       }
     } else {
       anyMigrated = true;
-      console.log(`  🔄 ${file} — dimigrasikan ke v${result.newVersion}:`);
+      console.log(`  🔄 ${file} | dimigrasikan ke v${result.newVersion}:`);
       result.applied.forEach((a) => console.log(`       ✓ ${a}`));
     }
   }

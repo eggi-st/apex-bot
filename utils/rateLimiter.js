@@ -1,5 +1,5 @@
 /**
- * Token Bucket Rate Limiter — throttle semua HTTP call ke Indodax API.
+ * Token Bucket Rate Limiter | throttle semua HTTP call ke Indodax API.
  *
  * Kapasitas berdasarkan observasi empiris Indodax:
  *   Public API  (ticker, OHLCV, orderbook) : ~3 req/detik, burst 10
@@ -57,7 +57,7 @@ class TokenBucket {
     this.lastRefill = now;
   }
 
-  /** Status saat ini — untuk logging / health check */
+  /** Status saat ini | untuk logging / health check */
   status() {
     this._refill();
     return {

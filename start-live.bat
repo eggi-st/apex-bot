@@ -1,6 +1,6 @@
 @echo off
 REM ============================================================
-REM  APEX Bot — LIVE TRADING mode (UANG REAL)
+REM  APEX Bot | LIVE TRADING mode (UANG REAL)
 REM  Web UI + Bot Scheduler aktif
 REM ============================================================
 setlocal
@@ -12,7 +12,7 @@ echo ==========================================
 echo  !! APEX Bot - LIVE TRADING MODE !!
 echo ==========================================
 echo  Folder: %CD%
-echo  Mode  : UANG REAL — order akan eksekusi ke Indodax
+echo  Mode  : UANG REAL | order akan eksekusi ke Indodax
 echo  Web   : http://localhost:3000
 echo.
 echo  Pastikan:
@@ -30,11 +30,11 @@ if /I not "%CONFIRM%"=="LIVE" (
     exit /b 0
 )
 
-REM Cegah double-start — kill node process lama bila ada
+REM Cegah double-start | kill node process lama bila ada
 tasklist /FI "IMAGENAME eq node.exe" 2>NUL | find /I "node.exe" >NUL
 if not errorlevel 1 (
     echo.
-    echo [!] Ada proses node.exe berjalan — auto-kill dulu untuk cegah double bot
+    echo [!] Ada proses node.exe berjalan | auto-kill dulu untuk cegah double bot
     taskkill /F /IM node.exe >NUL 2>&1
     timeout /t 2 /nobreak >NUL
     echo [OK] Process lama dibersihkan

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * bot/categoryDiscovery.js — Background category discovery & classification.
+ * bot/categoryDiscovery.js | Background category discovery & classification.
  *
  * Daily job: untuk setiap pair IDR di Indodax yang TIDAK ada di manual mapping,
  * hitung classification multi-signal (mcap + ATR + name pattern) lalu persist
@@ -28,7 +28,7 @@ const {
 } = require('../utils/category');
 const autoCat = require('../utils/autoCategorize');
 
-const RECLASSIFY_AGE_MS = 30 * 24 * 3600 * 1000; // 30 hari — entries lebih lama di-recompute
+const RECLASSIFY_AGE_MS = 30 * 24 * 3600 * 1000; // 30 hari | entries lebih lama di-recompute
 const PAIR_BATCH_LIMIT  = 50;  // max pair di-classify per run (rate limit safety)
 const ATR_CONCURRENCY   = 3;   // parallel fetch OHLCV agar tidak burst rate limit
 
@@ -45,7 +45,7 @@ async function _computeAtrPercent(pair) {
     const candles = await getOHLCV(pair, '1h', 50);
     if (!candles || candles.length < 15) return null;
 
-    // Simple ATR(14) — sum of true ranges / 14
+    // Simple ATR(14) | sum of true ranges / 14
     const trs = [];
     for (let i = 1; i < candles.length; i++) {
       const c = candles[i], prev = candles[i - 1];
@@ -118,7 +118,7 @@ async function discoverAndClassify() {
     return { classified: 0, skipped: 0, errors: 1 };
   }
 
-  // 2. Filter — skip manual & skip auto-fresh
+  // 2. Filter | skip manual & skip auto-fresh
   const manualPairs = new Set(listCategorizedPairs());
   const { writeAutoCategories: _w, ...rest } = require('../utils/category');
   // load existing auto entries
@@ -158,7 +158,7 @@ async function discoverAndClassify() {
   try {
     mcapMap = await getCoinMarketCaps();
   } catch (err) {
-    logger.warn(`[categoryDiscovery] Mcap fetch gagal: ${err.message} — lanjut tanpa mcap`);
+    logger.warn(`[categoryDiscovery] Mcap fetch gagal: ${err.message} | lanjut tanpa mcap`);
   }
 
   // 4. Classify per pair

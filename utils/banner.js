@@ -46,7 +46,7 @@ function printBanner(subtitle, rows) {
 }
 
 // ─── ASCII Logo ───────────────────────────────────────────────────────────────
-// 3D low-poly diamond gem — rendered dengan ANSI colors.
+// 3D low-poly diamond gem | rendered dengan ANSI colors.
 // Upper half: bright cyan edges + dark blue surface
 // Center equator: bright line (hottest edge / fault line)
 // Lower half: darker surface (shadow side)
@@ -54,23 +54,23 @@ function printBanner(subtitle, rows) {
 // Tip bawah: dim bottom vertex
 
 function printLogo() {
-  const w  = '\x1b[97m';  // bright white  — beam & apex
-  const c  = '\x1b[96m';  // bright cyan   — edges / glow cracks
-  const b  = '\x1b[94m';  // blue          — upper surface shading
-  const dk = '\x1b[90m';  // dark gray     — lower surface / shadow
+  const w  = '\x1b[97m';  // bright white  | beam & apex
+  const c  = '\x1b[96m';  // bright cyan   | edges / glow cracks
+  const b  = '\x1b[94m';  // blue          | upper surface shading
+  const dk = '\x1b[90m';  // dark gray     | lower surface / shadow
   const r  = '\x1b[0m';   // reset
   const o  = (s = '') => process.stdout.write(s + '\n');
 
-  //        ←—— 10 spaces to center ——→
+  //        ←|| 10 spaces to center ||→
   o(`          ${w}│${r}`);               // laser beam
   o(`         ${c}·${w}│${c}·${r}`);      // beam glow halo
   o(`          ${w}◆${r}`);               // apex tip (bright white diamond)
   o(`         ${c}╱${w}│${c}╲${r}`);      // very tip facets
-  o(`        ${c}╱${b}░${w}│${b}░${c}╲${r}`);    // upper facets — light surface
+  o(`        ${c}╱${b}░${w}│${b}░${c}╲${r}`);    // upper facets | light surface
   o(`       ${c}╱${b}░░${w}│${b}░░${c}╲${r}`);   // upper facets wider
   o(`      ${c}╱${b}░░░${w}│${b}░░░${c}╲${r}`);  // upper facets widest
-  o(`     ${c}╱════${w}╪${c}════╲${r}`);  // equator — hottest fault line
-  o(`      ${c}╲${dk}▒▒▒${c}│${dk}▒▒▒${c}╱${r}`); // lower facets — shadow
+  o(`     ${c}╱════${w}╪${c}════╲${r}`);  // equator | hottest fault line
+  o(`      ${c}╲${dk}▒▒▒${c}│${dk}▒▒▒${c}╱${r}`); // lower facets | shadow
   o(`       ${c}╲${dk}▒▒${c}│${dk}▒▒${c}╱${r}`);  // lower facets narrower
   o(`        ${c}╲${dk}▒${c}│${dk}▒${c}╱${r}`);   // lower facets narrowest
   o(`         ${c}╲${dk}│${c}╱${r}`);     // bottom point approach

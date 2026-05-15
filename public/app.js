@@ -32,7 +32,7 @@ async function checkAuth() {
   if (sessionStorage.getItem('apex_auth')) return; // sudah ada
   // Coba tanpa auth dulu (server mungkin tidak pakai password)
   const res = await fetch('/api/status').catch(() => ({ status: 0 }));
-  if (res.status === 0) return; // server tidak terjangkau — jangan paksa login
+  if (res.status === 0) return; // server tidak terjangkau | jangan paksa login
   if (res.status !== 401) return; // tidak perlu login
   document.getElementById('login-overlay').classList.remove('hidden');
 }
@@ -104,7 +104,7 @@ function updateConnectionBanner() {
     banner.style.color = '#fca5a5';
     banner.style.borderBottom = '1px solid #7f1d1d';
     icon.textContent    = '✕';
-    msg.textContent     = 'Internet terputus — semua data berhenti diperbarui';
+    msg.textContent     = 'Internet terputus | semua data berhenti diperbarui';
     spinner.classList.add('hidden');
     banner.classList.remove('hidden');
   } else if (!wsOk) {
@@ -114,11 +114,11 @@ function updateConnectionBanner() {
     banner.style.color = '#fdba74';
     banner.style.borderBottom = '1px solid #7c2d12';
     icon.textContent    = '⟳';
-    msg.textContent     = 'Server tidak dapat dijangkau — mencoba reconnect...';
+    msg.textContent     = 'Server tidak dapat dijangkau | mencoba reconnect...';
     spinner.classList.remove('hidden');
     banner.classList.remove('hidden');
   } else {
-    // Kembali online — flash hijau sebentar lalu hilang
+    // Kembali online | flash hijau sebentar lalu hilang
     if (banner.classList.contains('hidden')) return;
     banner.style.background = '#052e16';
     banner.style.color = '#86efac';
@@ -207,7 +207,7 @@ function handleWsMessage(msg) {
       logLine('agent', `✓ ${msg.role} selesai${msg.result ? ': ' + msg.result : ''}`);
       showToast(`${msg.role} selesai`, 'success');
       updateBotStatus('idle');
-      // Reset busy flag — tombol "Run Screener/Manager" aktif kembali
+      // Reset busy flag | tombol "Run Screener/Manager" aktif kembali
       if (msg.role === 'SCREENER') _screenerBusy = false;
       if (msg.role === 'MANAGER')  _managerBusy  = false;
       if (msg.role === 'SCREENER' || msg.role === 'MANAGER') {
@@ -219,7 +219,7 @@ function handleWsMessage(msg) {
       logLine('error', `✗ ${msg.role} error: ${msg.error}`);
       showToast(`Error: ${msg.error}`, 'error');
       updateBotStatus('error');
-      // Reset busy flag — pastikan tombol tidak stuck disabled setelah error
+      // Reset busy flag | pastikan tombol tidak stuck disabled setelah error
       if (msg.role === 'SCREENER') _screenerBusy = false;
       if (msg.role === 'MANAGER')  _managerBusy  = false;
       break;
@@ -300,7 +300,7 @@ function showPage(name) {
 
 // ─── Dashboard ────────────────────────────────────────────────────────────────
 
-// Debounce helper — cegah multiple rapid-fire calls dari WebSocket events
+// Debounce helper | cegah multiple rapid-fire calls dari WebSocket events
 // (misal: exit-poller + manager_done terpicu dalam < 1 detik)
 let _dashDebounce = null;
 function loadDashboardDebounced(delayMs = 600) {
@@ -310,7 +310,7 @@ function loadDashboardDebounced(delayMs = 600) {
 
 // ── Pagination state untuk Riwayat Tertutup & Keputusan Terbaru ──────────────
 // Initial load kecil (cepat), user klik "Tampilkan lebih banyak" untuk +batch.
-// Cumulative — semua data yang sudah dimuat disimpan di memori, tidak refetch.
+// Cumulative | semua data yang sudah dimuat disimpan di memori, tidak refetch.
 const PAGE_SIZE_CLOSED   = 20;
 const PAGE_SIZE_DECISION = 5;
 const _pagState = {
@@ -386,7 +386,7 @@ async function loadDashboard() {
       alertEl.classList.add('hidden');
     }
 
-    // Daily loss card — tampilkan hanya kalau limit diset
+    // Daily loss card | tampilkan hanya kalau limit diset
     const lossCard = document.getElementById('daily-loss-card');
     if (status.dailyLossLimitIDR > 0) {
       lossCard.style.display = '';
@@ -407,7 +407,7 @@ async function loadDashboard() {
     const pnlEl = document.getElementById('stat-pnl');
     pnlEl.textContent = (pnl >= 0 ? '+' : '') + formatIDR(pnl);
     pnlEl.className = `stat-value ${pnl >= 0 ? 'pnl-positive' : 'pnl-negative'}`;
-    document.getElementById('stat-winrate').textContent = stats.data.winRate || '—';
+    document.getElementById('stat-winrate').textContent = stats.data.winRate || '|';
     // Mini stats in actions panel
     const ttEl = document.getElementById('dash-total-trades');
     const bestEl = document.getElementById('dash-best-trade');
@@ -420,8 +420,8 @@ async function loadDashboard() {
       avgEl.className = `dash-mini-value ${avg >= 0 ? 'pnl-positive' : 'pnl-negative'}`;
     }
   } else {
-    document.getElementById('stat-pnl').textContent = '—';
-    document.getElementById('stat-winrate').textContent = '—';
+    document.getElementById('stat-pnl').textContent = '|';
+    document.getElementById('stat-winrate').textContent = '|';
   }
 
   // Active positions mini
@@ -444,7 +444,7 @@ async function loadDashboard() {
     document.getElementById('stat-deployed').textContent = formatIDR(deployed);
     document.getElementById('stat-deployed-sub').textContent = `${posRes.data.length} posisi${isDry ? ' (simulasi)' : ''}`;
 
-    // Usage bar saldo — hanya live mode
+    // Usage bar saldo | hanya live mode
     if (!isDry && balance.ok) {
       const total = availableIdr + deployed;
       const usedPct  = total > 0 ? Math.round(deployed / total * 100) : 0;
@@ -463,7 +463,7 @@ async function loadDashboard() {
       barEl.className = `h-1 rounded-full transition-all ${atMin ? 'bg-red-500' : nearMin ? 'bg-yellow-500' : 'bg-blue-500'}`;
       warnEl.classList.toggle('hidden', !nearMin);
       warnEl.textContent = atMin
-        ? '🚫 Saldo di bawah batas minimum — entry diblokir'
+        ? '🚫 Saldo di bawah batas minimum | entry diblokir'
         : '⚠ Saldo mendekati batas minimum';
       cardEl.style.setProperty('--stat-accent', atMin ? '#ef4444' : nearMin ? '#eab308' : '#3b82f6');
     }
@@ -487,7 +487,7 @@ async function loadDashboard() {
       barEl.className = `h-1 rounded-full transition-all ${atMin ? 'bg-red-500' : nearMin ? 'bg-yellow-500' : 'bg-blue-500'}`;
       warnEl.classList.toggle('hidden', !nearMin);
       warnEl.textContent = atMin
-        ? '🚫 Saldo di bawah batas minimum — entry diblokir'
+        ? '🚫 Saldo di bawah batas minimum | entry diblokir'
         : '⚠ Saldo mendekati batas minimum';
       cardEl.style.setProperty('--stat-accent', atMin ? '#ef4444' : nearMin ? '#eab308' : '#3b82f6');
     }
@@ -497,7 +497,7 @@ async function loadDashboard() {
     if (portfolioDetail) portfolioDetail.classList.add('hidden');
   }
 
-  // Closed positions (Riwayat Tertutup) — pagination state
+  // Closed positions (Riwayat Tertutup) | pagination state
   if (tradeHist.ok && tradeHist.data?.length) {
     _pagState.closed.rows    = tradeHist.data;
     _pagState.closed.total   = tradeHist.meta?.total   ?? tradeHist.data.length;
@@ -509,7 +509,7 @@ async function loadDashboard() {
   }
   renderClosedSection();
 
-  // Recent decisions — pagination state
+  // Recent decisions | pagination state
   if (history.ok && history.data.length) {
     _pagState.decision.rows    = history.data;
     _pagState.decision.total   = history.meta?.total   ?? history.data.length;
@@ -537,10 +537,10 @@ async function syncWithIndodax() {
   const panel = document.getElementById('reconcile-panel');
   if (!panel) return;
 
-  // Cek dry-run di client side — tidak perlu hit API
+  // Cek dry-run di client side | tidak perlu hit API
   if (state.isDryRun) {
     panel.classList.remove('hidden');
-    panel.innerHTML = `<div class="config-banner config-banner-gray">🧪 <strong>Mode Simulasi (Dry Run)</strong> — Tidak ada coin nyata di Indodax. Reconciliation hanya berlaku di mode real trading.</div>`;
+    panel.innerHTML = `<div class="config-banner config-banner-gray">🧪 <strong>Mode Simulasi (Dry Run)</strong> | Tidak ada coin nyata di Indodax. Reconciliation hanya berlaku di mode real trading.</div>`;
     setTimeout(() => panel.classList.add('hidden'), 5000);
     return;
   }
@@ -560,7 +560,7 @@ async function syncWithIndodax() {
   }
 
   if (res.dryRun) {
-    panel.innerHTML = `<div class="config-banner config-banner-gray">🧪 <strong>Mode Simulasi (Dry Run)</strong> — Tidak ada coin nyata di Indodax. Reconciliation hanya berlaku di mode real trading.</div>`;
+    panel.innerHTML = `<div class="config-banner config-banner-gray">🧪 <strong>Mode Simulasi (Dry Run)</strong> | Tidak ada coin nyata di Indodax. Reconciliation hanya berlaku di mode real trading.</div>`;
     setTimeout(() => panel.classList.add('hidden'), 5000);
     return;
   }
@@ -577,7 +577,7 @@ async function syncWithIndodax() {
     const color = r.ok ? '#22c55e' : '#f59e0b';
     const detail = r.ok
       ? `${r.coinSymbol} tersedia: ${r.actualCoin.toFixed(6)} (ekspektasi ≥ ${(r.expectedCoin * 0.9).toFixed(6)})`
-      : `${r.coinSymbol} di Indodax: ${r.actualCoin.toFixed(6)}, tapi posisi butuh ${r.expectedCoin.toFixed(6)} — kemungkinan dijual manual!`;
+      : `${r.coinSymbol} di Indodax: ${r.actualCoin.toFixed(6)}, tapi posisi butuh ${r.expectedCoin.toFixed(6)} | kemungkinan dijual manual!`;
     return `<div style="display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px solid #1f2937">
       <span style="color:${color};font-weight:600;min-width:16px">${icon}</span>
       <div><span style="color:#f3f4f6;font-weight:500">${r.pair}</span> <span style="color:#6b7280;font-size:0.75rem">${detail}</span></div>
@@ -586,18 +586,18 @@ async function syncWithIndodax() {
 
   const bannerClass = allOk ? 'config-banner-blue' : 'config-banner-orange';
   const summary = allOk
-    ? `Semua ${res.data.length} posisi terverifikasi — coin masih ada di Indodax.`
+    ? `Semua ${res.data.length} posisi terverifikasi | coin masih ada di Indodax.`
     : `${res.data.filter((r) => !r.ok).length} dari ${res.data.length} posisi tidak ditemukan di Indodax!`;
 
   panel.innerHTML = `<div class="config-banner ${bannerClass}" style="padding:12px">
-    <div style="font-weight:600;margin-bottom:8px">Hasil Sync Indodax — ${new Date().toLocaleTimeString('id-ID')}</div>
+    <div style="font-weight:600;margin-bottom:8px">Hasil Sync Indodax | ${new Date().toLocaleTimeString('id-ID')}</div>
     <p style="margin-bottom:8px">${summary}</p>
     <div style="font-size:0.78rem">${rows}</div>
     ${!allOk ? '<p style="margin-top:8px;font-size:0.78rem;color:#fbbf24">Posisi yang tidak ditemukan perlu ditutup manual dari halaman ini agar data bot tetap akurat.</p>' : ''}
   </div>`;
 }
 
-// Badge kategori token — dipakai di position card, closed row, dll.
+// Badge kategori token | dipakai di position card, closed row, dll.
 // Return string kosong bila kategori tidak tersedia.
 function renderCategoryBadge(category) {
   if (!category) return '';
@@ -739,7 +739,7 @@ function renderPositionMini(p) {
   const slPrice   = p.entryPrice * (1 + (p.stopLoss  || 0));
   const dotPct    = calcProgressDot(current, slPrice, tpPrice);
 
-  // SL / TP labels — include price for context
+  // SL / TP labels | include price for context
   const slPct  = pct(p.stopLoss);
   const tpPct  = pct(p.takeProfit);
 
@@ -748,7 +748,7 @@ function renderPositionMini(p) {
   const pnlIdrCls  = (p.pnlIDR || 0) >= 0 ? 'pnl-positive' : 'pnl-negative';
 
   // Hold duration (live timer)
-  const holdInit   = p.entryTime ? formatHoldDuration(Date.now() - new Date(p.entryTime).getTime()) : '—';
+  const holdInit   = p.entryTime ? formatHoldDuration(Date.now() - new Date(p.entryTime).getTime()) : '|';
   const entryTime  = p.entryTime || '';
 
   // Badges
@@ -893,7 +893,7 @@ async function loadMoreDecisions() {
 
   try {
     const offset = _pagState.decision.rows.length;
-    // Load 2x batch sekali — decision log lebih ringan
+    // Load 2x batch sekali | decision log lebih ringan
     const count = PAGE_SIZE_DECISION * 2;
     const res = await api(`/history?count=${count}&offset=${offset}`);
     if (res.ok && Array.isArray(res.data)) {
@@ -915,7 +915,7 @@ function renderClosedRow(p) {
   const pnlClass = pnl >= 0 ? 'pnl-positive' : 'pnl-negative';
   const borderCls = pnl > 0 ? 'closed-win' : pnl < 0 ? 'closed-loss' : 'closed-neutral';
 
-  // Hold duration — singkat: "24h 5m" atau "45m" (drop detik & 0-minute)
+  // Hold duration | singkat: "24h 5m" atau "45m" (drop detik & 0-minute)
   let holdStr = '';
   let holdMs = null;
   if (p.holdHours != null && !isNaN(p.holdHours)) {
@@ -932,8 +932,8 @@ function renderClosedRow(p) {
     holdStr = h > 0 ? `${h}h${m > 0 ? ` ${m}m` : ''}` : `${m}m`;
   }
 
-  // Tanggal singkat — "15 Mei 21:58" (tanpa detik & tanpa 'pukul')
-  let closedDate = '—';
+  // Tanggal singkat | "15 Mei 21:58" (tanpa detik & tanpa 'pukul')
+  let closedDate = '|';
   const closedRaw = p.closedAt || p.exitTime;
   if (closedRaw) {
     const d = new Date(closedRaw);
@@ -948,7 +948,7 @@ function renderClosedRow(p) {
   const priceArrow  = hasPrice ? (p.exitPrice >= p.entryPrice ? '↑' : '↓') : '';
   const arrowCls    = hasPrice ? (p.exitPrice >= p.entryPrice ? 'cr-arrow-up' : 'cr-arrow-down') : '';
 
-  // Exit reason badge — APA yang trigger exit (SL/BE/TP/MaxHold/dll)
+  // Exit reason badge | APA yang trigger exit (SL/BE/TP/MaxHold/dll)
   let exitBadge = '';
   if (p.exitReason) {
     const map = {
@@ -962,12 +962,12 @@ function renderClosedRow(p) {
       MANUAL         : 'Manual',
     };
     const titles = {
-      STOP_LOSS      : 'Stop Loss — harga turun ke SL threshold',
-      BREAKEVEN_STOP : 'Breakeven Exit — protection bekerja, exit di ~0%',
-      TAKE_PROFIT    : 'Take Profit — target tercapai',
-      TRAILING_TP    : 'Trailing TP — profit terkunci setelah turun dari peak',
-      PARTIAL_TP     : 'Partial Take Profit — jual sebagian',
-      ROI_TABLE      : 'ROI Table — time-decay exit',
+      STOP_LOSS      : 'Stop Loss | harga turun ke SL threshold',
+      BREAKEVEN_STOP : 'Breakeven Exit | protection bekerja, exit di ~0%',
+      TAKE_PROFIT    : 'Take Profit | target tercapai',
+      TRAILING_TP    : 'Trailing TP | profit terkunci setelah turun dari peak',
+      PARTIAL_TP     : 'Partial Take Profit | jual sebagian',
+      ROI_TABLE      : 'ROI Table | time-decay exit',
       MAX_HOLD       : 'Batas waktu hold tercapai',
       MANUAL         : 'Manual sell',
     };
@@ -981,7 +981,7 @@ function renderClosedRow(p) {
     exitBadge = `<span class="badge ${cls} cc-badge" title="${title}">${text}</span>`;
   }
 
-  // Outcome badge — kualitas trade dari Darwinian lessons (GREAT/GOOD/NEUTRAL/POOR/BAD)
+  // Outcome badge | kualitas trade dari Darwinian lessons (GREAT/GOOD/NEUTRAL/POOR/BAD)
   // Berbeda dari exitReason: outcome = "seberapa bagus hasilnya secara P&L",
   // exitReason = "trigger apa yang membuat exit terjadi".
   let outcomeBadge = '';
@@ -994,7 +994,7 @@ function renderClosedRow(p) {
 
   const pnlIDRStr = p.pnlIDR != null ? `${pnlSign}${formatIDR(p.pnlIDR)}` : '';
 
-  // 3-row layout — breathable di card lebih lebar (grid 4 col):
+  // 3-row layout | breathable di card lebih lebar (grid 4 col):
   //   Row 1: Pair + Percent (prominent)
   //   Row 2: Category + Outcome + Exit badge + Date·Hold (di kanan)
   //   Row 3: Price arrow + entry→exit + IDR P&L
@@ -1099,15 +1099,15 @@ function renderDecisionRow(d) {
     detailsHtml = `<div class="decision-outcome">${d.outcome}</div>`;
   }
 
-  // Exit reason badge untuk SELL — visual scan cepat (BE/SL/MaxHold/TP).
+  // Exit reason badge untuk SELL | visual scan cepat (BE/SL/MaxHold/TP).
   // Konsisten dengan closed position card supaya warna sama.
   let exitBadge = '';
   if (action === 'sell' && d.exitReason) {
     const exitMap = {
-      STOP_LOSS      : { text: 'SL',       cls: 'badge-red',    title: 'Stop Loss — loss nyata' },
-      BREAKEVEN_STOP : { text: 'BE Exit',  cls: 'badge-yellow', title: 'Breakeven Exit — protection bekerja, exit ~0%' },
-      TAKE_PROFIT    : { text: 'TP',       cls: 'badge-green',  title: 'Take Profit — target tercapai' },
-      TRAILING_TP    : { text: 'Trail TP', cls: 'badge-green',  title: 'Trailing TP — profit terkunci' },
+      STOP_LOSS      : { text: 'SL',       cls: 'badge-red',    title: 'Stop Loss | loss nyata' },
+      BREAKEVEN_STOP : { text: 'BE Exit',  cls: 'badge-yellow', title: 'Breakeven Exit | protection bekerja, exit ~0%' },
+      TAKE_PROFIT    : { text: 'TP',       cls: 'badge-green',  title: 'Take Profit | target tercapai' },
+      TRAILING_TP    : { text: 'Trail TP', cls: 'badge-green',  title: 'Trailing TP | profit terkunci' },
       PARTIAL_TP     : { text: 'Partial',  cls: 'badge-green',  title: 'Partial Take Profit' },
       ROI_TABLE      : { text: 'ROI',      cls: 'badge-blue',   title: 'Time-decay exit' },
       MAX_HOLD       : { text: 'Max Hold', cls: 'badge-yellow', title: 'Batas waktu hold tercapai' },
@@ -1219,7 +1219,7 @@ async function loadTicker() {
       { label: 'Low 24h',   value: formatIDR(t.low),               cls: 'text-red-400' },
       { label: 'Volume 24h',value: formatIDR(t.volume),            cls: 'text-blue-400' },
       { label: 'Bid / Ask', value: `${formatIDR(t.buy)} / ${formatIDR(t.sell)}`, cls: 'text-gray-300' },
-      { label: 'Spread',    value: spreadPct ? spreadPct + '%' : '—', cls: spreadCls },
+      { label: 'Spread',    value: spreadPct ? spreadPct + '%' : '|', cls: spreadCls },
     ].map((i) => `
       <div class="mk-ticker-item${i.big ? ' mk-ticker-main' : ''}">
         <div class="mk-ticker-label">${i.label}</div>
@@ -1262,7 +1262,7 @@ function calcSentiment(ind) {
 
 function renderIndicators(ind, pair) {
   document.getElementById('ind-pair-label').textContent = `${pair} (${ind.timeframe || '?'})`;
-  const sf = (v, d = 1) => (v != null && !isNaN(v)) ? Number(v).toFixed(d) : '—';
+  const sf = (v, d = 1) => (v != null && !isNaN(v)) ? Number(v).toFixed(d) : '|';
   const sent = calcSentiment(ind);
   const sentPct = Math.round(sent.score * 100);
 
@@ -1281,7 +1281,7 @@ function renderIndicators(ind, pair) {
                 : macdTrend === 'bearish' ? { t: 'BEARISH', c: 'sig-red' }
                 :                           { t: 'FLAT',    c: 'sig-gray' };
   const histVal = ind.macd?.histogram;
-  const histSig = histVal == null ? { t: '—', c: 'sig-gray' }
+  const histSig = histVal == null ? { t: '|', c: 'sig-gray' }
                 : histVal > 0     ? { t: '↑ NAIK',  c: 'sig-green' }
                 :                   { t: '↓ TURUN', c: 'sig-red' };
   // Volume signal
@@ -1318,7 +1318,7 @@ function renderIndicators(ind, pair) {
     <div class="mk-verdict" style="border-color:${sent.color};background:${sent.bg}">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
         <div>
-          <div class="mk-verdict-label">Sentimen Pasar — ${pair}</div>
+          <div class="mk-verdict-label">Sentimen Pasar | ${pair}</div>
           <div class="mk-verdict-main" style="color:${sent.color}">${sent.verdict}</div>
         </div>
         <div style="text-align:right">
@@ -1354,14 +1354,14 @@ function renderCandidateCard(p) {
   const score = p.scores?.total || 0;
   const rec   = scoreToRec(score);
   const chg   = p.priceChange24h;
-  const chgTxt = chg != null ? `${chg >= 0 ? '+' : ''}${(chg * 100).toFixed(1)}%` : '—';
+  const chgTxt = chg != null ? `${chg >= 0 ? '+' : ''}${(chg * 100).toFixed(1)}%` : '|';
   const chgCls = chg > 0.20 ? 'text-yellow-400' : chg > 0 ? 'text-green-400' : 'text-red-400';
   const scorePct = Math.min(100, score / 10 * 100);
   const scoreColor = score >= 7.5 ? '#22c55e' : score >= 5.5 ? '#3b82f6' : score >= 3.5 ? '#eab308' : '#6b7280';
-  const spikeTxt = p.volumeSpike != null ? `${p.volumeSpike.toFixed(1)}×` : '—';
+  const spikeTxt = p.volumeSpike != null ? `${p.volumeSpike.toFixed(1)}×` : '|';
   const spikeCls = p.volumeSpike > 3 ? 'text-yellow-400' : '';
-  const mcapTxt = p.mcap != null ? `$${(p.mcap / 1000000).toFixed(0)}M` : '—';
-  const volTxt  = p.ticker?.volume != null ? `${(p.ticker.volume / 1000000).toFixed(0)}M` : '—';
+  const mcapTxt = p.mcap != null ? `$${(p.mcap / 1000000).toFixed(0)}M` : '|';
+  const volTxt  = p.ticker?.volume != null ? `${(p.ticker.volume / 1000000).toFixed(0)}M` : '|';
   const spreadTxt = `${(p.spread * 100).toFixed(2)}%`;
 
   return `
@@ -1534,7 +1534,7 @@ function renderConfigForm(config, defaults = {}) {
         { key: 'maxDeploymentIDR',  label: 'Modal per Posisi (Maks)', type: 'idr',
           tip: 'Modal maksimum (IDR) yang dialokasikan untuk setiap satu posisi. Bot tidak akan memasang order melebihi nilai ini.' },
         { key: 'minDeploymentIDR',  label: 'Modal per Posisi (Min)',  type: 'idr',
-          tip: 'Modal minimum per posisi untuk dynamic sizing. AI akan sizing antara min dan maks berdasarkan kekuatan sinyal — sinyal kuat ≥3 = posisi penuh, sinyal lemah 2 = posisi minimum.' },
+          tip: 'Modal minimum per posisi untuk dynamic sizing. AI akan sizing antara min dan maks berdasarkan kekuatan sinyal | sinyal kuat ≥3 = posisi penuh, sinyal lemah 2 = posisi minimum.' },
         { key: 'minBalanceReserve', label: 'Cadangan Minimum IDR',    type: 'idr',
           tip: 'Saldo IDR minimum yang selalu dijaga dan tidak boleh digunakan untuk trading. Mencegah bot menghabiskan seluruh saldo.' },
         { key: 'dailyLossLimitIDR', label: 'Batas Loss Harian',       type: 'idr', danger: true,
@@ -1568,7 +1568,7 @@ function renderConfigForm(config, defaults = {}) {
           tip: 'Tolak pair jika market cap (dari CoinGecko) di bawah nilai ini. Mencegah masuk ke microcap rentan manipulasi. Set 0 untuk menonaktifkan.' },
         { key: 'maxMarketCapUSD',       label: 'Maks Market Cap (USD)',     type: 'number',
           tip: 'Tolak pair jika market cap di atas nilai ini. Berguna untuk fokus ke coin kecil/menengah. Set 0 untuk menonaktifkan.' },
-        { key: 'noEntryHoursWIB',       label: 'Blokir Entry — Jam WIB',   type: 'hours',
+        { key: 'noEntryHoursWIB',       label: 'Blokir Entry | Jam WIB',   type: 'hours',
           tip: 'Klik jam (WIB, 0–23) untuk memblokir entry pada jam tersebut. Berguna untuk menghindari jam likuiditas rendah dini hari.',
           adaptive: 'Dikelola otomatis: jam dengan win rate <30% dari ≥3 trade otomatis ditambahkan ke daftar blokir oleh sistem adaptif.' },
       ],
@@ -1586,20 +1586,20 @@ function renderConfigForm(config, defaults = {}) {
         { key: 'correlationGroups',       label: 'Kelompok Korelasi',    type: 'corr-groups',
           tip: 'Kelompok pair yang bergerak searah. Bot hanya membuka 1 posisi per kelompok agar tidak "double bet" pada arah yang sama. Contoh: BTC/IDR + ETH/IDR + SOL/IDR dalam satu kelompok.' },
         { key: 'maxPerCorrelationGroup',  label: 'Maks per Kelompok',    type: 'number',
-          tip: 'Jumlah maksimum posisi terbuka dalam satu kelompok korelasi. Default 1 — artinya jika BTC/IDR sudah terbuka, ETH/IDR dan SOL/IDR tidak akan dibuka bersamaan.' },
+          tip: 'Jumlah maksimum posisi terbuka dalam satu kelompok korelasi. Default 1 | artinya jika BTC/IDR sudah terbuka, ETH/IDR dan SOL/IDR tidak akan dibuka bersamaan.' },
       ],
     },
 
     // ── 4. ORDER ENTRY ────────────────────────────────────────────────────────
     {
       title: 'Order Entry & Slippage',
-      desc: 'Cara bot menempatkan order beli — limit order mengurangi slippage di orderbook yang tipis.',
+      desc: 'Cara bot menempatkan order beli | limit order mengurangi slippage di orderbook yang tipis.',
       fields: [
-        { key: 'limitOrderEntry',        label: 'Limit Order Entry — Aktif',   type: 'bool',
+        { key: 'limitOrderEntry',        label: 'Limit Order Entry | Aktif',   type: 'bool',
           tip: 'Gunakan limit order saat membeli (bukan market order). Harga limit = best ask × (1 + limitOrderSlipCap). Terisi hampir seketika tapi melindungi dari spike harga.' },
-        { key: 'limitOrderSlipCap',      label: 'Limit Order — Maks Slippage', type: 'pct',
+        { key: 'limitOrderSlipCap',      label: 'Limit Order | Maks Slippage', type: 'pct',
           tip: 'Toleransi slippage dari best ask saat entry. 0.3 = maks +0.3% di atas ask. Semakin kecil = lebih aman, tapi risiko tidak terisi saat pasar bergerak cepat.' },
-        { key: 'slippageGuardThreshold', label: 'Slippage Guard — Threshold',  type: 'pct',
+        { key: 'slippageGuardThreshold', label: 'Slippage Guard | Threshold',  type: 'pct',
           tip: 'Jika estimasi market-sell slippage melebihi ini, bot otomatis switch ke limit sell. 0.5 = 0.5%. Set 0 untuk menonaktifkan.' },
       ],
     },
@@ -1607,7 +1607,7 @@ function renderConfigForm(config, defaults = {}) {
     // ── 5. EXIT CONDITIONS ────────────────────────────────────────────────────
     {
       title: 'Exit Conditions',
-      desc: 'Kapan bot menutup posisi — batas rugi, target untung, dan batas waktu.',
+      desc: 'Kapan bot menutup posisi | batas rugi, target untung, dan batas waktu.',
       fields: [
         { key: 'stopLoss',              label: 'Stop Loss',               type: 'pct', danger: true,
           tip: 'Batas kerugian per posisi. Contoh: -10 artinya posisi otomatis dijual jika harga turun 10% dari harga beli.' },
@@ -1615,9 +1615,9 @@ function renderConfigForm(config, defaults = {}) {
           tip: 'Target keuntungan per posisi. Contoh: 10 artinya posisi dijual saat profit mencapai 10%. Harus di atas break-even biaya transaksi.' },
         { key: 'breakevenTrigger',      label: 'Breakeven Trigger',       type: 'pct',
           tip: 'Saat profit menyentuh nilai ini, Stop Loss otomatis dipindahkan ke harga breakeven (~0%), mengamankan posisi dari kerugian.' },
-        { key: 'trailingTpTrigger',     label: 'Trailing TP — Aktif di', type: 'pct',
-          tip: 'Trailing TP mulai aktif saat profit mencapai nilai ini. Setelah aktif, TP mengikuti harga naik dan terpicu jika harga turun sebesar Trailing TP Retracement. Tidak relevan saat TP Ladder aktif — trailing diaktifkan otomatis dari tier terakhir.' },
-        { key: 'trailingTpRetracement', label: 'Trailing TP — Tarik',    type: 'pct',
+        { key: 'trailingTpTrigger',     label: 'Trailing TP | Aktif di', type: 'pct',
+          tip: 'Trailing TP mulai aktif saat profit mencapai nilai ini. Setelah aktif, TP mengikuti harga naik dan terpicu jika harga turun sebesar Trailing TP Retracement. Tidak relevan saat TP Ladder aktif | trailing diaktifkan otomatis dari tier terakhir.' },
+        { key: 'trailingTpRetracement', label: 'Trailing TP | Tarik',    type: 'pct',
           tip: 'Seberapa jauh harga boleh turun dari puncak sebelum trailing TP terpicu. Contoh: 2 = jual jika harga turun 2% dari tertinggi.' },
         { key: 'maxHoldDurationHours',  label: 'Maks Hold (jam)',         type: 'number',
           tip: 'Batas waktu maksimum memegang satu posisi. Jika waktu ini terlampaui, bot akan menjual meskipun belum mencapai TP atau SL.' },
@@ -1627,28 +1627,28 @@ function renderConfigForm(config, defaults = {}) {
     // ── 6. ATR DYNAMIC SL/TP ─────────────────────────────────────────────────
     {
       title: 'ATR Dynamic SL/TP',
-      desc: 'Alternatif SL/TP flat: dihitung dari volatilitas pair (ATR) — lebih ketat untuk pair tenang, lebih lebar untuk pair volatile.',
+      desc: 'Alternatif SL/TP flat: dihitung dari volatilitas pair (ATR) | lebih ketat untuk pair tenang, lebih lebar untuk pair volatile.',
       fields: [
-        { key: 'atrDynamicSlTp',  label: 'ATR Dynamic — Aktif',        type: 'bool',
+        { key: 'atrDynamicSlTp',  label: 'ATR Dynamic | Aktif',        type: 'bool',
           tip: 'Aktifkan kalkulasi SL/TP berbasis ATR(14). Jika nonaktif, bot pakai stopLoss/takeProfit flat dari config.' },
-        { key: 'atrSlMultiplier', label: 'ATR — Multiplier SL',         type: 'number',
+        { key: 'atrSlMultiplier', label: 'ATR | Multiplier SL',         type: 'number',
           tip: 'SL ditempatkan di (ATR × multiplier) di bawah harga entry. Nilai lebih besar = SL lebih lebar. Default 2.5×.' },
-        { key: 'atrTpMultiplier', label: 'ATR — Multiplier TP',         type: 'number',
+        { key: 'atrTpMultiplier', label: 'ATR | Multiplier TP',         type: 'number',
           tip: 'TP ditempatkan di (ATR × multiplier) di atas harga entry. Default 3.5× (risk-reward ~1.4×).' },
-        { key: 'atrSlMin',        label: 'ATR SL — Minimum (floor)',    type: 'pct', danger: true,
-          tip: 'Batas bawah SL — SL tidak akan lebih lebar dari ini meski ATR besar. Contoh: -15 = maks 15% loss.' },
-        { key: 'atrSlMax',        label: 'ATR SL — Maksimum (ceiling)', type: 'pct',
-          tip: 'Batas atas SL — SL tidak lebih ketat dari ini. Contoh: -3 = minimal -3% untuk toleransi noise pasar.' },
-        { key: 'atrTpMin',        label: 'ATR TP — Minimum (floor)',    type: 'pct',
+        { key: 'atrSlMin',        label: 'ATR SL | Minimum (floor)',    type: 'pct', danger: true,
+          tip: 'Batas bawah SL | SL tidak akan lebih lebar dari ini meski ATR besar. Contoh: -15 = maks 15% loss.' },
+        { key: 'atrSlMax',        label: 'ATR SL | Maksimum (ceiling)', type: 'pct',
+          tip: 'Batas atas SL | SL tidak lebih ketat dari ini. Contoh: -3 = minimal -3% untuk toleransi noise pasar.' },
+        { key: 'atrTpMin',        label: 'ATR TP | Minimum (floor)',    type: 'pct',
           tip: 'TP minimal walau ATR sangat kecil. Contoh: 3 = TP setidaknya 3%.' },
-        { key: 'atrTpMax',        label: 'ATR TP — Maksimum (ceiling)', type: 'pct',
+        { key: 'atrTpMax',        label: 'ATR TP | Maksimum (ceiling)', type: 'pct',
           tip: 'TP tidak akan melebihi nilai ini walau ATR sangat besar. Contoh: 25 = maks 25%.' },
       ],
     },
 
     // ── 7. ROI TABLE ──────────────────────────────────────────────────────────
     {
-      title: 'ROI Table — Exit Dini',
+      title: 'ROI Table | Exit Dini',
       desc: 'Bot keluar lebih awal jika profit sudah cukup sesuai lamanya hold. Berguna untuk menghindari reversal.',
       fields: [
         { key: 'roiTable', label: 'ROI Table', type: 'roi-table',
@@ -1661,11 +1661,11 @@ function renderConfigForm(config, defaults = {}) {
       title: 'Partial Take Profit',
       desc: 'Jual sebagian posisi di profit awal, biarkan sisa berjalan dengan Trailing TP. Diabaikan otomatis jika TP Ladder aktif.',
       fields: [
-        { key: 'partialTpEnabled',  label: 'Partial TP — Aktif',   type: 'bool',
+        { key: 'partialTpEnabled',  label: 'Partial TP | Aktif',   type: 'bool',
           tip: 'Aktifkan scale-out otomatis. Bot menjual sebagian (partialTpFraction) saat profit menyentuh partialTpTrigger, lalu trailing TP mengawal sisa posisi.' },
-        { key: 'partialTpTrigger',  label: 'Partial TP — Trigger', type: 'pct',
+        { key: 'partialTpTrigger',  label: 'Partial TP | Trigger', type: 'pct',
           tip: 'P&L (fee-adjusted) yang memicu partial exit. Contoh: 5 = jual sebagian saat profit +5%.' },
-        { key: 'partialTpFraction', label: 'Partial TP — Fraksi',  type: 'pct',
+        { key: 'partialTpFraction', label: 'Partial TP | Fraksi',  type: 'pct',
           tip: 'Berapa bagian posisi yang dijual saat trigger terpenuhi. 50 = jual 50%, sisakan 50% untuk trailing TP.' },
       ],
     },
@@ -1675,7 +1675,7 @@ function renderConfigForm(config, defaults = {}) {
       title: 'TP Ladder (N-tier Scale Out)',
       desc: 'Jual posisi secara bertahap di beberapa level profit. Setelah tier terakhir, trailing TP otomatis aktif pada sisa posisi. Mengambil alih Partial TP saat dikonfigurasi (tidak kosong).',
       fields: [
-        { key: 'tpLadder', label: 'TP Ladder — Tiers', type: 'ladder',
+        { key: 'tpLadder', label: 'TP Ladder | Tiers', type: 'ladder',
           tip: 'Jual posisi secara bertahap. ROI Trigger = profit minimum untuk tier ini. Jual Sisa = persen dari posisi yang TERSISA yang dijual (bukan total posisi). Setelah tier terakhir, trailing TP aktif otomatis.' },
       ],
     },
@@ -1685,21 +1685,21 @@ function renderConfigForm(config, defaults = {}) {
       title: 'Perlindungan & Circuit Breaker',
       desc: 'Proteksi berlapis: blokir entry saat terlalu banyak rugi beruntun, equity turun jauh, atau pair konsisten merugi.',
       fields: [
-        { key: 'equityCurveDrawdownLimit', label: 'Equity Curve — Maks Drawdown',   type: 'pct', danger: true,
+        { key: 'equityCurveDrawdownLimit', label: 'Equity Curve | Maks Drawdown',   type: 'pct', danger: true,
           tip: 'Blokir semua entry baru jika saldo IDR turun melebihi persentase ini dari peak historis. Contoh: 15 = blokir jika equity turun >15% dari titik tertinggi. Set 0 untuk menonaktifkan.' },
-        { key: 'stoplossGuardMaxHits',     label: 'StoplossGuard — Maks Hit',        type: 'number', danger: true,
+        { key: 'stoplossGuardMaxHits',     label: 'StoplossGuard | Maks Hit',        type: 'number', danger: true,
           tip: 'Jika Stop Loss terpicu sebanyak ini dalam satu window waktu, bot memblokir entry baru sementara. Mencegah kerugian berantai.' },
-        { key: 'stoplossGuardWindowHours', label: 'StoplossGuard — Window (jam)',    type: 'number',
+        { key: 'stoplossGuardWindowHours', label: 'StoplossGuard | Window (jam)',    type: 'number',
           tip: 'Jangka waktu (jam) untuk menghitung jumlah SL hit. Contoh: 3 SL hit dalam 1 jam akan memblokir entry baru.' },
         { key: 'cooldownAfterSlMinutes',   label: 'Cooldown setelah Stop Loss',      type: 'number',
           tip: 'Berapa menit pair dikunci setelah kena Stop Loss. Lebih panjang dari cooldown TP untuk memberi waktu market tenang sebelum re-entry.' },
         { key: 'cooldownAfterTpMinutes',   label: 'Cooldown setelah Take Profit',    type: 'number',
           tip: 'Berapa menit pair dikunci setelah kena Take Profit. Lebih pendek karena exit profit tidak butuh waktu tunggu panjang.' },
-        { key: 'autoBlacklistMinTrades',   label: 'Auto-Blacklist — Min Trade',      type: 'number',
+        { key: 'autoBlacklistMinTrades',   label: 'Auto-Blacklist | Min Trade',      type: 'number',
           tip: 'Jumlah minimum trade yang dibutuhkan sebelum bot mempertimbangkan blacklist otomatis sebuah pair.' },
-        { key: 'autoBlacklistMaxWinRate',  label: 'Auto-Blacklist — Maks Win Rate',  type: 'pct',
+        { key: 'autoBlacklistMaxWinRate',  label: 'Auto-Blacklist | Maks Win Rate',  type: 'pct',
           tip: 'Jika win rate sebuah pair di bawah nilai ini (setelah cukup trade), pair tersebut otomatis di-blacklist. Contoh: 25 = blacklist jika menang kurang dari 25%.' },
-        { key: 'gridStopLossPercent',      label: 'Grid — Stop Loss',                type: 'pct', danger: true,
+        { key: 'gridStopLossPercent',      label: 'Grid | Stop Loss',                type: 'pct', danger: true,
           tip: 'Grid ditutup otomatis jika harga jatuh melebihi persentase ini di bawah batas bawah range grid. 8 = tutup jika harga 8% di bawah lower grid. Set 0 untuk menonaktifkan.' },
       ],
     },
@@ -1710,11 +1710,11 @@ function renderConfigForm(config, defaults = {}) {
       desc: 'Seberapa sering bot menjalankan tugas-tugasnya secara otomatis.',
       restart: true,
       fields: [
-        { key: 'managerIntervalMinutes',     label: 'Manager — Interval',      type: 'number',
+        { key: 'managerIntervalMinutes',     label: 'Manager | Interval',      type: 'number',
           tip: 'Setiap berapa menit Manager Agent dijalankan untuk memantau posisi aktif (cek SL/TP, trailing, dll).' },
-        { key: 'screenerIntervalMinutes',    label: 'Screener — Interval',     type: 'number',
+        { key: 'screenerIntervalMinutes',    label: 'Screener | Interval',     type: 'number',
           tip: 'Setiap berapa menit Screener Agent memindai pasar untuk mencari peluang beli baru.' },
-        { key: 'healthCheckIntervalMinutes', label: 'Health Check — Interval', type: 'number',
+        { key: 'healthCheckIntervalMinutes', label: 'Health Check | Interval', type: 'number',
           tip: 'Setiap berapa menit bot memeriksa kesehatan sistem: koneksi exchange, saldo, posisi tak tersinkronisasi.' },
       ],
     },
@@ -1939,7 +1939,7 @@ function renderConfigForm(config, defaults = {}) {
           </div>
         </div>`;
     }
-    // type === 'number' — gunakan text input agar bebas dari locale browser
+    // type === 'number' | gunakan text input agar bebas dari locale browser
     return `
       <div class="config-row">
         <label class="config-key label-with-info" for="cfg-${key}">${label}${hintHtml}${tipHtml}${adaptiveHtml}${defHtml}</label>
@@ -2221,12 +2221,12 @@ async function runScreener() {
   logLine('agent', '▶ Manual Screener dipanggil');
   const res = await api('/screen', 'POST').catch(() => ({ ok: false, error: 'Network error' }));
   if (!res.ok) {
-    // Server menolak (sudah berjalan atau error) — reset flag segera
+    // Server menolak (sudah berjalan atau error) | reset flag segera
     _screenerBusy = false;
     showToast(res.error || 'Screener gagal dimulai', 'warn');
     return;
   }
-  // Screener diterima server — jangan reset _screenerBusy di sini.
+  // Screener diterima server | jangan reset _screenerBusy di sini.
   // Flag akan direset oleh event agent_done/agent_error dari WebSocket.
   showPage('log');
 }
@@ -2242,13 +2242,13 @@ async function runManager() {
     showToast(res.error || 'Manager gagal dimulai', 'warn');
     return;
   }
-  // Sama seperti screener — tunggu agent_done/agent_error via WebSocket
+  // Sama seperti screener | tunggu agent_done/agent_error via WebSocket
   showPage('log');
 }
 
 // ─── Modals ───────────────────────────────────────────────────────────────────
 async function showBuyModal() {
-  // Config mungkin belum dimuat — fetch ulang agar nilai SL/TP/Amount yang ditampilkan akurat
+  // Config mungkin belum dimuat | fetch ulang agar nilai SL/TP/Amount yang ditampilkan akurat
   if (!state.config || !state.config.maxDeploymentIDR) {
     try { await loadConfig(); } catch { /* pakai defaults jika gagal */ }
   }
@@ -2274,7 +2274,7 @@ function closeModal(id) {
 
 async function submitBuy() {
   const pair = document.getElementById('buy-pair').value.trim().toUpperCase();
-  // buy-amount value sudah diformat "100.000" oleh fmtIDRInput — harus diparse dulu
+  // buy-amount value sudah diformat "100.000" oleh fmtIDRInput | harus diparse dulu
   const amount = parseIDRInput(document.getElementById('buy-amount').value);
   const sl = Number(document.getElementById('buy-sl').value) / 100;
   const tp = Number(document.getElementById('buy-tp').value) / 100;
@@ -2358,7 +2358,7 @@ document.addEventListener('keydown', (e) => {
 async function loadLessons() {
   const [lessonsRes, statusRes, statsRes] = await Promise.all([api('/lessons'), api('/status'), api('/stats')]);
 
-  // Signal weights — fetch langsung dari stats (sudah ada di lessons endpoint)
+  // Signal weights | fetch langsung dari stats (sudah ada di lessons endpoint)
   const weightsEl = document.getElementById('signal-weights');
   if (lessonsRes.ok) {
     document.getElementById('lessons-count').textContent = `${lessonsRes.data.length} pelajaran`;
@@ -2401,7 +2401,7 @@ async function loadLessons() {
             <div class="${barColor} h-2 rounded-full transition-all" style="width: ${pct}%"></div>
           </div>
           <div class="text-xs ${circuitBreakerHit ? 'text-red-400' : 'text-gray-500'}">
-            ${circuitBreakerHit ? '🚨 AKTIF — entry baru diblokir sampai besok' : `${pct.toFixed(0)}% dari limit harian`}
+            ${circuitBreakerHit ? '🚨 AKTIF | entry baru diblokir sampai besok' : `${pct.toFixed(0)}% dari limit harian`}
           </div>
         </div>`;
     }
@@ -2573,8 +2573,8 @@ function renderPnlCalendarSidebar() {
   const worstEntry = allEntries.reduce((w, v) => v.pnlIDR < (w?.pnlIDR ?? Infinity) ? v : w, null);
 
   const avgTrade = totalTrades > 0 ? totalPnl / totalTrades : 0;
-  const tradeWinRate = totalTrades > 0 ? (totalWins / totalTrades * 100).toFixed(1) + '%' : '—';
-  const dayWinRate   = tradingDays > 0 ? (winDays / tradingDays * 100).toFixed(1) + '%' : '—';
+  const tradeWinRate = totalTrades > 0 ? (totalWins / totalTrades * 100).toFixed(1) + '%' : '|';
+  const dayWinRate   = tradingDays > 0 ? (winDays / tradingDays * 100).toFixed(1) + '%' : '|';
 
   const set = (id, text, cls) => {
     const el = document.getElementById(id);
@@ -2591,8 +2591,8 @@ function renderPnlCalendarSidebar() {
       `pnlcal-stat-big ${totalPnl >= 0 ? 'pnl-positive' : 'pnl-negative'}`);
   set('pnlcal-avg-trade', formatIDR(avgTrade));
   set('pnlcal-trade-winrate', tradeWinRate);
-  set('pnlcal-best-win',  bestEntry  ? '+' + formatIDR(bestEntry.pnlIDR)   : '—');
-  set('pnlcal-worst-loss', worstEntry && worstEntry.pnlIDR < 0 ? formatIDR(worstEntry.pnlIDR) : '—');
+  set('pnlcal-best-win',  bestEntry  ? '+' + formatIDR(bestEntry.pnlIDR)   : '|');
+  set('pnlcal-worst-loss', worstEntry && worstEntry.pnlIDR < 0 ? formatIDR(worstEntry.pnlIDR) : '|');
 
   if (bestEntry) {
     set('pnlcal-best-day', '+' + formatIDR(bestEntry.pnlIDR));
@@ -2674,7 +2674,7 @@ function showDayDetail(dateStr) {
   const pnlClass = totalPnl >= 0 ? 'pnl-positive' : 'pnl-negative';
 
   // Hitung metrik agregat dari trade
-  let avgPctStr = '—', bestStr = '—', worstStr = '—', avgHoldStr = '—', winRateStr = '—', expectStr = '—';
+  let avgPctStr = '|', bestStr = '|', worstStr = '|', avgHoldStr = '|', winRateStr = '|', expectStr = '|';
   let avgPctCls = '', bestCls = '', worstCls = '', expectCls = '';
   if (trades.length) {
     const pcts = trades.map(t => t.pnlPercent || 0);
@@ -2758,7 +2758,7 @@ async function api(endpoint, method = 'GET', body = null) {
 }
 
 function formatIDR(n) {
-  if (n === undefined || n === null || isNaN(n)) return '—';
+  if (n === undefined || n === null || isNaN(n)) return '|';
   const abs = Math.abs(n);
   // Sub-rupiah: cukup desimal agar SL/TP bisa dibedakan dari harga entry (~1% move terlihat).
   if (abs > 0 && abs < 1) {
@@ -2769,7 +2769,7 @@ function formatIDR(n) {
 }
 
 function pct(v, decimals = 2) {
-  if (v === undefined || v === null || isNaN(v)) return '—';
+  if (v === undefined || v === null || isNaN(v)) return '|';
   return `${(v * 100).toFixed(decimals)}%`;
 }
 
@@ -2899,7 +2899,7 @@ function renderBacktestResults({ stats, trades, equityCurve }) {
     </div>
     <div class="bt-stat-card ${pfClass}">
       <div class="bt-stat-label">Profit Factor</div>
-      <div class="bt-stat-val">${stats.profitFactor ?? '—'}</div>
+      <div class="bt-stat-val">${stats.profitFactor ?? '|'}</div>
       <div class="bt-stat-sub">Avg Win ${stats.avgWinPct > 0 ? '+' : ''}${stats.avgWinPct}% · Avg Loss ${stats.avgLossPct}%</div>
     </div>
     <div class="bt-stat-card ${ddClass}">
@@ -3104,7 +3104,7 @@ async function fillTopPairs() {
       const parts = [];
       if (m.excluded > 0) parts.push(`${m.excluded} stablecoin`);
       if (m.lowVol  > 0) parts.push(`${m.lowVol} volume rendah`);
-      status.textContent = `${m.returned} pairs diisi — dari ${m.total} pair IDR di Indodax, ${parts.join(' + ')} difilter. Cukup untuk backtest.`;
+      status.textContent = `${m.returned} pairs diisi | dari ${m.total} pair IDR di Indodax, ${parts.join(' + ')} difilter. Cukup untuk backtest.`;
     } else {
       status.textContent = `${res.pairs.length} pairs diisi.`;
     }
@@ -3149,7 +3149,7 @@ async function runAutoBacktest() {
     _autoSortAsc = true;
     renderAutoResults();
     status.textContent = `Selesai: ${_autoResults.length} kombinasi diuji`;
-    showToast(`Auto Backtest selesai — ${_autoResults.length} hasil`, 'success');
+    showToast(`Auto Backtest selesai | ${_autoResults.length} hasil`, 'success');
   } catch (e) {
     status.textContent = 'Gagal: ' + e.message;
     showToast('Auto Backtest gagal: ' + e.message, 'error');
@@ -3191,9 +3191,9 @@ function renderAutoResults() {
   if (best) {
     const pf       = best.profitFactor;
     const pnlSign  = best.totalPnlPct > 0 ? '+' : '';
-    const verdict  = best.totalPnlPct <= 0 ? '⚠️ Semua kombinasi merugi — coba ubah parameter'
+    const verdict  = best.totalPnlPct <= 0 ? '⚠️ Semua kombinasi merugi | coba ubah parameter'
       : pf >= 1.5 ? '✅ Konfigurasi ini layak diterapkan ke bot'
-      : '⚠️ Profit factor rendah — pertimbangkan ubah SL/TP';
+      : '⚠️ Profit factor rendah | pertimbangkan ubah SL/TP';
 
     document.getElementById('bt-best-stats').innerHTML =
       `<span class="bt-best-pair">${best.pair}</span>` +
@@ -3340,7 +3340,7 @@ function renderMarketHealth(h) {
   bar.classList.add('mh-' + h.action);
 
   const icons = { normal: '✓', cautious: '⚠', pause: '✕' };
-  const labels = { normal: 'Pasar Normal', cautious: 'Pasar Cautious', pause: 'Pasar Buruk — Entry Ditahan' };
+  const labels = { normal: 'Pasar Normal', cautious: 'Pasar Cautious', pause: 'Pasar Buruk | Entry Ditahan' };
 
   document.getElementById('mh-icon').textContent = icons[h.action] || '?';
   document.getElementById('mh-action-label').textContent = labels[h.action] || h.action;
