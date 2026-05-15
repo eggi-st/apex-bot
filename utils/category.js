@@ -146,7 +146,10 @@ function _persistUnmapped(pair, info) {
  * }
  */
 function getCategoryWithMeta(pair, opts = {}) {
-  if (!pair) return { category: DEFAULT_CATEGORY, source: 'fallback', marketCapUSD: null };
+  // BUG-FIX | type guard string only, hindari "[object Object]" di log/tracking
+  if (typeof pair !== 'string' || !pair) {
+    return { category: DEFAULT_CATEGORY, source: 'fallback', marketCapUSD: null };
+  }
 
   // Layer 1: manual mapping
   const map = _loadCategories();

@@ -218,6 +218,9 @@ function markLadderTierHit(pair) {
 
 function checkExitConditions(pos, config) {
   const reasons = [];
+  // BUG-FIX | guard null/undefined pos supaya tidak crash di null.entryTime access
+  if (!pos || typeof pos !== 'object') return reasons;
+  if (!config || typeof config !== 'object') return reasons;
   if (!pos.entryTime) return reasons;
   const entryMs = new Date(pos.entryTime).getTime();
   if (isNaN(entryMs)) return reasons;
@@ -251,10 +254,16 @@ function checkExitConditions(pos, config) {
   // Setiap tier dieksekusi satu per satu sesuai urutan roi naik.
   const tpLadder = config.tpLadder;
   if (Array.isArray(tpLadder) && tpLadder.length > 0) {
-    const nextTierIdx = pos.tpLadderHit ?? 0;
+    // BUG-FIX | guard tpLadderHit invalid (negative/NaN/non-number)
+    // supaya tpLadder[invalidIdx] tidak return undefined dan crash di .roi
+    let nextTierIdx = pos.tpLadderHit;
+    if (typeof nextTierIdx !== 'number' || !Number.isFinite(nextTierIdx) || nextTierIdx < 0) {
+      nextTierIdx = 0;
+    }
     if (nextTierIdx < tpLadder.length) {
       const tier = tpLadder[nextTierIdx];
-      if (pos.pnlPercent >= (tier.roi ?? 0)) {
+      // Extra guard | kalau tier somehow falsy (corrupt config), skip
+      if (tier && pos.pnlPercent >= (tier.roi ?? 0)) {
         const isLastTier = nextTierIdx === tpLadder.length - 1;
         reasons.push({
           trigger  : 'LADDER_TP',
@@ -462,13 +471,16 @@ function getStoplossGuardStatus(maxHits = 3, windowHours = 1) {
  * Fallback ke entryPrice kalau currentPrice belum diupdate (posisi baru atau stream offline).
  */
 function getTotalEquity(balanceIDR) {
+  // BUG-FIX | coerce balanceIDR ke number, hindari string concat ("string" + 0 = "string0")
+  // Bila balance API somehow return string atau NaN, fallback ke 0.
+  const idr = typeof balanceIDR === 'number' && Number.isFinite(balanceIDR) ? balanceIDR : 0;
   const positions = (loadState().positions || []).filter((p) => p.status === 'active');
   const coinValue = positions.reduce((sum, p) => {
     const px = p.currentPrice || p.entryPrice || 0;
     const qty = p.amountCoin || 0;
     return sum + (px * qty);
   }, 0);
-  return (balanceIDR || 0) + coinValue;
+  return idr + coinValue;
 }
 
 function recordEquityPeak(balanceIDR) {

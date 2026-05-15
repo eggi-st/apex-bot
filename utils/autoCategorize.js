@@ -38,6 +38,8 @@ const VALID_CATEGORIES = ['large_cap', 'mid_cap', 'small_cap', 'memecoin'];
  * Return null bila marketCapUSD tidak valid.
  */
 function classifyByMarketCap(marketCapUSD) {
+  // BUG-FIX | reject non-number type explicitly (string compare di JS bisa tricky)
+  if (typeof marketCapUSD !== 'number') return null;
   if (!marketCapUSD || !isFinite(marketCapUSD) || marketCapUSD <= 0) return null;
   if (marketCapUSD >= 10_000_000_000) return 'large_cap';
   if (marketCapUSD >= 1_000_000_000)  return 'mid_cap';
@@ -60,7 +62,9 @@ function classifyByMarketCap(marketCapUSD) {
  * @param {number} atrPercent - ATR / lastClose (decimal, misal 0.05 = 5%)
  */
 function classifyByATR(atrPercent) {
-  if (atrPercent == null || !isFinite(atrPercent) || atrPercent <= 0) return null;
+  // BUG-FIX | strict type check (sama dengan classifyByMarketCap)
+  if (typeof atrPercent !== 'number') return null;
+  if (!isFinite(atrPercent) || atrPercent <= 0) return null;
   if (atrPercent <= 0.02) return 'large_cap';
   if (atrPercent <= 0.05) return 'mid_cap';
   if (atrPercent <= 0.10) return 'small_cap';

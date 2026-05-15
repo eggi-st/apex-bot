@@ -189,6 +189,11 @@ function getTrades({ limit = 200, offset = 0, pair = null, outcome = null, since
   if (!db) return null; // null = fallback ke JSON
 
   try {
+    // BUG-FIX | guard negative limit/offset
+    // SQLite LIMIT -1 = "no limit" (return all rows), bukan empty | bahaya kalau dataset besar
+    const safeLimit  = Math.max(0, Math.min(limit, 10000));   // cap atas juga, hindari OOM
+    const safeOffset = Math.max(0, offset);
+
     const conditions = [];
     const params     = {};
 
@@ -197,8 +202,8 @@ function getTrades({ limit = 200, offset = 0, pair = null, outcome = null, since
     if (since)   { conditions.push('closed_at >= @since');    params.since   = since; }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-    params.limit  = limit;
-    params.offset = offset;
+    params.limit  = safeLimit;
+    params.offset = safeOffset;
 
     return db.prepare(`
       SELECT * FROM trades ${where} ORDER BY closed_at DESC LIMIT @limit OFFSET @offset

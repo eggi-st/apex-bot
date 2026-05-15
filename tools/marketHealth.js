@@ -139,6 +139,8 @@ function _updatePauseTracking(action, score) {
 }
 
 function _formatDuration(ms) {
+  // BUG-FIX | handle negative duration (clock drift atau corrupted file)
+  if (typeof ms !== 'number' || !isFinite(ms) || ms < 0) return '<1m';
   if (ms < 60_000) return `${Math.round(ms / 1000)}d`;
   const totalMin = Math.floor(ms / 60_000);
   const h = Math.floor(totalMin / 60);
