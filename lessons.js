@@ -131,8 +131,24 @@ function categorizeOutcome(pnlPercent) {
 }
 
 function recordTradeOutcome(closedPosition) {
+  // BUG-FIX | reject input invalid supaya tidak pollute trade history dengan
+  // pair=undefined atau pnlPercent=NaN yang menyebabkan stats salah.
+  if (!closedPosition || typeof closedPosition !== 'object') {
+    logger.warn('[lessons] recordTradeOutcome: input null/invalid, skip');
+    return null;
+  }
   const data = load();
   const { pair, strategy, entryPrice, exitPrice, pnlPercent, pnlIDR, entryTime, exitTime, stopLoss, takeProfit, exitReason, indicatorSnapshot } = closedPosition;
+
+  // Required field validation
+  if (!pair || typeof pair !== 'string') {
+    logger.warn(`[lessons] recordTradeOutcome: pair missing/invalid (${pair}), skip`);
+    return null;
+  }
+  if (typeof pnlPercent !== 'number' || !isFinite(pnlPercent)) {
+    logger.warn(`[lessons] recordTradeOutcome: pnlPercent missing/invalid (${pnlPercent}) untuk ${pair}, skip`);
+    return null;
+  }
 
   const exitMs = new Date(exitTime).getTime();
   const entryMs = new Date(entryTime).getTime();
