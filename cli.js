@@ -72,6 +72,7 @@ async function main() {
     case 'buy':      return cmdBuy(params[0], params[1]);
     case 'sell':     return cmdSell(params[0]);
     case 'run':      return cmdRun();
+    case 'category': return cmdCategory(params[0], params[1], params[2]);
     default:
       print(`[ERR] Perintah tidak dikenal: "${command}"\nJalankan "apex help" untuk daftar perintah.`);
   }
@@ -929,6 +930,129 @@ function printHelp() {
     print(`    ${C.cyan}${key.padEnd(14)}${C.reset}${C.dim}${desc}${C.reset}`);
   }
   print('');
+}
+
+// ─── Category management commands ─────────────────────────────────────────────
+
+async function cmdCategory(sub, arg1, arg2) {
+  const cat = require('./utils/category');
+  const fs = require('fs');
+  const path = require('path');
+  const { atomicWriteJSON } = require('./utils/atomicWrite');
+  const CATEGORIES_PATH = path.join(__dirname, 'data', 'pair-categories.json');
+
+  if (!sub || sub === 'help') {
+    printHeader('CATEGORY MANAGEMENT');
+    print(`  ${C.cyan}apex category list${C.reset}              ${C.dim}— tampilkan semua pair + kategori${C.reset}`);
+    print(`  ${C.cyan}apex category add <pair> <cat>${C.reset}   ${C.dim}— tambah ke manual mapping${C.reset}`);
+    print(`  ${C.cyan}apex category remove <pair>${C.reset}      ${C.dim}— hapus dari manual mapping${C.reset}`);
+    print(`  ${C.cyan}apex category auto${C.reset}               ${C.dim}— tampilkan auto-classified pairs${C.reset}`);
+    print(`  ${C.cyan}apex category discover${C.reset}           ${C.dim}— trigger discovery job sekarang${C.reset}`);
+    print(`  ${C.cyan}apex category unmapped${C.reset}           ${C.dim}— tampilkan pair yang masih fallback${C.reset}`);
+    print(`  ${C.cyan}apex category digest${C.reset}             ${C.dim}— preview weekly digest${C.reset}`);
+    print('');
+    print(`  ${C.dim}Kategori valid: large_cap, mid_cap, small_cap, memecoin${C.reset}`);
+    return;
+  }
+
+  if (sub === 'list') {
+    const all = JSON.parse(fs.readFileSync(CATEGORIES_PATH, 'utf8'));
+    const pairs = Object.keys(all).filter((k) => !k.startsWith('_'));
+    const byCategory = {};
+    for (const p of pairs) {
+      const c = all[p];
+      byCategory[c] = byCategory[c] || [];
+      byCategory[c].push(p);
+    }
+    printHeader(`MANUAL MAPPING (${pairs.length} pairs)`);
+    for (const c of ['large_cap', 'mid_cap', 'small_cap', 'memecoin']) {
+      const list = byCategory[c] || [];
+      print(`\n  ${C.cyan}${c}${C.reset} ${C.dim}(${list.length})${C.reset}`);
+      print(`    ${list.join(', ')}`);
+    }
+    return;
+  }
+
+  if (sub === 'auto') {
+    const list = cat.listAutoCategorizedPairs();
+    if (list.length === 0) {
+      print(`${C.dim}Belum ada pair di pair-categories-auto.json. Jalankan: apex category discover${C.reset}`);
+      return;
+    }
+    const AUTO_PATH = path.join(__dirname, 'data', 'pair-categories-auto.json');
+    const data = JSON.parse(fs.readFileSync(AUTO_PATH, 'utf8'));
+    printHeader(`AUTO-CLASSIFIED (${list.length} pairs)`);
+    for (const pair of list.sort()) {
+      const e = data[pair];
+      const confColor = e.confidence === 'high' ? C.green : e.confidence === 'medium' ? C.yellow : C.red;
+      print(`  ${pair.padEnd(20)} ${C.cyan}${e.category.padEnd(11)}${C.reset} ${confColor}[${e.confidence}]${C.reset} ${C.dim}${e.lastClassifiedAt?.slice(0, 10) || ''}${C.reset}`);
+    }
+    return;
+  }
+
+  if (sub === 'add') {
+    if (!arg1 || !arg2) { print(`[ERR] Usage: apex category add <pair> <category>`); return; }
+    const pair = arg1.toUpperCase();
+    if (!pair.includes('/')) { print(`[ERR] Pair harus format X/Y (misal BTC/IDR)`); return; }
+    if (!cat.VALID_CATEGORIES.includes(arg2)) {
+      print(`[ERR] Kategori invalid. Valid: ${cat.VALID_CATEGORIES.join(', ')}`);
+      return;
+    }
+    const all = JSON.parse(fs.readFileSync(CATEGORIES_PATH, 'utf8'));
+    all[pair] = arg2;
+    atomicWriteJSON(CATEGORIES_PATH, all);
+    cat._invalidateCache();
+    print(`${C.green}✓${C.reset} ${pair} → ${arg2}`);
+    return;
+  }
+
+  if (sub === 'remove') {
+    if (!arg1) { print(`[ERR] Usage: apex category remove <pair>`); return; }
+    const pair = arg1.toUpperCase();
+    const all = JSON.parse(fs.readFileSync(CATEGORIES_PATH, 'utf8'));
+    if (!all[pair]) { print(`${C.yellow}!${C.reset} ${pair} tidak ada di manual mapping`); return; }
+    delete all[pair];
+    atomicWriteJSON(CATEGORIES_PATH, all);
+    cat._invalidateCache();
+    print(`${C.green}✓${C.reset} ${pair} dihapus`);
+    return;
+  }
+
+  if (sub === 'discover') {
+    print(`${C.dim}Menjalankan discovery job...${C.reset}`);
+    const { discoverAndClassify } = require('./bot/categoryDiscovery');
+    const result = await discoverAndClassify();
+    print(`${C.green}✓${C.reset} Selesai: ${result.classified} classified, ${result.errors} errors, ${result.noSignal || 0} no signal`);
+    return;
+  }
+
+  if (sub === 'unmapped') {
+    const data = cat.listUnmappedPairs();
+    const pairs = Object.keys(data);
+    if (pairs.length === 0) {
+      print(`${C.green}✓${C.reset} Tidak ada pair unmapped`);
+      return;
+    }
+    printHeader(`UNMAPPED PAIRS (${pairs.length})`);
+    for (const p of pairs) {
+      const e = data[p];
+      print(`  ${p.padEnd(20)} ${C.cyan}${e.assignedCategory}${C.reset} ${C.dim}(${e.source}, first: ${e.firstSeenAt?.slice(0, 10)})${C.reset}`);
+    }
+    return;
+  }
+
+  if (sub === 'digest') {
+    const { buildWeeklyDigest } = require('./bot/categoryDiscovery');
+    const msg = buildWeeklyDigest();
+    if (!msg) {
+      print(`${C.dim}Belum ada data untuk digest${C.reset}`);
+      return;
+    }
+    print(msg);
+    return;
+  }
+
+  print(`[ERR] Subcommand tidak dikenal: ${sub}\nJalankan: apex category help`);
 }
 
 main().catch((err) => {

@@ -3,17 +3,18 @@
 /**
  * utils/category.js — Pair categorization helper.
  *
- * Tiga layer resolution:
- *   1. Manual mapping (data/pair-categories.json) — source of truth
- *   2. Auto-classify  (market cap dari CoinGecko cache) — best-effort
- *   3. Fallback       'mid_cap' — aman, tidak ekstrem
+ * Tiga layer resolution (priority desc):
+ *   1. Manual mapping       data/pair-categories.json       — source of truth
+ *   2. Auto-classified file data/pair-categories-auto.json  — hasil bg job
+ *   3. Live multi-signal    autoCategorize.classify()       — best-effort
+ *   4. Fallback             'mid_cap'                       — aman
  *
- * Pair yang tidak ada di manual mapping di-LOG + di-PERSIST ke
- * data/unmapped-pairs.json untuk review periodik. Telegram notifikasi
- * dikirim sekali per pair baru (lewat reportUnmappedPair).
+ * Background job (bot/categoryDiscovery.js) update pair-categories-auto.json
+ * harian: untuk semua pair Indodax yang tidak ada di manual file, hitung
+ * classification multi-signal (mcap + ATR + name pattern) lalu persist.
  *
- * Tujuan: bot bisa apply strategy profile berbeda per kategori
- * (large_cap, mid_cap, small_cap, memecoin) lewat resolveExitConfig().
+ * Pair yang masuk fallback di-LOG + di-PERSIST ke data/unmapped-pairs.json
+ * untuk review periodik. Telegram notifikasi dikirim sekali per pair baru.
  *
  * Update manual: edit data/pair-categories.json langsung — perubahan
  * langsung terbaca karena di-load setiap call (cached 60 detik).
@@ -25,12 +26,15 @@ const logger = require('./logger');
 const { atomicWriteJSON } = require('./atomicWrite');
 
 const CATEGORIES_PATH = path.join(__dirname, '..', 'data', 'pair-categories.json');
+const AUTO_PATH       = path.join(__dirname, '..', 'data', 'pair-categories-auto.json');
 const UNMAPPED_PATH   = path.join(__dirname, '..', 'data', 'unmapped-pairs.json');
 const VALID_CATEGORIES = ['large_cap', 'mid_cap', 'small_cap', 'memecoin'];
 const DEFAULT_CATEGORY = 'mid_cap';
 
 let _cache = null;
 let _cacheAt = 0;
+let _autoCache = null;
+let _autoCacheAt = 0;
 const CACHE_TTL_MS = 60_000; // 1 menit — manual edit ke JSON langsung terbaca cepat
 
 // In-memory set pair yang sudah di-warn — hindari spam log dalam 1 sesi
@@ -65,24 +69,41 @@ function _loadCategories() {
   }
 }
 
+// Auto-classifier — wrapped untuk backward compat (test masih reference fungsi ini).
+// Implementasi pindah ke utils/autoCategorize.js untuk modularisasi.
+const { classifyByMarketCap: _classifyMcap, classify: _classifyMulti } =
+  require('./autoCategorize');
+
 /**
- * Auto-classify berdasarkan market cap USD (dari CoinGecko top-250 cache).
- * Heuristic kasar — manual mapping tetap lebih akurat untuk membedakan
- * "memecoin yang mcap-nya besar" (PEPE $4B) dari altcoin mature.
- *
- *   > $5B    → large_cap
- *   $500M-$5B→ mid_cap
- *   $50M-$500M → small_cap
- *   < $50M   → memecoin (low cap = high vol assumption)
- *
- * Return null bila marketCapUSD tidak valid.
+ * Auto-classify by market cap saja — lightweight legacy helper.
+ * Untuk classifier penuh (multi-signal), pakai utils/autoCategorize.classify().
  */
 function classifyByMarketCap(marketCapUSD) {
-  if (!marketCapUSD || !isFinite(marketCapUSD) || marketCapUSD <= 0) return null;
-  if (marketCapUSD >= 5_000_000_000) return 'large_cap';
-  if (marketCapUSD >= 500_000_000)   return 'mid_cap';
-  if (marketCapUSD >= 50_000_000)    return 'small_cap';
-  return 'memecoin';
+  return _classifyMcap(marketCapUSD);
+}
+
+/**
+ * Load auto-classified file (data/pair-categories-auto.json).
+ * Format: { "PAIR/IDR": { category, confidence, lastClassifiedAt, signals } }
+ */
+function _loadAutoCategories() {
+  if (_autoCache && Date.now() - _autoCacheAt < CACHE_TTL_MS) return _autoCache;
+  try {
+    if (!fs.existsSync(AUTO_PATH)) {
+      _autoCache = {};
+      _autoCacheAt = Date.now();
+      return _autoCache;
+    }
+    const parsed = JSON.parse(fs.readFileSync(AUTO_PATH, 'utf8'));
+    _autoCache = parsed || {};
+    _autoCacheAt = Date.now();
+    return _autoCache;
+  } catch (err) {
+    logger.warn(`[category] Gagal load pair-categories-auto.json: ${err.message}`);
+    _autoCache = {};
+    _autoCacheAt = Date.now();
+    return _autoCache;
+  }
 }
 
 function _loadUnmapped() {
@@ -106,14 +127,21 @@ function _persistUnmapped(pair, info) {
 }
 
 /**
- * Lookup kategori untuk pair (3-layer resolution).
+ * Lookup kategori untuk pair (4-layer resolution).
  *
- * @param {string} pair - misal 'BTC/IDR'
+ *   1. Manual mapping       (data/pair-categories.json)
+ *   2. Auto-classified file (data/pair-categories-auto.json, hasil bg job)
+ *   3. Live multi-signal    (autoCategorize.classify dari opts)
+ *   4. Fallback             ('mid_cap')
+ *
+ * @param {string} pair
  * @param {object} [opts]
- * @param {number} [opts.marketCapUSD] - market cap USD (opsional, untuk auto-classify)
+ * @param {number} [opts.marketCapUSD] - mcap USD untuk live classify
+ * @param {number} [opts.atrPercent]   - ATR/price ratio untuk live classify
  * @returns {object} {
  *   category: 'large_cap'|'mid_cap'|'small_cap'|'memecoin',
- *   source: 'manual'|'auto'|'fallback',
+ *   source: 'manual'|'auto_file'|'auto_live'|'fallback',
+ *   confidence?: 'high'|'medium'|'low',
  *   marketCapUSD: number|null,
  * }
  */
@@ -123,17 +151,44 @@ function getCategoryWithMeta(pair, opts = {}) {
   // Layer 1: manual mapping
   const map = _loadCategories();
   if (map[pair]) {
-    return { category: map[pair], source: 'manual', marketCapUSD: opts.marketCapUSD ?? null };
+    return {
+      category: map[pair],
+      source: 'manual',
+      marketCapUSD: opts.marketCapUSD ?? null,
+    };
   }
 
-  // Layer 2: auto-classify by market cap (kalau data tersedia)
-  const auto = classifyByMarketCap(opts.marketCapUSD);
-  if (auto) {
-    _trackUnmapped(pair, auto, opts.marketCapUSD);
-    return { category: auto, source: 'auto', marketCapUSD: opts.marketCapUSD };
+  // Layer 2: auto-classified file
+  const autoMap = _loadAutoCategories();
+  const autoEntry = autoMap[pair];
+  if (autoEntry && VALID_CATEGORIES.includes(autoEntry.category)) {
+    return {
+      category: autoEntry.category,
+      source: 'auto_file',
+      confidence: autoEntry.confidence || 'medium',
+      marketCapUSD: autoEntry.signals?.marketCap?.value ?? opts.marketCapUSD ?? null,
+    };
   }
 
-  // Layer 3: fallback
+  // Layer 3: live multi-signal classify (kalau ada opts data)
+  if (opts.marketCapUSD || opts.atrPercent) {
+    const live = _classifyMulti({
+      marketCapUSD: opts.marketCapUSD,
+      atrPercent:   opts.atrPercent,
+      pair,
+    });
+    if (live) {
+      _trackUnmapped(pair, live.category, opts.marketCapUSD);
+      return {
+        category: live.category,
+        source: 'auto_live',
+        confidence: live.confidence,
+        marketCapUSD: opts.marketCapUSD ?? null,
+      };
+    }
+  }
+
+  // Layer 4: fallback
   _trackUnmapped(pair, DEFAULT_CATEGORY, null);
   return { category: DEFAULT_CATEGORY, source: 'fallback', marketCapUSD: null };
 }
@@ -233,7 +288,46 @@ function validateCategoryBehavior(pair, atrPercent) {
 function _invalidateCache() {
   _cache = null;
   _cacheAt = 0;
+  _autoCache = null;
+  _autoCacheAt = 0;
   _warnedUnmapped.clear();
+}
+
+/**
+ * Tulis hasil auto-classify ke file. Dipanggil dari bot/categoryDiscovery.js.
+ * Format entry: { category, confidence, lastClassifiedAt, signals }
+ *
+ * @param {object} entries - { 'PAIR/IDR': { category, confidence, signals } }
+ */
+function writeAutoCategories(entries) {
+  if (!entries || typeof entries !== 'object') return;
+  try {
+    const existing = _loadAutoCategories();
+    const merged = { ...existing };
+    const now = new Date().toISOString();
+    for (const [pair, info] of Object.entries(entries)) {
+      if (!VALID_CATEGORIES.includes(info.category)) continue;
+      merged[pair] = {
+        category:        info.category,
+        confidence:      info.confidence || 'medium',
+        lastClassifiedAt: now,
+        signals:         info.signals || {},
+      };
+    }
+    atomicWriteJSON(AUTO_PATH, merged);
+    _autoCache = null; // invalidate cache
+    _autoCacheAt = 0;
+    logger.info(`[category] Auto file updated: ${Object.keys(entries).length} pair(s) classified`);
+  } catch (err) {
+    logger.warn(`[category] Gagal write pair-categories-auto.json: ${err.message}`);
+  }
+}
+
+/**
+ * List semua pair yang ada di auto file.
+ */
+function listAutoCategorizedPairs() {
+  return Object.keys(_loadAutoCategories());
 }
 
 module.exports = {
@@ -241,6 +335,8 @@ module.exports = {
   getCategoryWithMeta,
   classifyByMarketCap,
   listCategorizedPairs,
+  listAutoCategorizedPairs,
+  writeAutoCategories,
   listUnmappedPairs,
   clearUnmapped,
   validateCategoryBehavior,

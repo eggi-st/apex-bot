@@ -420,4 +420,4 @@ function formatCandidatesForLLM(candidates) {
   return healthLine + fgLine + list;
 }
 
-module.exports = { discoverPairs, getTopCandidates, formatCandidatesForLLM };
+module.exports = { discoverPairs, getTopCandidates, formatCandidatesForLLM, getCoinMarketCaps };

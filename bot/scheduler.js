@@ -516,6 +516,33 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
       }
     }));
 
+    // ── Category Discovery — daily 02:00 WIB (= 19:00 UTC sebelumnya) ─────
+    //    Background classify pair non-manual ke pair-categories-auto.json.
+    //    Manual mapping selalu menang — job ini tidak meng-override.
+    _cronTasks.push(cron.schedule('0 2 * * *', async () => {
+      try {
+        const { discoverAndClassify } = require('./categoryDiscovery');
+        const result = await discoverAndClassify();
+        logger.info(`[categoryDiscovery] Daily: ${JSON.stringify({ classified: result.classified, errors: result.errors })}`);
+      } catch (err) {
+        logger.error(`[categoryDiscovery] Daily job error: ${err.message}`);
+      }
+    }, { timezone: 'Asia/Jakarta' }));
+
+    // ── Weekly digest — Senin 08:00 WIB ────────────────────────────────────
+    _cronTasks.push(cron.schedule('0 8 * * 1', async () => {
+      try {
+        const { buildWeeklyDigest } = require('./categoryDiscovery');
+        const msg = buildWeeklyDigest();
+        if (msg && notify) {
+          await notify(msg);
+          logger.info('[categoryDiscovery] Weekly digest dikirim ke Telegram');
+        }
+      } catch (err) {
+        logger.error(`[categoryDiscovery] Weekly digest error: ${err.message}`);
+      }
+    }, { timezone: 'Asia/Jakarta' }));
+
     // Health check pertama
     await runHealthCheck();
 
