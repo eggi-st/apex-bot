@@ -358,7 +358,7 @@ const TRACKED_SIGNALS = [
   'rsi_oversold', 'volume_above_ma', 'ma_bullish', 'bb_lower_touch', 'macd_bullish',
   'fear_greed_low', 'orderbook_buy_pressure',
   'tf4h_bullish', 'tf4h_bearish', 'tf4h_oversold',
-  // Sprint 2a — granular & composite
+  // Sprint 2a | granular & composite
   'volume_strong_spike', 'rsi_rising', 'multi_tf_oversold',
 ];
 const WEIGHT_MIN    = 0.3;

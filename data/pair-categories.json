@@ -1,5 +1,5 @@
 {
-  "_comment": "Kategori token untuk per-category strategy profile (utils/category.js + utils/resolveExitConfig.js). Edit manual saat ada pair baru. Fallback: 'mid_cap'. Cache 60 detik — perubahan langsung terbaca tanpa restart.",
+  "_comment": "Kategori token untuk per-category strategy profile (utils/category.js + utils/resolveExitConfig.js). Edit manual saat ada pair baru. Fallback: 'mid_cap'. Cache 60 detik, perubahan langsung terbaca tanpa restart.",
   "_categories": ["large_cap", "mid_cap", "small_cap", "memecoin"],
   "_classification_rules": {
     "large_cap": "Market cap > $10B, blue chip, volatilitas rendah (ATR ~0.5-4%). BTC/ETH/major L1.",
