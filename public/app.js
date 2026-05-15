@@ -308,15 +308,25 @@ function loadDashboardDebounced(delayMs = 600) {
   _dashDebounce = setTimeout(() => loadDashboard(), delayMs);
 }
 
+// ── Pagination state untuk Riwayat Tertutup & Keputusan Terbaru ──────────────
+// Initial load kecil (cepat), user klik "Tampilkan lebih banyak" untuk +batch.
+// Cumulative — semua data yang sudah dimuat disimpan di memori, tidak refetch.
+const PAGE_SIZE_CLOSED   = 20;
+const PAGE_SIZE_DECISION = 5;
+const _pagState = {
+  closed:   { rows: [], total: 0, hasMore: false, loading: false },
+  decision: { rows: [], total: 0, hasMore: false, loading: false },
+};
+
 async function loadDashboard() {
   try {
   const [statusRes, balanceRes, statsRes, historyRes, posRes_, tradeHistRes] = await Promise.allSettled([
     api('/status'),
     api('/balance'),
     api('/stats'),
-    api('/history?count=5'),
+    api(`/history?count=${PAGE_SIZE_DECISION}&offset=0`),
     api('/positions'),
-    api('/trade-history?limit=50'),
+    api(`/trade-history?limit=${PAGE_SIZE_CLOSED}&offset=0`),
   ]);
   const status    = statusRes.status    === 'fulfilled' ? statusRes.value    : { ok: false };
   const balance   = balanceRes.status   === 'fulfilled' ? balanceRes.value   : { ok: false };
@@ -487,38 +497,30 @@ async function loadDashboard() {
     if (portfolioDetail) portfolioDetail.classList.add('hidden');
   }
 
-  // Closed positions (Riwayat Tertutup)
-  const closedEl = document.getElementById('closed-positions-list');
-  if (closedEl) {
-    if (tradeHist.ok && tradeHist.data?.length) {
-      const closed = tradeHist.data;
-      const countEl = document.getElementById('closed-count');
-      if (countEl) countEl.textContent = `${closed.length} trade`;
-      const wins   = closed.filter(t => (t.pnlPercent || 0) > 0).length;
-      const losses = closed.filter(t => (t.pnlPercent || 0) <= 0).length;
-      const netPnl = closed.reduce((s, t) => s + (t.pnlIDR || 0), 0);
-      const netSign = netPnl >= 0 ? '+' : '';
-      const netCls  = netPnl >= 0 ? 'pnl-positive' : 'pnl-negative';
-      const summary = `<div class="closed-summary">
-        <span class="closed-summary-wins">✓ ${wins} menang</span>
-        <span class="closed-summary-losses">✗ ${losses} kalah</span>
-        <span class="closed-summary-net ${netCls}">${netSign}${formatIDR(netPnl)}</span>
-      </div>`;
-      closedEl.innerHTML = summary + `<div class="closed-grid">${closed.map(renderClosedRow).join('')}</div>`;
-    } else {
-      const countEl = document.getElementById('closed-count');
-      if (countEl) countEl.textContent = '';
-      closedEl.innerHTML = '<p class="text-gray-600 text-sm py-2">Belum ada riwayat transaksi.</p>';
-    }
+  // Closed positions (Riwayat Tertutup) — pagination state
+  if (tradeHist.ok && tradeHist.data?.length) {
+    _pagState.closed.rows    = tradeHist.data;
+    _pagState.closed.total   = tradeHist.meta?.total   ?? tradeHist.data.length;
+    _pagState.closed.hasMore = !!tradeHist.meta?.hasMore;
+  } else {
+    _pagState.closed.rows    = [];
+    _pagState.closed.total   = 0;
+    _pagState.closed.hasMore = false;
+  }
+  renderClosedSection();
+
+  // Recent decisions — pagination state
+  if (history.ok && history.data.length) {
+    _pagState.decision.rows    = history.data;
+    _pagState.decision.total   = history.meta?.total   ?? history.data.length;
+    _pagState.decision.hasMore = !!history.meta?.hasMore;
+  } else {
+    _pagState.decision.rows    = [];
+    _pagState.decision.total   = 0;
+    _pagState.decision.hasMore = false;
   }
 
-  // Recent decisions
-  const histEl = document.getElementById('dashboard-history');
-  if (history.ok && history.data.length) {
-    histEl.innerHTML = history.data.map((d) => renderDecisionRow(d)).join('');
-  } else {
-    histEl.innerHTML = '<span class="text-gray-600">Belum ada keputusan.</span>';
-  }
+  renderDecisionSection();
   } catch (err) {
     console.error('[dashboard] loadDashboard error:', err);
     logLine('error', `Dashboard error: ${err.message}`);
@@ -786,6 +788,125 @@ function renderPositionMini(p) {
         <span class="pm-pnl-idr ${pnlIdrCls}">${pnlIdr}</span>
       </div>
     </div>`;
+}
+
+// Render section Riwayat Tertutup dari _pagState.closed (cumulative).
+function renderClosedSection() {
+  const closedEl = document.getElementById('closed-positions-list');
+  const countEl  = document.getElementById('closed-count');
+  if (!closedEl) return;
+
+  const rows  = _pagState.closed.rows;
+  const total = _pagState.closed.total;
+
+  if (!rows.length) {
+    if (countEl) countEl.textContent = '';
+    closedEl.innerHTML = '<p class="text-gray-600 text-sm py-2">Belum ada riwayat transaksi.</p>';
+    return;
+  }
+
+  // Count footer: "20 dari 145" supaya user tahu yang dimuat baru sebagian
+  if (countEl) {
+    countEl.textContent = total > rows.length
+      ? `${rows.length} dari ${total} trade`
+      : `${total} trade`;
+  }
+
+  const wins   = rows.filter(t => (t.pnlPercent || 0) > 0).length;
+  const losses = rows.filter(t => (t.pnlPercent || 0) <= 0).length;
+  const netPnl = rows.reduce((s, t) => s + (t.pnlIDR || 0), 0);
+  const netSign = netPnl >= 0 ? '+' : '';
+  const netCls  = netPnl >= 0 ? 'pnl-positive' : 'pnl-negative';
+  const summary = `<div class="closed-summary">
+    <span class="closed-summary-wins">✓ ${wins} menang</span>
+    <span class="closed-summary-losses">✗ ${losses} kalah</span>
+    <span class="closed-summary-net ${netCls}">${netSign}${formatIDR(netPnl)}</span>
+  </div>`;
+
+  const grid = `<div class="closed-grid">${rows.map(renderClosedRow).join('')}</div>`;
+
+  const loadMoreBtn = _pagState.closed.hasMore
+    ? `<div class="load-more-wrap">
+         <button class="load-more-btn" onclick="loadMoreClosed()" ${_pagState.closed.loading ? 'disabled' : ''}>
+           ${_pagState.closed.loading ? 'Memuat...' : `Tampilkan ${Math.min(PAGE_SIZE_CLOSED, total - rows.length)} lagi`}
+         </button>
+       </div>`
+    : (total > PAGE_SIZE_CLOSED
+        ? `<div class="load-more-wrap"><span class="text-gray-600 text-xs">Semua ${total} trade sudah ditampilkan</span></div>`
+        : '');
+
+  closedEl.innerHTML = summary + grid + loadMoreBtn;
+}
+
+async function loadMoreClosed() {
+  if (_pagState.closed.loading || !_pagState.closed.hasMore) return;
+  _pagState.closed.loading = true;
+  renderClosedSection(); // refresh untuk show "Memuat..."
+
+  try {
+    const offset = _pagState.closed.rows.length;
+    const res = await api(`/trade-history?limit=${PAGE_SIZE_CLOSED}&offset=${offset}`);
+    if (res.ok && Array.isArray(res.data)) {
+      _pagState.closed.rows.push(...res.data);
+      _pagState.closed.total   = res.meta?.total   ?? _pagState.closed.rows.length;
+      _pagState.closed.hasMore = !!res.meta?.hasMore;
+    }
+  } catch (err) {
+    logLine('error', `Load more closed gagal: ${err.message}`);
+  } finally {
+    _pagState.closed.loading = false;
+    renderClosedSection();
+  }
+}
+
+// Render Keputusan Terbaru (decision log) dari _pagState.decision.
+function renderDecisionSection() {
+  const histEl = document.getElementById('dashboard-history');
+  if (!histEl) return;
+
+  const rows  = _pagState.decision.rows;
+  const total = _pagState.decision.total;
+
+  if (!rows.length) {
+    histEl.innerHTML = '<span class="text-gray-600">Belum ada keputusan.</span>';
+    return;
+  }
+
+  const rowsHtml = rows.map((d) => renderDecisionRow(d)).join('');
+  const loadMoreBtn = _pagState.decision.hasMore
+    ? `<div class="load-more-wrap">
+         <button class="load-more-btn" onclick="loadMoreDecisions()" ${_pagState.decision.loading ? 'disabled' : ''}>
+           ${_pagState.decision.loading ? 'Memuat...' : `Tampilkan ${Math.min(PAGE_SIZE_DECISION * 2, total - rows.length)} lagi`}
+         </button>
+       </div>`
+    : (total > PAGE_SIZE_DECISION
+        ? `<div class="load-more-wrap"><span class="text-gray-600 text-xs">Semua ${total} keputusan sudah ditampilkan</span></div>`
+        : '');
+
+  histEl.innerHTML = rowsHtml + loadMoreBtn;
+}
+
+async function loadMoreDecisions() {
+  if (_pagState.decision.loading || !_pagState.decision.hasMore) return;
+  _pagState.decision.loading = true;
+  renderDecisionSection();
+
+  try {
+    const offset = _pagState.decision.rows.length;
+    // Load 2x batch sekali — decision log lebih ringan
+    const count = PAGE_SIZE_DECISION * 2;
+    const res = await api(`/history?count=${count}&offset=${offset}`);
+    if (res.ok && Array.isArray(res.data)) {
+      _pagState.decision.rows.push(...res.data);
+      _pagState.decision.total   = res.meta?.total   ?? _pagState.decision.rows.length;
+      _pagState.decision.hasMore = !!res.meta?.hasMore;
+    }
+  } catch (err) {
+    logLine('error', `Load more decisions gagal: ${err.message}`);
+  } finally {
+    _pagState.decision.loading = false;
+    renderDecisionSection();
+  }
 }
 
 function renderClosedRow(p) {

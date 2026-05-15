@@ -675,6 +675,32 @@ body {
 .cr-arrow-up   { color: #22c55e; font-weight: 700; }
 .cr-arrow-down { color: #ef4444; font-weight: 700; }
 
+/* ─── Load More button (Riwayat Tertutup / Keputusan Terbaru) ──────────────── */
+.load-more-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 12px 0 4px;
+  padding: 6px 0;
+}
+.load-more-btn {
+  background: #161b22;
+  border: 1px solid #30363d;
+  color: #93a3b8;
+  padding: 7px 20px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  border-radius: 6px;
+  cursor: pointer;
+  letter-spacing: 0.02em;
+  transition: all 0.12s;
+}
+.load-more-btn:hover:not(:disabled) {
+  background: #1f2937;
+  border-color: #4b5563;
+  color: #e5e7eb;
+}
+.load-more-btn:disabled { opacity: 0.5; cursor: wait; }
+
 /* ─── Responsive: scale down teks saat card menyempit (3/2/1 col) ──────────── */
 @media (max-width: 1280px) {
   .cc-pair { font-size: 0.88rem; }

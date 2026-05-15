@@ -18,8 +18,8 @@ function enrichWithCategory(item) {
 function enrichManyWithCategory(items) {
   return Array.isArray(items) ? items.map(enrichWithCategory) : items;
 }
-const { getRecent: getRecentDecisions } = require('../decision-log');
-const { getStats, getTradeHistory } = require('../lessons');
+const { getRecent: getRecentDecisions, getTotalCount: getDecisionsCount } = require('../decision-log');
+const { getStats, getTradeHistory, getTradeHistoryCount } = require('../lessons');
 const { getActiveGrids, getGridSummary, closeGrid } = require('../tools/grid');
 const { runAgent, runCommandDirect } = require('../agent');
 const { executeTool } = require('../tools/executor');
@@ -86,8 +86,25 @@ router.get('/stats', (req, res) => {
 });
 
 router.get('/trade-history', (req, res) => {
-  const limit = parseInt(req.query.limit) || 200;
-  res.json({ ok: true, data: enrichManyWithCategory(getTradeHistory(limit)) });
+  const limit  = Math.min(parseInt(req.query.limit)  || 20, 200);   // cap di 200 per request
+  const offset = Math.max(parseInt(req.query.offset) || 0, 0);
+  // Optional filter
+  const outcome = req.query.outcome || null;
+  const pair    = req.query.pair    || null;
+
+  const rows  = getTradeHistory(limit, { offset, outcome, pair });
+  const total = getTradeHistoryCount({ outcome, pair });
+
+  res.json({
+    ok: true,
+    data: enrichManyWithCategory(rows),
+    meta: {
+      total,
+      offset,
+      limit,
+      hasMore: (offset + rows.length) < total,
+    },
+  });
 });
 
 // Endpoint kategori — dipakai frontend untuk lookup tanpa per-pair API call.
@@ -127,8 +144,20 @@ router.get('/categories', (req, res) => {
 });
 
 router.get('/history', (req, res) => {
-  const count = parseInt(req.query.count) || 20;
-  res.json({ ok: true, data: getRecentDecisions(count) });
+  const count  = Math.min(parseInt(req.query.count)  || 5, 100);   // cap di 100 per request
+  const offset = Math.max(parseInt(req.query.offset) || 0, 0);
+  const rows   = getRecentDecisions(count, offset);
+  const total  = getDecisionsCount();
+  res.json({
+    ok: true,
+    data: rows,
+    meta: {
+      total,
+      offset,
+      count,
+      hasMore: (offset + rows.length) < total,
+    },
+  });
 });
 
 router.get('/lessons', (req, res) => {

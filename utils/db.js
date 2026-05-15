@@ -184,7 +184,7 @@ function _ensureColumns(db, table, columns) {
   }
 }
 
-function getTrades({ limit = 200, pair = null, outcome = null, since = null } = {}) {
+function getTrades({ limit = 200, offset = 0, pair = null, outcome = null, since = null } = {}) {
   const db = getDb();
   if (!db) return null; // null = fallback ke JSON
 
@@ -197,13 +197,32 @@ function getTrades({ limit = 200, pair = null, outcome = null, since = null } = 
     if (since)   { conditions.push('closed_at >= @since');    params.since   = since; }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-    params.limit = limit;
+    params.limit  = limit;
+    params.offset = offset;
 
     return db.prepare(`
-      SELECT * FROM trades ${where} ORDER BY closed_at DESC LIMIT @limit
+      SELECT * FROM trades ${where} ORDER BY closed_at DESC LIMIT @limit OFFSET @offset
     `).all(params);
   } catch (err) {
     logger.error(`[db] getTrades gagal: ${err.message}`);
+    return null;
+  }
+}
+
+function getTradesCount({ pair = null, outcome = null, since = null } = {}) {
+  const db = getDb();
+  if (!db) return null;
+  try {
+    const conditions = [];
+    const params     = {};
+    if (pair)    { conditions.push('pair = @pair');           params.pair    = pair; }
+    if (outcome) { conditions.push('outcome = @outcome');     params.outcome = outcome; }
+    if (since)   { conditions.push('closed_at >= @since');    params.since   = since; }
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const row = db.prepare(`SELECT COUNT(*) AS n FROM trades ${where}`).get(params);
+    return row ? row.n : 0;
+  } catch (err) {
+    logger.error(`[db] getTradesCount gagal: ${err.message}`);
     return null;
   }
 }
@@ -436,6 +455,7 @@ module.exports = {
   getDb,
   insertTrade,
   getTrades,
+  getTradesCount,
   getTradeStats,
   getPairStats,
   getPairStatsRecent,

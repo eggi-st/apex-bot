@@ -66,8 +66,12 @@ function record({ actor, action, pair, reasoning, outcome, alternatives = [], dr
   return entry;
 }
 
-function getRecent(count = 10) {
-  return load().slice(0, count);
+function getRecent(count = 10, offset = 0) {
+  return load().slice(offset, offset + count);
+}
+
+function getTotalCount() {
+  return load().length;
 }
 
 function formatForContext(count = 5) {
@@ -79,4 +83,4 @@ function formatForContext(count = 5) {
     .join('\n');
 }
 
-module.exports = { record, getRecent, formatForContext };
+module.exports = { record, getRecent, getTotalCount, formatForContext };

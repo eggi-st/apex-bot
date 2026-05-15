@@ -644,11 +644,11 @@ function getAutoBlacklist(minTrades = 5, maxWinRate = 0.25) {
     .map((s) => s.pair);
 }
 
-function getTradeHistory(limit = 200, { pair = null, outcome = null, since = null } = {}) {
+function getTradeHistory(limit = 200, { offset = 0, pair = null, outcome = null, since = null } = {}) {
   _ensureMigration();
 
-  // Coba SQLite dulu — support filtering
-  const sqlRows = db.getTrades({ limit, pair, outcome, since });
+  // Coba SQLite dulu — support filtering + offset
+  const sqlRows = db.getTrades({ limit, offset, pair, outcome, since });
   if (sqlRows && sqlRows.length > 0) {
     // Normalize snake_case → camelCase untuk kompatibilitas
     return sqlRows.map((r) => ({
@@ -674,7 +674,24 @@ function getTradeHistory(limit = 200, { pair = null, outcome = null, since = nul
   if (pair)    history = history.filter((t) => t.pair === pair);
   if (outcome) history = history.filter((t) => t.outcome === outcome);
   if (since)   history = history.filter((t) => t.closedAt && t.closedAt >= since);
-  return history.slice(0, limit);
+  return history.slice(offset, offset + limit);
+}
+
+/**
+ * Hitung total trade history (untuk pagination metadata).
+ * Cepat — pakai SQL COUNT, no row scan.
+ */
+function getTradeHistoryCount({ pair = null, outcome = null, since = null } = {}) {
+  _ensureMigration();
+  const n = db.getTradesCount({ pair, outcome, since });
+  if (n != null) return n;
+  // Fallback ke JSON
+  const data = load();
+  let history = data.tradeHistory || [];
+  if (pair)    history = history.filter((t) => t.pair === pair);
+  if (outcome) history = history.filter((t) => t.outcome === outcome);
+  if (since)   history = history.filter((t) => t.closedAt && t.closedAt >= since);
+  return history.length;
 }
 
 // ─── Cleanup: hapus lessons bertentangan & duplikat ──────────────────────────
@@ -874,5 +891,6 @@ module.exports = {
   getSignalWeights,
   formatWeightsForLLM,
   getTradeHistory,
+  getTradeHistoryCount,
   TRACKED_SIGNALS,
 };
