@@ -436,7 +436,10 @@ function getActiveGrids() {
 }
 
 function getGridSummary(grid) {
-  const openOrders = grid.orders.filter((o) => o.status === 'open');
+  // BUG-FIX | guard grid null/undefined, hindari crash di .orders access
+  if (!grid || typeof grid !== 'object') return null;
+  const orders = Array.isArray(grid.orders) ? grid.orders : [];
+  const openOrders = orders.filter((o) => o && o.status === 'open');
   return {
     id: grid.id,
     pair: grid.pair,
