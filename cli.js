@@ -231,6 +231,23 @@ async function cmdHistory(countStr) {
     : cat === 'small_cap' ? C.yellow
     : C.dim;
 
+  // Signal label map | konsisten dengan Telegram BUY dan Web Decision Log
+  const SIGNAL_LABEL = {
+    rsi_oversold       : 'RSI<35',
+    volume_above_ma    : 'Vol↑',
+    ma_bullish         : 'MA↑',
+    bb_lower_touch     : 'BB-low',
+    macd_bullish       : 'MACD↑',
+    fear_greed_low     : 'F&G-Fear',
+    tf4h_bullish       : '4H-MA↑',
+    tf4h_bearish       : '4H-MA↓',
+    tf4h_oversold      : '4H-RSI<40',
+    // Sprint 2a
+    volume_strong_spike: 'Vol≥2x',
+    rsi_rising         : 'RSI↗',
+    multi_tf_oversold  : '1H+4H os',
+  };
+
   for (const d of decisions) {
     const icon = d.action === 'buy' ? `${C.green}[B]${C.reset}` : d.action === 'sell' ? `${C.red}[S]${C.reset}` : `${C.dim}[-]${C.reset}`;
 
@@ -244,6 +261,28 @@ async function cmdHistory(countStr) {
     print(`${icon} [${d.timestamp.slice(0, 16)}] ${d.actor} → ${d.action.toUpperCase()} ${d.pair || ''}${catBadge}`);
     const reasoning = d.reasoning || '';
     print(`   ${reasoning}`);
+
+    // ── Details block untuk BUY (signals + indikator) ─────────────────────
+    // Field d.details ada di entry BUY dari executor.place_buy_order.
+    // Tidak ada di entry SELL atau skip | so guard with check.
+    if (d.details) {
+      const dt = d.details;
+      // Baris signal | tampilkan label pendek, konsisten dengan Web/Telegram
+      if (Array.isArray(dt.signals) && dt.signals.length) {
+        const labels = dt.signals.map((s) => SIGNAL_LABEL[s] || s);
+        print(`   ${C.dim}${dt.signals.length} syarat:${C.reset} ${labels.join(' · ')}`);
+      }
+      // Baris indikator ringkas | RSI, MA direction, ADX, F&G
+      const ind = dt.indicators || {};
+      const indParts = [];
+      if (ind.rsi1h != null)    indParts.push(`RSI1H ${C.white}${Math.round(ind.rsi1h)}${C.reset}`);
+      if (ind.ma1h)             indParts.push(`MA ${C.white}${ind.ma1h === 'bullish' ? '▲' : '▼'}${C.reset}`);
+      if (ind.adx1h != null)    indParts.push(`ADX ${C.white}${Math.round(ind.adx1h)}${C.reset}`);
+      if (ind.rsi4h != null)    indParts.push(`RSI4H ${C.white}${Math.round(ind.rsi4h)}${C.reset}`);
+      if (ind.fg != null)       indParts.push(`F&G ${C.white}${ind.fg}${C.reset}${ind.fg_signal ? ` ${C.dim}(${ind.fg_signal})${C.reset}` : ''}`);
+      if (indParts.length)      print(`   ${C.dim}Indikator:${C.reset} ${indParts.join(' · ')}`);
+    }
+
     if (d.outcome) print(`   → ${d.outcome}`);
     print('');
   }
