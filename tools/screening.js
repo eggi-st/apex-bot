@@ -388,6 +388,9 @@ function formatCandidatesForLLM(candidates) {
     ? `⚠️ MARKET HEALTH CAUTIOUS (score ${health.score}/100) — ${health.reason}. Lebih selektif dalam entry.\n\n`
     : '';
 
+  // Lazy require untuk hindari circular dep saat module load
+  const { getCategoryWithMeta } = require('../utils/category');
+
   const list = candidates.map((c, i) => {
     const t = c.ticker;
     const sentMult = c.scores.sentiment !== 1.0
@@ -399,12 +402,18 @@ function formatCandidatesForLLM(candidates) {
     const qualityLine = c.volumeSpike != null
       ? `\n   Vol spike: ${c.volumeSpike.toFixed(1)}× | Change 24h: ${c.priceChange24h != null ? (c.priceChange24h * 100).toFixed(1) + '%' : '?'}`
       : '';
+    // Kategori — pass mcap supaya unknown pair bisa auto-classify
+    let catLine = '';
+    try {
+      const meta = getCategoryWithMeta(c.pair, { marketCapUSD: c.mcap });
+      catLine = `\n   Kategori: ${meta.category} (${meta.source})`;
+    } catch { /* skip kalau gagal */ }
     return [
       `${i + 1}. ${c.pair}`,
       `   Harga   : Rp ${t.last.toLocaleString('id-ID')}`,
       `   Volume  : Rp ${(t.volume / 1000000).toFixed(1)}M`,
       `   Spread  : ${(c.spread * 100).toFixed(3)}%`,
-      `   Score   : ${c.scores.total.toFixed(2)} (vol:${c.scores.volume.toFixed(1)} vola:${c.scores.volatility.toFixed(1)} mom:${c.scores.momentum.toFixed(1)} trend:${c.scores.trend.toFixed(1)}${sentMult})${mcapLine}${qualityLine}`,
+      `   Score   : ${c.scores.total.toFixed(2)} (vol:${c.scores.volume.toFixed(1)} vola:${c.scores.volatility.toFixed(1)} mom:${c.scores.momentum.toFixed(1)} trend:${c.scores.trend.toFixed(1)}${sentMult})${mcapLine}${qualityLine}${catLine}`,
     ].join('\n');
   }).join('\n\n');
 

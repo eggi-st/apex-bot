@@ -89,9 +89,16 @@ ${recentDecisions}
       // non-fatal — skip pair stats
     }
 
+    // Mode strategy summary — supaya AI tahu treatment exit per kategori
+    const stratModeNote = config.exitStrategyMode === 'per_category'
+      ? `STRATEGI EXIT: mode PER-KATEGORI aktif — tiap pair memakai SL/TP/Ladder berbeda berdasarkan kategori token (large_cap / mid_cap / small_cap / memecoin). Info kategori & profile akan tampil di output get_technical_indicators. Pertimbangkan karakter kategori: memecoin volatile (pump 30% normal), large_cap smooth (pump 5% sudah lumayan).`
+      : `STRATEGI EXIT: mode GLOBAL — semua pair pakai SL/TP/Ladder yang sama. Info kategori tetap ditampilkan sebagai referensi.`;
+
     return basePrompt + `
 PERANMU: APEX SCREENER — VETO FILTER
 Rule engine sudah memverifikasi sinyal teknikal. Pair yang kamu terima SUDAH lolos threshold skor.
+
+${stratModeNote}
 ${pairStatsBlock}
 TUGASMU SEMPIT — pilih salah satu:
 A) VETO: tulis "VETO: [alasan]" jika ada alasan kontekstual/fundamental yang tidak tercermin di indikator.

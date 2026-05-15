@@ -148,6 +148,32 @@ function formatIndicatorsForLLM(ind) {
     ? `VWAP: Rp ${ind.vwap.toLocaleString('id-ID')} → ${ind.vwapSignal}`
     : 'VWAP: tidak tersedia';
 
+  // ── Inject kategori + exit profile yang akan dipakai bila bot entry pair ini.
+  //    Penting agar AI sadar karakter pair (memecoin pump 30% ≠ large cap pump 30%)
+  //    dan exit profile-nya berbeda → ekspektasi & reasoning lebih akurat.
+  let categoryLine = '';
+  try {
+    const { getCategoryWithMeta } = require('../utils/category');
+    const { resolveExitConfig } = require('../utils/resolveExitConfig');
+    const { getConfig } = require('../config');
+
+    const cfg  = getConfig();
+    const meta = getCategoryWithMeta(ind.pair);
+    const resolved = resolveExitConfig(ind.pair, { ...cfg, exitStrategyMode: 'per_category' });
+    const slPct = (resolved.stopLoss * 100).toFixed(1);
+    const tpPct = (resolved.takeProfit * 100).toFixed(1);
+    const holdH = resolved.maxHoldDurationHours;
+    const ladderStr = Array.isArray(resolved.tpLadder) && resolved.tpLadder.length
+      ? resolved.tpLadder.map((t) => `${(t.roi * 100).toFixed(0)}%/${(t.fraction * 100).toFixed(0)}%`).join(' → ')
+      : '—';
+    const activeProfile = cfg.exitStrategyMode === 'per_category'
+      ? ` (AKTIF — exit pakai profile ini)`
+      : ` (referensi — sekarang mode global)`;
+    categoryLine =
+      `- Kategori token: ${meta.category} (${meta.source})${activeProfile}\n` +
+      `- Exit profile: SL ${slPct}% | TP ${tpPct}% | Hold max ${holdH}h | Ladder: ${ladderStr}`;
+  } catch { /* non-fatal, skip block kalau gagal */ }
+
   return [
     `${ind.pair} Indicators (${ind.timeframe}):`,
     `- Harga: Rp ${(ind.lastClose || 0).toLocaleString('id-ID')}`,
@@ -159,6 +185,7 @@ function formatIndicatorsForLLM(ind) {
     `- ${macd}`,
     `- Volume: ${ind.volume?.ratio ?? 'N/A'}x MA — ${ind.volume?.signal ?? 'N/A'}`,
     ind.suggestedStopLoss ? `- Stop Loss Dinamis (ATR×2): Rp ${ind.suggestedStopLoss.toLocaleString('id-ID')}` : '',
+    categoryLine,
   ].filter(Boolean).join('\n');
 }
 
