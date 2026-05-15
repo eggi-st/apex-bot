@@ -41,6 +41,8 @@ const COMMANDS = {
   chart:    'Lihat indikator teknikal pair tertentu',
   buy:      'Beli manual (dengan konfirmasi)',
   sell:     'Jual posisi manual (dengan konfirmasi)',
+  category: 'Manage pair categories (list/add/remove/auto/discover/unmapped/digest)',
+  equity:   'Inspect/reset Equity Curve Protection (status|reset)',
   run:      'Jalankan bot dalam mode interactive (CTRL+C untuk stop)',
   help:     'Tampilkan bantuan ini',
 };
@@ -889,6 +891,13 @@ function printHelp() {
       items: [
         ['config',           'Tampilkan semua nilai konfigurasi'],
         ['config <key> <v>', 'Ubah satu nilai konfigurasi'],
+      ],
+    },
+    {
+      title: 'Manajemen',
+      items: [
+        ['category <sub>',   'Pair categories — list, add, remove, auto, discover, unmapped, digest'],
+        ['equity [sub]',     'Equity Curve Protection — status (default), reset'],
       ],
     },
     {
