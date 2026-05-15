@@ -174,8 +174,21 @@ async function runScreenerDirect(config, extraContext = '') {
   const topPairs = pairMatches.slice(0, 3).map((m) => m[1]);
 
   if (!topPairs.length) {
-    logger.info('[screener] Tidak ada kandidat ditemukan, skip siklus ini.');
-    return 'Tidak ada kandidat.';
+    // Deteksi alasan akurat | cek market health state, hindari "tidak ada kandidat"
+    // misleading saat sebenarnya MH PAUSE yang menyebabkan filter agresif.
+    let reason = 'tidak ada pair yang lolos screening';
+    try {
+      const { getMarketHealth } = require('./tools/marketHealth');
+      const h = await getMarketHealth();
+      if (h.action === 'pause') {
+        const dur = h.currentPause ? ` (sudah ${h.currentPause.elapsedStr})` : '';
+        reason = `Market Health PAUSE score ${h.score}/100${dur} | entry diblokir`;
+      } else if (h.action === 'cautious' && h.score < 45) {
+        reason = `Market Health Cautious score ${h.score}/100 | filter ketat`;
+      }
+    } catch { /* fallback ke default */ }
+    logger.info(`[screener] Skip cycle: ${reason}`);
+    return `Tidak ada kandidat: ${reason}.`;
   }
 
   // Langkah 2: ambil indikator 1H dan 4H untuk tiap pair

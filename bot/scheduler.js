@@ -77,6 +77,10 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
   /** Pair yang sudah dapat notifikasi breakeven | reset saat posisi tutup */
   const _notifiedBreakeven = new Set();
 
+  /** Timestamp screener start terakhir | guard double-run startup vs cron */
+  let _lastScreenerStartAt = 0;
+  const MIN_SCREENER_GAP_MS = 60 * 1000; // min 60 detik antar screener cycle
+
   /** Cooldown notifikasi screener block | { reason: lastSentMs } agar tidak spam */
   const _screenerBlockNotified = new Map();
   const SCREENER_BLOCK_COOLDOWN_MS = 4 * 3600 * 1000; // 4 jam
@@ -358,6 +362,15 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
       return;
     }
 
+    // Guard: cegah double-run kalau dipanggil < 60 detik dari run sebelumnya.
+    // Kasus tertangkap: startup manual run (after 5s delay) bertumbukan dengan
+    // cron */15 yang trigger di menit kelipatan 15 (bisa selisih 2-10 detik saja).
+    if (Date.now() - _lastScreenerStartAt < MIN_SCREENER_GAP_MS) {
+      const sinceLastSec = Math.round((Date.now() - _lastScreenerStartAt) / 1000);
+      logger.info(`[scheduler] Skip screener: baru dijalankan ${sinceLastSec}s lalu (min gap 60s)`);
+      return;
+    }
+
     const config = getConfig();
     const activePositions = getPositions().filter((p) => p.status === 'active');
     if (activePositions.length >= config.maxPositions) {
@@ -365,6 +378,7 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
       return;
     }
 
+    _lastScreenerStartAt = Date.now();
     appState.isRunning = true;
     clearSessionLocks();
     _emit({ type: 'agent_start', role: 'SCREENER' });
