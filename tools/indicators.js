@@ -172,19 +172,21 @@ function formatIndicatorsForLLM(ind) {
 
     const cfg  = getConfig();
     const meta = getCategoryWithMeta(ind.pair);
-    const resolved = resolveExitConfig(ind.pair, { ...cfg, exitStrategyMode: 'per_category' });
+    // Resolve EFFECTIVE exit config | ikut mode aktif (global vs per_category)
+    // supaya AI lihat profile yang BENAR-BENAR dipakai bot, bukan referensi.
+    const resolved = resolveExitConfig(ind.pair, cfg);
     const slPct = (resolved.stopLoss * 100).toFixed(1);
     const tpPct = (resolved.takeProfit * 100).toFixed(1);
     const holdH = resolved.maxHoldDurationHours;
     const ladderStr = Array.isArray(resolved.tpLadder) && resolved.tpLadder.length
       ? resolved.tpLadder.map((t) => `${(t.roi * 100).toFixed(0)}%/${(t.fraction * 100).toFixed(0)}%`).join(' → ')
-      : '|';
+      : '-';
     const activeProfile = cfg.exitStrategyMode === 'per_category'
-      ? ` (AKTIF | exit pakai profile ini)`
-      : ` (referensi | sekarang mode global)`;
+      ? ` (per-category aktif)`
+      : ` (mode global, semua pair sama)`;
     categoryLine =
-      `- Kategori token: ${meta.category} (${meta.source})${activeProfile}\n` +
-      `- Exit profile: SL ${slPct}% | TP ${tpPct}% | Hold max ${holdH}h | Ladder: ${ladderStr}`;
+      `- Kategori token: ${meta.category} (${meta.source})\n` +
+      `- Exit yang akan dipakai${activeProfile}: SL ${slPct}% | TP ${tpPct}% | Hold ${holdH}h | Ladder: ${ladderStr}`;
   } catch { /* non-fatal, skip block kalau gagal */ }
 
   return [
