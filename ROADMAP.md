@@ -96,6 +96,134 @@ Untuk arsitektur teknis aktual, lihat [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 
+## ⏸️ Pending | Pattern Memory / Similarity Search (Level 1)
+
+**Status:** Discussed extensively, conceptually approved as "memory recall"
+**Risk:** Low (informational, tidak override decision)
+**Effort estimate:** 2-3 hari
+
+### Yang akan dikerjakan
+- Snapshot fitur 15-20 numeric values saat entry (RSI 1H/4H, slope, volume ratio,
+  BB position, ATR%, FG, orderbook imbalance, distance from MA20, dll)
+- Simpan ke `data/trade-context.db` per trade dengan position_id
+- K-Nearest Neighbor lookup (euclidean distance, normalized features)
+- Saat ada calon entry baru | cari 10 trade paling mirip historisnya
+- Inject ke prompt AI sebagai "memory recall":
+  ```
+  Historical Analog: 10 trade dengan profile mirip,
+  hasilnya 7W/3L, avg +4.2%, avg hold 2.1j,
+  max drawdown selama hold -1.8%
+  ```
+
+### Alasan defer
+- Dataset 37 trade terlalu kecil untuk meaningful similarity
+- Curse of dimensionality dengan 15-20 fitur dan 37 sample
+- User sendiri mengakui "berguna untuk refleksi, bukan oracle"
+
+### Pre-requisite
+- 200+ trade dengan indicatorSnapshot yang lengkap
+- Journey data sudah di-record (maxAdverseExcursion, dll)
+- Regime tagger sudah jalan (untuk filter by regime serupa)
+
+### Important caveat (dari diskusi)
+- BUKAN predictor | hanya memory aid
+- Tampilkan **n + recency** di prompt: "n=12, 30 hari terakhir"
+- Decay weight by recency (30 hari weight 1.0, 60 hari 0.5)
+- Mulai dengan 5-7 fitur diskriminatif, bukan 20 (curse of dim)
+- AI treat sebagai **one input among many**, bukan dominant signal
+
+---
+
+## ⏸️ Pending | Regime Tagger
+
+**Status:** Discussed but not implemented (foundational untuk Sprint 3)
+**Risk:** Low (passive logging)
+**Effort estimate:** 1 hari
+
+### Yang akan dikerjakan
+- Daily job catat regime indicators:
+  - BTC dominance (BTC.D) trend 7D
+  - Total marketcap trend 7D
+  - F&G level + 7D delta
+  - VIX-crypto equivalent (ATR BTC 7D vs 30D average)
+- Tag setiap trade existing dengan regime label saat entry
+  - `bull_strong`, `bull_weak`, `sideways`, `bear_weak`, `bear_strong`
+- Persist ke `data/regime-tags.json` + tambahkan field di trade record
+- Saat similarity search/replay (Sprint 3) | filter trade dengan regime yang sama
+
+### Alasan defer
+- Tidak urgent karena similarity search & replay belum jalan
+- Manual regime estimate cukup untuk sekarang (BTC trend + F&G)
+
+### Pre-requisite
+- Sprint 2b ready (signal weighting dengan numeric)
+- Plan untuk implement Sprint 3 atau similarity search
+
+---
+
+## ⏸️ Pending | Journey Data Tracking
+
+**Status:** Discussed, important untuk SL/TP calibration
+**Risk:** Low (read-only telemetry)
+**Effort estimate:** 1 hari
+
+### Yang akan dikerjakan
+Track **journey** posisi dari entry sampai exit, bukan cuma final outcome.
+Tambah field di trade record:
+- `maxAdverseExcursion`     | drawdown terdalam selama hold (% & ms)
+- `maxFavorableExcursion`   | profit tertinggi selama hold (% & ms)
+- `timeToFirstMove`         | menit sampai pnl pertama kali >= 1%
+- `timeToBreakeven`         | menit sampai pnl pertama tembus 0%
+- `priceVolatilityDuringHold` | std dev harga selama hold (relatif entry)
+- `numberOfRetracements`    | berapa kali pnl drop > 1% lalu pulih
+
+### Mengapa penting
+- SL/TP calibration | kalau trade serupa max drawdown -1.8%, SL -4% terlalu lebar
+- Identify "wash trade pattern" | high volatility journey, final ~0%
+- Distinguish "smooth winner" vs "rollercoaster winner"
+
+### Use cases
+- Adaptive SL: hitung optimal SL per kategori dari historical max adverse excursion
+- Trailing TP tuning: kalau MFE biasanya 3% sebelum drop, set trailing trigger di 2%
+- Per-pair journey profile (Sprint 2b extension)
+
+### Pre-requisite
+- Position price stream stable (sudah ada)
+- Per-cycle update tracking di MANAGER cycle
+
+---
+
+## ⏸️ Pending | Behavioral Validation Daily Job
+
+**Status:** Helper sudah ada di `utils/category.js`, scheduler belum
+**Risk:** Sangat rendah (notification only)
+**Effort estimate:** 30 menit
+
+### Yang sudah ada
+```js
+// utils/category.js
+validateCategoryBehavior(pair, atrPercent) {
+  // Return warning string kalau ATR pair tidak match expected range kategori
+  // e.g., "BTC tagged large_cap tapi ATR 8% (expected <= 4%)"
+}
+```
+
+### Yang missing
+- Daily scheduler job (mis. setiap 06:00 WIB) yang:
+  1. Loop semua pair yang pernah trade dalam 30 hari
+  2. Hitung ATR 7D rata-rata per pair
+  3. Panggil `validateCategoryBehavior()`
+  4. Kalau ada warning, kumpulkan dalam batch
+  5. Kirim Telegram sekali ringkasan
+- Atau include di weekly digest yang sudah ada
+
+### Manfaat
+- Surface pair yang behaviour-nya shift (memecoin mature, atau large_cap volatile)
+- Trigger user re-categorize manual
+- Long-term hygiene mapping
+
+---
+
 ## ⏸️ Pending | Sprint 3: Replay Engine + Recency Weighting
 
 **Status:** Defer (kompleks, payoff long-term)
@@ -261,6 +389,10 @@ Sprint baru di-aktifkan saat trigger berikut tercapai:
 
 | Trigger | Action |
 |---|---|
+| **Sekarang juga (~30 menit)** | Behavioral Validation Daily Job |
+| 100+ trade dengan journey field | Aktifkan Journey Data Tracking |
+| 200+ trade tertutup | Pattern Memory / Similarity Search (Level 1) |
+| Plan akan implement Sprint 3 | Regime Tagger (foundational) |
 | 500+ trade tertutup | Mulai Sprint 2b (Darwinian numeric) |
 | 1000+ trade tertutup | Mulai Sprint 3 (replay + recency) |
 | Win rate stagnan 45-50% selama 2 bulan | Aktifkan ATR Dynamic |
