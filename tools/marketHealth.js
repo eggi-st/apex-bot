@@ -14,15 +14,104 @@
  */
 
 const axios                       = require('axios');
+const fs                          = require('fs');
+const path                        = require('path');
 const { getTickerAll }            = require('./exchange');
 const { getFearGreedIndex }       = require('./sentiment');
 const { getTradeHistory }         = require('../lessons');
 const { toFloat }                 = require('../utils/number');
+const { atomicWriteJSON }         = require('../utils/atomicWrite');
 const logger                      = require('../utils/logger');
 
 const CACHE_TTL = 15 * 60 * 1000; // 15 menit
 let _cache   = null;
 let _cacheAt = 0;
+
+// File terpisah untuk pause history (tidak campur dengan state.json yang sering ditulis)
+const PAUSE_LOG_PATH = path.join(__dirname, '..', 'data', 'market-health-pauses.json');
+const MAX_HISTORY    = 30; // simpan 30 pause session terakhir
+
+function _loadPauseLog() {
+  try {
+    if (fs.existsSync(PAUSE_LOG_PATH)) {
+      return JSON.parse(fs.readFileSync(PAUSE_LOG_PATH, 'utf8'));
+    }
+  } catch (err) {
+    logger.warn(`[market-health] Load pause log gagal: ${err.message}`);
+  }
+  return { current: null, history: [] };
+}
+
+function _savePauseLog(data) {
+  try {
+    atomicWriteJSON(PAUSE_LOG_PATH, data);
+  } catch (err) {
+    logger.warn(`[market-health] Save pause log gagal: ${err.message}`);
+  }
+}
+
+/**
+ * Update pause tracking saat action berubah (transition).
+ * Skema:
+ *   current = { startedAt, startScore } | null jika tidak sedang pause
+ *   history = [ { startedAt, endedAt, durationMs, durationStr,
+ *                 startScore, endScore, maxScore, minScore } ]
+ */
+function _updatePauseTracking(action, score) {
+  const log = _loadPauseLog();
+  const now = new Date().toISOString();
+  const isPause = action === 'pause';
+  const wasPause = !!log.current;
+
+  if (isPause && !wasPause) {
+    // Transition: non-pause → pause | mulai session baru
+    log.current = {
+      startedAt:  now,
+      startScore: score,
+      minScore:   score,
+      maxScore:   score,
+      lastSeenAt: now,
+    };
+    logger.info(`[market-health] Pause session dimulai (score ${score})`);
+    _savePauseLog(log);
+  } else if (isPause && wasPause) {
+    // Masih pause | update tracking min/max & lastSeenAt
+    if (score < log.current.minScore) log.current.minScore = score;
+    if (score > log.current.maxScore) log.current.maxScore = score;
+    log.current.lastSeenAt = now;
+    _savePauseLog(log);
+  } else if (!isPause && wasPause) {
+    // Transition: pause → non-pause | tutup session & push ke history
+    const startMs = new Date(log.current.startedAt).getTime();
+    const durationMs = Date.now() - startMs;
+    const session = {
+      startedAt:   log.current.startedAt,
+      endedAt:     now,
+      durationMs,
+      durationStr: _formatDuration(durationMs),
+      startScore:  log.current.startScore,
+      endScore:    score,
+      maxScore:    log.current.maxScore,
+      minScore:    log.current.minScore,
+    };
+    log.history.unshift(session);
+    if (log.history.length > MAX_HISTORY) log.history.splice(MAX_HISTORY);
+    log.current = null;
+    logger.info(`[market-health] Pause session selesai (durasi ${session.durationStr}, score akhir ${score})`);
+    _savePauseLog(log);
+  }
+  // !isPause && !wasPause | no-op
+  return log;
+}
+
+function _formatDuration(ms) {
+  if (ms < 60_000) return `${Math.round(ms / 1000)}d`;
+  const totalMin = Math.floor(ms / 60_000);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  if (h === 0) return `${m}m`;
+  return `${h}j ${m}m`;
+}
 
 // ─── Breadth: % pair IDR di upper half 24h range ──────────────────────────────
 
@@ -179,6 +268,31 @@ async function getMarketHealth() {
   headrooms.sort((a, b) => (b.max - b.score) - (a.max - a.score));
   const topRecovery = headrooms.slice(0, 2).map((h) => `${h.name}: +${h.max - h.score} headroom (${h.hint})`);
 
+  // ── Update pause tracking (detect transition) ─────────────────────────────
+  const pauseLog = _updatePauseTracking(action, score);
+
+  // Current pause duration (live, hitung di sini supaya konsisten)
+  let currentPauseDuration = null;
+  if (pauseLog.current) {
+    const elapsed = Date.now() - new Date(pauseLog.current.startedAt).getTime();
+    currentPauseDuration = {
+      startedAt:   pauseLog.current.startedAt,
+      elapsedMs:   elapsed,
+      elapsedStr:  _formatDuration(elapsed),
+      minScore:    pauseLog.current.minScore,
+      maxScore:    pauseLog.current.maxScore,
+    };
+  }
+
+  // Last 5 pause sessions untuk reference user
+  const recentPauses = (pauseLog.history || []).slice(0, 5).map((s) => ({
+    startedAt:  s.startedAt,
+    endedAt:    s.endedAt,
+    durationStr: s.durationStr,
+    minScore:   s.minScore,
+    maxScore:   s.maxScore,
+  }));
+
   const result = {
     score,
     action,
@@ -187,6 +301,9 @@ async function getMarketHealth() {
     pointsToNormal  : POINTS_TO_NORMAL,    // 0 kalau sudah normal
     recoveryHints   : topRecovery,         // 2 komponen prioritas
     recheckIntervalMinutes: 15,            // re-evaluasi setiap screener cycle
+    // Pause history & current session info
+    currentPause    : currentPauseDuration,  // null kalau tidak sedang pause
+    recentPauses    : recentPauses,          // 5 session terakhir
     components: {
       breadth    : { score: s1, ...breadthData },
       btcTrend   : { score: s2, ...(btcData || { aboveMa50: null }) },

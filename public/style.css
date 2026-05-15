@@ -2228,6 +2228,39 @@ select.config-input option { background: #1e293b; color: #e2e8f0; }
 .mh-recovery-hints { font-size: 0.72rem; line-height: 1.5; color: #d1d5db; }
 .mh-recovery-hints strong { color: #f3f4f6; }
 
+/* Pause live duration (saat sedang pause) */
+.mh-pause-live {
+  font-size: 0.74rem;
+  background: rgba(0,0,0,0.25);
+  border-radius: 4px;
+  padding: 4px 8px;
+  margin: 6px 0;
+  color: #fde68a;
+}
+.mh-pause-live strong { color: #fef3c7; font-variant-numeric: tabular-nums; }
+
+/* Pause history block */
+.mh-history-box {
+  background: #0f172a;
+  border: 1px solid #1f2937;
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-top: 8px;
+  font-size: 0.72rem;
+  color: #9ca3af;
+}
+.mh-history-title { font-weight: 600; color: #d1d5db; margin-bottom: 6px; }
+.mh-pause-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+  border-bottom: 1px dashed #1f2937;
+}
+.mh-pause-row:last-child { border-bottom: 0; }
+.mh-pause-date { color: #6b7280; font-variant-numeric: tabular-nums; }
+.mh-pause-dur  { color: #f3f4f6; font-weight: 600; font-variant-numeric: tabular-nums; }
+
 .btn-ghost {
   background: transparent;
   border: 1px solid #374151;

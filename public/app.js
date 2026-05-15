@@ -3392,21 +3392,57 @@ function renderMarketHealth(h) {
   // Recovery hint untuk pause/cautious state | bantu user paham durasi
   const recoveryEl = document.getElementById('mh-recovery');
   if (recoveryEl) {
+    // Helper: format jam pendek untuk display ("16/05 21:58" lokal WIB)
+    const fmtTime = (iso) => {
+      try {
+        const d = new Date(iso);
+        return d.toLocaleString('id-ID', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }).replace('.', ':');
+      } catch { return iso; }
+    };
+
+    // Pause history block (selalu render kalau ada history, supaya user bisa lihat track record)
+    let historyBlock = '';
+    if (Array.isArray(h.recentPauses) && h.recentPauses.length) {
+      const rows = h.recentPauses.map((p) =>
+        `<div class="mh-pause-row">
+          <span class="mh-pause-date">${fmtTime(p.startedAt)} → ${fmtTime(p.endedAt)}</span>
+          <span class="mh-pause-dur">${p.durationStr}</span>
+        </div>`
+      ).join('');
+      historyBlock = `
+        <div class="mh-history-box">
+          <div class="mh-history-title">📋 ${h.recentPauses.length} pause terakhir:</div>
+          ${rows}
+        </div>`;
+    }
+
     if (h.action === 'pause' && h.pointsToCautious > 0) {
+      // Current pause duration (live)
+      const cp = h.currentPause;
+      const currentDur = cp
+        ? `<div class="mh-pause-live">⏱ Pause aktif sejak <strong>${fmtTime(cp.startedAt)}</strong> | sudah <strong>${cp.elapsedStr}</strong> berjalan</div>`
+        : '';
       const hints = (h.recoveryHints || []).map((s) => `• ${s}`).join('<br>');
       recoveryEl.innerHTML = `
         <div class="mh-recovery-box">
           <div class="mh-recovery-title">⏳ Entry tetap ditahan sampai score ≥ 40 (butuh +${h.pointsToCautious} point)</div>
-          <div class="mh-recovery-meta">Recheck otomatis setiap ${h.recheckIntervalMinutes || 15} menit. Tidak ada durasi tetap | tergantung kondisi pasar.</div>
+          ${currentDur}
+          <div class="mh-recovery-meta">Recheck otomatis setiap ${h.recheckIntervalMinutes || 15} menit. Tidak ada durasi tetap, tergantung kondisi pasar.</div>
           ${hints ? `<div class="mh-recovery-hints"><strong>Komponen paling realistic naik:</strong><br>${hints}</div>` : ''}
-        </div>`;
+        </div>
+        ${historyBlock}`;
       recoveryEl.classList.remove('hidden');
     } else if (h.action === 'cautious' && h.pointsToNormal > 0) {
       recoveryEl.innerHTML = `
         <div class="mh-recovery-box mh-recovery-cautious">
           <div class="mh-recovery-title">⚠ Cautious mode | butuh +${h.pointsToNormal} point untuk Normal</div>
           <div class="mh-recovery-meta">Bot tetap entry tapi lebih selektif. AI di-warn tentang kondisi pasar.</div>
-        </div>`;
+        </div>
+        ${historyBlock}`;
+      recoveryEl.classList.remove('hidden');
+    } else if (historyBlock) {
+      // Normal mode tapi tetap tampilkan history untuk reference
+      recoveryEl.innerHTML = historyBlock;
       recoveryEl.classList.remove('hidden');
     } else {
       recoveryEl.classList.add('hidden');
