@@ -9,6 +9,7 @@
 
 const logger   = require('./logger');
 const { formatIDR } = require('./number');
+const { formatTodayStatsLine } = require('./dayStats');
 const { getConfig, isDryRun } = require('../config');
 const {
   getPositions,
@@ -97,7 +98,16 @@ async function runStartupChecks({ notify = null } = {}) {
       ? `\n\n${issues.join('\n')}`
       : '\n✅ Semua sistem normal';
 
-    notify(`🤖 ${mode}APEX Bot aktif\n${exchStr}\n${posStr}${issueStr}`);
+    // Ringkasan performa hari ini (jika sudah ada trade tertutup)
+    let todayStatsStr = '';
+    try {
+      const { getTradeHistory } = require('../lessons');
+      todayStatsStr = formatTodayStatsLine(getTradeHistory(200));
+    } catch (err) {
+      logger.debug(`[startup] Gagal hitung stats hari ini: ${err.message}`);
+    }
+
+    notify(`🤖 ${mode}APEX Bot aktif\n${exchStr}\n${posStr}${todayStatsStr}${issueStr}`);
   }
 
   logger.info(

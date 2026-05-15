@@ -2456,12 +2456,58 @@ function showDayDetail(dateStr) {
   const pnlSign = totalPnl >= 0 ? '+' : '';
   const pnlClass = totalPnl >= 0 ? 'pnl-positive' : 'pnl-negative';
 
+  // Hitung metrik agregat dari trade
+  let avgPctStr = '—', bestStr = '—', worstStr = '—', avgHoldStr = '—', winRateStr = '—', expectStr = '—';
+  let avgPctCls = '', bestCls = '', worstCls = '', expectCls = '';
+  if (trades.length) {
+    const pcts = trades.map(t => t.pnlPercent || 0);
+    const avgPct = pcts.reduce((a, b) => a + b, 0) / pcts.length;
+    const best = Math.max(...pcts);
+    const worst = Math.min(...pcts);
+    avgPctStr  = `${avgPct >= 0 ? '+' : ''}${pct(avgPct)}`;
+    bestStr    = `${best  >= 0 ? '+' : ''}${pct(best)}`;
+    worstStr   = `${worst >= 0 ? '+' : ''}${pct(worst)}`;
+    avgPctCls  = avgPct >= 0 ? 'pnl-positive' : 'pnl-negative';
+    bestCls    = best   >= 0 ? 'pnl-positive' : 'pnl-negative';
+    worstCls   = worst  >= 0 ? 'pnl-positive' : 'pnl-negative';
+
+    // Avg hold
+    const holds = trades.map(t => {
+      if (t.holdHours != null && !isNaN(t.holdHours)) return t.holdHours * 3600000;
+      if (t.exitTime && t.entryTime) {
+        const ms = new Date(t.exitTime) - new Date(t.entryTime);
+        return isNaN(ms) ? null : ms;
+      }
+      return null;
+    }).filter(v => v != null);
+    if (holds.length) {
+      const avgMs = holds.reduce((a, b) => a + b, 0) / holds.length;
+      avgHoldStr = formatHoldDuration(avgMs);
+    }
+  }
+  if (dayEntry && dayEntry.trades > 0) {
+    const wr = (dayEntry.wins / dayEntry.trades) * 100;
+    winRateStr = `${wr.toFixed(0)}%`;
+    // Expectancy = rata-rata P&L IDR per trade
+    const expVal = dayEntry.pnlIDR / dayEntry.trades;
+    expectStr = `${expVal >= 0 ? '+' : ''}${formatIDR(expVal)}`;
+    expectCls = expVal >= 0 ? 'pnl-positive' : 'pnl-negative';
+  }
+
   const summaryHtml = dayEntry ? `
-    <div class="flex gap-4 text-sm mb-4 pb-3" style="border-bottom:1px solid #1f2937">
+    <div class="flex gap-4 text-sm mb-3 pb-3 flex-wrap" style="border-bottom:1px solid #1f2937">
       <div><span class="text-gray-500">Total P&L</span><br><span class="font-bold ${pnlClass}">${pnlSign}${formatIDR(totalPnl)}</span></div>
       <div><span class="text-gray-500">Transaksi</span><br><span class="font-bold text-white">${dayEntry.trades}</span></div>
       <div><span class="text-gray-500">Win</span><br><span class="font-bold pnl-positive">${dayEntry.wins}</span></div>
       <div><span class="text-gray-500">Loss</span><br><span class="font-bold pnl-negative">${dayEntry.trades - dayEntry.wins}</span></div>
+      <div><span class="text-gray-500">Win Rate</span><br><span class="font-bold text-white">${winRateStr}</span></div>
+    </div>
+    <div class="flex gap-4 text-sm mb-4 pb-3 flex-wrap" style="border-bottom:1px solid #1f2937">
+      <div><span class="text-gray-500">Rata-rata %</span><br><span class="font-bold ${avgPctCls}">${avgPctStr}</span></div>
+      <div><span class="text-gray-500">Best</span><br><span class="font-bold ${bestCls}">${bestStr}</span></div>
+      <div><span class="text-gray-500">Worst</span><br><span class="font-bold ${worstCls}">${worstStr}</span></div>
+      <div><span class="text-gray-500">Avg Hold</span><br><span class="font-bold text-white">${avgHoldStr}</span></div>
+      <div><span class="text-gray-500">Avg P&L/Trade</span><br><span class="font-bold ${expectCls}">${expectStr}</span></div>
     </div>` : '';
 
   const tradesHtml = trades.length

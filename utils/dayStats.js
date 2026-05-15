@@ -1,0 +1,78 @@
+'use strict';
+
+/**
+ * utils/dayStats.js — Ringkasan performa harian dari trade history.
+ *
+ * Dipakai untuk notifikasi Telegram (startup & after-SELL) agar user
+ * dapat konteks: hari ini sudah berapa trade, win rate, avg %, dll.
+ */
+
+const { formatIDR, formatPercent } = require('./number');
+
+function getTodayKey() {
+  // WIB = UTC+7 — sinkron dengan state.getTodayKey()
+  const wib = new Date(Date.now() + 7 * 3600000);
+  return wib.toISOString().slice(0, 10); // 'YYYY-MM-DD'
+}
+
+/**
+ * Hitung statistik trade hari ini dari trade history (WIB).
+ *
+ * @param {Array} history - hasil getTradeHistory() dengan field closedAt, pnlPercent, pnlIDR
+ * @returns {object|null} - null bila belum ada trade hari ini
+ */
+function computeTodayStats(history = []) {
+  const today = getTodayKey();
+  const trades = history.filter((t) => {
+    const closed = t.closedAt || t.exitTime;
+    if (!closed) return false;
+    // closedAt biasanya ISO UTC; konversi ke WIB date
+    const wib = new Date(new Date(closed).getTime() + 7 * 3600000);
+    return wib.toISOString().slice(0, 10) === today;
+  });
+
+  if (trades.length === 0) return null;
+
+  const pcts = trades.map((t) => t.pnlPercent || 0);
+  const idrs = trades.map((t) => t.pnlIDR || 0);
+  const wins = trades.filter((t) => (t.pnlPercent || 0) > 0).length;
+  const losses = trades.length - wins;
+  const totalIDR = idrs.reduce((a, b) => a + b, 0);
+  const avgPct = pcts.reduce((a, b) => a + b, 0) / pcts.length;
+  const best = Math.max(...pcts);
+  const worst = Math.min(...pcts);
+  const winRate = (wins / trades.length) * 100;
+
+  return {
+    count: trades.length,
+    wins,
+    losses,
+    winRate,
+    totalIDR,
+    avgPct,
+    best,
+    worst,
+  };
+}
+
+/**
+ * Format statistik hari ini menjadi blok teks ringkas untuk Telegram.
+ * Bila tidak ada trade hari ini → return string kosong.
+ */
+function formatTodayStatsLine(history = []) {
+  const s = computeTodayStats(history);
+  if (!s) return '';
+  const pnlSign = s.totalIDR >= 0 ? '+' : '';
+  const avgSign = s.avgPct >= 0 ? '+' : '';
+  return (
+    `\n📊 Hari ini: ${s.count} trade (${s.wins}W/${s.losses}L · ${s.winRate.toFixed(0)}%)` +
+    `\n💵 Net: ${pnlSign}${formatIDR(s.totalIDR)} · Avg: ${avgSign}${formatPercent(s.avgPct)}` +
+    `\n🏆 Best: ${s.best >= 0 ? '+' : ''}${formatPercent(s.best)} · Worst: ${s.worst >= 0 ? '+' : ''}${formatPercent(s.worst)}`
+  );
+}
+
+module.exports = {
+  computeTodayStats,
+  formatTodayStatsLine,
+  getTodayKey,
+};

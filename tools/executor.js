@@ -8,6 +8,7 @@ const state = require('../state');
 const decisionLog = require('../decision-log');
 const lessons = require('../lessons');
 const { formatIDR, formatPercent } = require('../utils/number');
+const { formatTodayStatsLine } = require('../utils/dayStats');
 const { feeTypeFromOrder, breakEvenPercent, feeSummaryText, calcFeeAdjustedPnl } = require('../utils/fees');
 const logger = require('../utils/logger');
 
@@ -576,7 +577,16 @@ async function executeTool(name, args, role) {
       };
       const sellReasonLabel = SELL_REASON_LABELS[args.reason] || args.reason;
       const sellEmoji = args.reason === 'STOP_LOSS' ? '🔴' : args.reason === 'TRAILING_TP' ? '📉' : '✅';
-      telegramNotify?.(`${sellEmoji} SELL *${args.pair}*${closed.dryRun ? ' [DRY-RUN]' : ''}\nHarga: ${formatIDR(fillPrice)}\nP&L: ${pnlSign}${formatPercent(closed.pnlPercent)} (${pnlSign}${formatIDR(closed.pnlIDR)})\nAlasan: ${sellReasonLabel}`);
+
+      // Ringkasan performa hari ini (sudah termasuk trade yang baru saja ditutup)
+      let todayStatsStr = '';
+      try {
+        todayStatsStr = formatTodayStatsLine(lessons.getTradeHistory(200));
+      } catch (err) {
+        logger.debug(`[executor] Gagal hitung stats hari ini: ${err.message}`);
+      }
+
+      telegramNotify?.(`${sellEmoji} SELL *${args.pair}*${closed.dryRun ? ' [DRY-RUN]' : ''}\nHarga: ${formatIDR(fillPrice)}\nP&L: ${pnlSign}${formatPercent(closed.pnlPercent)} (${pnlSign}${formatIDR(closed.pnlIDR)})\nAlasan: ${sellReasonLabel}${todayStatsStr}`);
 
       return `Order jual berhasil${order.dryRun ? ' [DRY-RUN]' : ''}!\nPair: ${args.pair}\nHarga: ${formatIDR(fillPrice)}\nP&L: ${pnlSign}${formatPercent(closed.pnlPercent)}\nAlasan: ${sellReasonLabel}\nOrder ID: ${order.orderId}`;
     }

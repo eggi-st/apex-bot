@@ -124,23 +124,57 @@ const defaults = {
   // 0 = disabled.  0.005 = 0.5% — nilai yang cukup konservatif untuk Indodax.
   slippageGuardThreshold: 0.005,
 
-  // ── Partial Take Profit (scale-out) ────────────────────────────────────────
+  // ── Partial Take Profit (scale-out, LEGACY) ────────────────────────────────
   // Jual sebagian posisi di TP awal, biarkan sisanya berjalan dengan trailing TP.
-  // false = disabled (default — perilaku exit all-or-nothing seperti sebelumnya).
+  // CATATAN: dilewati jika `tpLadder` di bawah aktif (non-empty). Biarkan false
+  // selama tpLadder dipakai supaya tidak terjadi dua jalur partial-exit paralel.
   partialTpEnabled: false,
-  // P&L threshold untuk trigger partial exit (fee-adjusted). 0.05 = 5%.
-  partialTpTrigger: 0.05,
-  // Fraksi posisi yang dijual saat partial TP. 0.5 = jual 50%, sisakan 50%.
-  partialTpFraction: 0.5,
+  partialTpTrigger: 0.05,   // 5% (hanya berlaku jika tpLadder kosong & partialTpEnabled=true)
+  partialTpFraction: 0.5,   // jual 50% saat trigger
 
-  // ── N-tier Take Profit Ladder ──────────────────────────────────────────────
-  // Jual posisi secara bertahap di beberapa level profit.
-  // Format: [{ roi: 0.05, fraction: 0.25 }, { roi: 0.10, fraction: 0.33 }, ...]
-  //   roi      — P&L fee-adjusted threshold untuk trigger tier ini (misal 0.05 = +5%)
-  //   fraction — fraksi posisi SISA yang dijual pada tier ini (0.25 = 25% dari sisa)
-  // Setelah tier terakhir, trailing TP otomatis aktif pada sisa posisi.
-  // [] = disabled (pakai partialTp lama).
-  tpLadder: [],
+  // ── N-tier Take Profit Ladder (DIREKOMENDASIKAN) ───────────────────────────
+  // Jual posisi bertahap di beberapa level profit. Setelah tier terakhir
+  // selesai, trailing TP otomatis aktif pada sisa posisi.
+  //
+  // Format: [{ roi, fraction }, ...] — urut menanjak by roi.
+  //   roi      — P&L fee-adjusted threshold (0.03 = +3%)
+  //   fraction — fraksi dari posisi SISA yang dijual di tier ini (BUKAN total)
+  //
+  // [] = disabled (fallback ke partialTp legacy bila partialTpEnabled=true).
+  //
+  // ── Aturan harmonisasi dengan setting lain ─────────────────────────────────
+  //   1. tpLadder[0].roi (+3%) > breakevenTrigger (+2.5%)
+  //        → SL bergeser ke entry DULU, baru tier 1 mulai ambil profit.
+  //   2. Tier roi harus naik monoton.
+  //   3. Tier terakhir.roi (+10%) > trailingTpTrigger (+8%)
+  //        → scheduler menahan trailing sampai semua tier ladder selesai,
+  //          lalu trailing langsung aktif pada sisa (~29%).
+  //   4. takeProfit (+15%) > tier terakhir
+  //        → flat-TP jadi safety net untuk gap-up tiba-tiba.
+  //   5. ROI Table tetap berlaku pada sisa setelah ladder selesai
+  //        (lihat checkExitConditions). Berfungsi sebagai time-decay exit
+  //        untuk posisi sisa yang stagnan.
+  //   6. stopLoss (-4%) tidak terpengaruh — kalau crash sebelum tier 1,
+  //        full SL seperti perilaku tanpa ladder.
+  //
+  // ── Realized fraction (untuk validasi mental) ──────────────────────────────
+  //   Tier 1: 0.30 dari 100%        → realized 30.0%, sisa 70.0%
+  //   Tier 2: 0.30 dari 70%         → realized 21.0%, sisa 49.0%
+  //   Tier 3: 0.40 dari 49%         → realized 19.6%, sisa 29.4% → trailing TP
+  //
+  // ── Skenario contoh ────────────────────────────────────────────────────────
+  //   Wash trade (peak +5% lalu balik ke BE 0%):
+  //     T1 fire (+3% × 30%) + T2 fire (+5% × 21%) + sisa 49% kena BE
+  //     = 0.9% + 1.05% + 0% = +1.95% (vs 0% tanpa ladder)
+  //   Bullish (+15% rally lalu trailing):
+  //     T1 + T2 + T3 + trailing exit ~+12.5%
+  //     = 0.9% + 1.8% + 2.94% + 3.68% ≈ +9.3%
+  //     Trade-off: kehilangan ~5% upside untuk konsistensi.
+  tpLadder: [
+    { roi: 0.03, fraction: 0.30 },  // Tier 1 — kunci profit cepat, hindari wash trade
+    { roi: 0.06, fraction: 0.30 },  // Tier 2 — konfirmasi momentum
+    { roi: 0.10, fraction: 0.40 },  // Tier 3 — sisa diserahkan ke trailing
+  ],
 
   // ── ATR Dynamic SL/TP (Bulan depan) ──────────────────────────────────────
   // Gunakan ATR(14) dari OHLCV 1H untuk hitung SL/TP yang proporsional
@@ -197,6 +231,62 @@ function getConfig() {
   return _configCache;
 }
 
+/**
+ * Validasi struktural & harmonisasi tpLadder.
+ * Dipanggil saat updateConfig('tpLadder', ...) DAN saat key terkait diubah.
+ * Throw Error dengan pesan jelas agar UI bisa tampilkan ke user.
+ */
+function validateTpLadder(ladder, fullCfg) {
+  if (!Array.isArray(ladder)) throw new Error('tpLadder harus berupa array');
+  if (ladder.length === 0) return; // disabled — skip semua aturan
+
+  // 1. Setiap tier harus punya roi & fraction valid
+  ladder.forEach((tier, i) => {
+    if (!tier || typeof tier.roi !== 'number' || typeof tier.fraction !== 'number') {
+      throw new Error(`tpLadder[${i}]: harus { roi: number, fraction: number }`);
+    }
+    if (tier.roi <= 0)          throw new Error(`tpLadder[${i}].roi harus > 0 (got ${tier.roi})`);
+    if (tier.fraction <= 0 || tier.fraction >= 1) {
+      throw new Error(`tpLadder[${i}].fraction harus di antara 0 dan 1 exclusive (got ${tier.fraction})`);
+    }
+  });
+
+  // 2. roi harus naik monoton
+  for (let i = 1; i < ladder.length; i++) {
+    if (ladder[i].roi <= ladder[i - 1].roi) {
+      throw new Error(`tpLadder[${i}].roi (${ladder[i].roi}) harus > tier sebelumnya (${ladder[i - 1].roi})`);
+    }
+  }
+
+  // 3. Tier 1 > breakevenTrigger (BE harus duluan)
+  const beTrigger = fullCfg.breakevenTrigger ?? 0.025;
+  if (ladder[0].roi <= beTrigger) {
+    throw new Error(
+      `tpLadder[0].roi (${ladder[0].roi}) harus > breakevenTrigger (${beTrigger}) — ` +
+      `Breakeven harus fire DULU sebelum partial sell pertama.`
+    );
+  }
+
+  // 4. Tier terakhir > trailingTpTrigger (supaya ladder selesai sebelum trailing aktif)
+  const trailTrigger = fullCfg.trailingTpTrigger ?? 0.08;
+  const lastTier = ladder[ladder.length - 1];
+  if (lastTier.roi <= trailTrigger) {
+    throw new Error(
+      `tpLadder tier terakhir.roi (${lastTier.roi}) harus > trailingTpTrigger (${trailTrigger}) — ` +
+      `Trailing TP baru aktif setelah semua tier ladder selesai.`
+    );
+  }
+
+  // 5. takeProfit flat harus > tier terakhir (safety net untuk gap-up)
+  const flatTp = fullCfg.takeProfit ?? 0.15;
+  if (lastTier.roi >= flatTp) {
+    throw new Error(
+      `tpLadder tier terakhir.roi (${lastTier.roi}) harus < takeProfit (${flatTp}) — ` +
+      `Flat TP berfungsi sebagai safety net untuk gap-up.`
+    );
+  }
+}
+
 function updateConfig(key, value) {
   if (!(key in defaults)) throw new Error(`Config key tidak dikenal: ${key}`);
 
@@ -204,6 +294,23 @@ function updateConfig(key, value) {
   const defaultVal = defaults[key];
   if (Array.isArray(defaultVal) && !Array.isArray(value)) {
     throw new Error(`Config key '${key}' harus berupa array, diterima: ${typeof value}`);
+  }
+
+  // Validasi harmonisasi untuk key yang saling terkait dengan tpLadder
+  const cfg = getConfig();
+  if (key === 'tpLadder') {
+    validateTpLadder(value, cfg);
+  } else if (['breakevenTrigger', 'trailingTpTrigger', 'takeProfit'].includes(key)) {
+    // Saat threshold terkait diubah, pastikan tpLadder existing masih valid
+    const ladder = cfg.tpLadder;
+    if (Array.isArray(ladder) && ladder.length > 0) {
+      const simulated = { ...cfg, [key]: value };
+      try {
+        validateTpLadder(ladder, simulated);
+      } catch (err) {
+        throw new Error(`Perubahan ${key}=${value} melanggar harmonisasi tpLadder: ${err.message}`);
+      }
+    }
   }
 
   const userConfig = loadUserConfig();
@@ -247,6 +354,7 @@ module.exports = {
   getConfig,
   getDefaults,
   updateConfig,
+  validateTpLadder,
   reloadScreeningThresholds,
   isDryRun,
   llmConfig,
