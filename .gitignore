@@ -11,7 +11,8 @@ node_modules/
 *.key
 
 # ─── Data runtime — state bot per-machine ─────────────────────────────────────
-data/
+data/*
+!data/pair-categories.json
 backups/
 logs/
 user-config.json

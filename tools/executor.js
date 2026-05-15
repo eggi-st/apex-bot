@@ -9,6 +9,7 @@ const decisionLog = require('../decision-log');
 const lessons = require('../lessons');
 const { formatIDR, formatPercent } = require('../utils/number');
 const { formatTodayStatsLine } = require('../utils/dayStats');
+const { resolveExitConfig } = require('../utils/resolveExitConfig');
 const { feeTypeFromOrder, breakEvenPercent, feeSummaryText, calcFeeAdjustedPnl } = require('../utils/fees');
 const logger = require('../utils/logger');
 
@@ -611,9 +612,12 @@ async function executeTool(name, args, role) {
       if (state.isLocked(args.pair)) return `DITOLAK: ${args.pair} sedang diproses (locked)`;
       state.lockPair(args.pair);
 
+      // Untuk PARTIAL_TP legacy (non-ladder), fraction-nya harus dari resolved config
+      // supaya per-kategori partialTpFraction terhormat.
+      const resolvedCfg = resolveExitConfig(args.pair, config);
       const fraction = isLadder
         ? (args.fraction ?? 0.5)
-        : (config.partialTpFraction ?? 0.5);
+        : (resolvedCfg.partialTpFraction ?? 0.5);
       if (fraction <= 0 || fraction >= 1) {
         state.unlockPair(args.pair);
         return `DITOLAK: fraction harus antara 0 dan 1 (exclusive), nilai: ${fraction}`;

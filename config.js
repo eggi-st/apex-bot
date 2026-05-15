@@ -132,6 +132,79 @@ const defaults = {
   partialTpTrigger: 0.05,   // 5% (hanya berlaku jika tpLadder kosong & partialTpEnabled=true)
   partialTpFraction: 0.5,   // jual 50% saat trigger
 
+  // ── Per-Category Exit Strategy ─────────────────────────────────────────────
+  // Mode 'global'       — pakai stopLoss/takeProfit/tpLadder/dll dari root config.
+  // Mode 'per_category' — lookup kategori pair (utils/category.js) lalu apply
+  //                       strategyProfiles[kategori] sebagai override.
+  //                       Field yang tidak di-override di profile fallback ke global.
+  // Field yang TIDAK pernah di-override (selalu global):
+  //   maxPositions, dailyLossLimitIDR, cooldown*, minBalanceReserve, screening
+  //   filters, circuit breakers, equity curve.
+  // Hanya parameter EXIT yang per-kategori (SL/TP/Ladder/BE/Trailing/MaxHold).
+  exitStrategyMode: 'global',
+
+  // Default profile per kategori — di-tune kasar berdasarkan karakter umum:
+  //   large_cap : pergerakan smooth, ladder rapat, exit cepat
+  //   mid_cap   : balanced (paling dekat dengan default global)
+  //   small_cap : volatile sedang, exit moderat
+  //   memecoin  : volatile ekstrem, ladder lebar, hold pendek
+  // Validator harmonisasi (validateTpLadder) di-apply ke setiap profile.
+  strategyProfiles: {
+    large_cap: {
+      stopLoss: -0.03,
+      takeProfit: 0.08,
+      breakevenTrigger: 0.015,
+      trailingTpTrigger: 0.05,
+      trailingTpRetracement: 0.02,
+      maxHoldDurationHours: 24,
+      tpLadder: [
+        { roi: 0.02, fraction: 0.30 },
+        { roi: 0.04, fraction: 0.30 },
+        { roi: 0.06, fraction: 0.40 },
+      ],
+    },
+    mid_cap: {
+      // Dekat dengan default global — minim override
+      stopLoss: -0.04,
+      takeProfit: 0.15,
+      breakevenTrigger: 0.025,
+      trailingTpTrigger: 0.08,
+      trailingTpRetracement: 0.025,
+      maxHoldDurationHours: 24,
+      tpLadder: [
+        { roi: 0.03, fraction: 0.30 },
+        { roi: 0.06, fraction: 0.30 },
+        { roi: 0.10, fraction: 0.40 },
+      ],
+    },
+    small_cap: {
+      stopLoss: -0.05,
+      takeProfit: 0.20,
+      breakevenTrigger: 0.03,
+      trailingTpTrigger: 0.10,
+      trailingTpRetracement: 0.03,
+      maxHoldDurationHours: 18,
+      tpLadder: [
+        { roi: 0.04, fraction: 0.30 },
+        { roi: 0.08, fraction: 0.30 },
+        { roi: 0.14, fraction: 0.40 },
+      ],
+    },
+    memecoin: {
+      stopLoss: -0.06,
+      takeProfit: 0.30,
+      breakevenTrigger: 0.04,
+      trailingTpTrigger: 0.15,
+      trailingTpRetracement: 0.04,
+      maxHoldDurationHours: 12,
+      tpLadder: [
+        { roi: 0.05, fraction: 0.40 },   // ambil agresif di awal — memecoin sering reverse
+        { roi: 0.12, fraction: 0.35 },
+        { roi: 0.20, fraction: 0.40 },
+      ],
+    },
+  },
+
   // ── N-tier Take Profit Ladder (DIREKOMENDASIKAN) ───────────────────────────
   // Jual posisi bertahap di beberapa level profit. Setelah tier terakhir
   // selesai, trailing TP otomatis aktif pada sisa posisi.
@@ -287,6 +360,37 @@ function validateTpLadder(ladder, fullCfg) {
   }
 }
 
+/**
+ * Validasi sebuah strategy profile (per-kategori):
+ *   - Aturan harmonisasi sama dengan global, tapi pakai field profile sendiri
+ *     (jatuh ke global hanya bila profile tidak override).
+ */
+function validateStrategyProfile(name, profile, fullCfg) {
+  if (!profile || typeof profile !== 'object') {
+    throw new Error(`strategyProfiles.${name} harus berupa object`);
+  }
+  // Merge profile + global untuk dapat threshold efektif
+  const merged = {
+    breakevenTrigger : profile.breakevenTrigger  ?? fullCfg.breakevenTrigger,
+    trailingTpTrigger: profile.trailingTpTrigger ?? fullCfg.trailingTpTrigger,
+    takeProfit       : profile.takeProfit        ?? fullCfg.takeProfit,
+  };
+  if (Array.isArray(profile.tpLadder) && profile.tpLadder.length > 0) {
+    try {
+      validateTpLadder(profile.tpLadder, merged);
+    } catch (err) {
+      throw new Error(`strategyProfiles.${name}: ${err.message}`);
+    }
+  }
+}
+
+function validateAllStrategyProfiles(profiles, fullCfg) {
+  if (!profiles || typeof profiles !== 'object') return;
+  for (const [name, profile] of Object.entries(profiles)) {
+    validateStrategyProfile(name, profile, fullCfg);
+  }
+}
+
 function updateConfig(key, value) {
   if (!(key in defaults)) throw new Error(`Config key tidak dikenal: ${key}`);
 
@@ -300,6 +404,12 @@ function updateConfig(key, value) {
   const cfg = getConfig();
   if (key === 'tpLadder') {
     validateTpLadder(value, cfg);
+  } else if (key === 'strategyProfiles') {
+    validateAllStrategyProfiles(value, cfg);
+  } else if (key === 'exitStrategyMode') {
+    if (value !== 'global' && value !== 'per_category') {
+      throw new Error(`exitStrategyMode harus 'global' atau 'per_category' (got '${value}')`);
+    }
   } else if (['breakevenTrigger', 'trailingTpTrigger', 'takeProfit'].includes(key)) {
     // Saat threshold terkait diubah, pastikan tpLadder existing masih valid
     const ladder = cfg.tpLadder;
@@ -310,6 +420,13 @@ function updateConfig(key, value) {
       } catch (err) {
         throw new Error(`Perubahan ${key}=${value} melanggar harmonisasi tpLadder: ${err.message}`);
       }
+    }
+    // Juga re-validate semua profile (yang fallback ke global) saat key global berubah
+    const simulatedCfg = { ...cfg, [key]: value };
+    try {
+      validateAllStrategyProfiles(cfg.strategyProfiles, simulatedCfg);
+    } catch (err) {
+      throw new Error(`Perubahan ${key}=${value} melanggar harmonisasi profile: ${err.message}`);
     }
   }
 
@@ -355,6 +472,8 @@ module.exports = {
   getDefaults,
   updateConfig,
   validateTpLadder,
+  validateStrategyProfile,
+  validateAllStrategyProfiles,
   reloadScreeningThresholds,
   isDryRun,
   llmConfig,

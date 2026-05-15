@@ -24,6 +24,7 @@ const logger     = require('../utils/logger');
 const { sleep }  = require('../utils/retry');
 
 const { getConfig, isDryRun }          = require('../config');
+const { resolveExitConfig }            = require('../utils/resolveExitConfig');
 const { runAgent }                      = require('../agent');
 const {
   getPositions, updatePositionPrice, checkExitConditions,
@@ -83,8 +84,9 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
     _processingPairs.add(pair);
 
     try {
-      const config  = getConfig();
-      const updated = updatePositionPrice(pair, price);
+      const rawConfig = getConfig();
+      const config    = resolveExitConfig(pair, rawConfig);
+      const updated   = updatePositionPrice(pair, price);
       if (!updated) {
         // Posisi sudah tutup — unsubscribe otomatis
         _unsubscribePair(pair);
@@ -104,8 +106,8 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
         logger.info(`[exit-poll] Breakeven notifikasi dikirim: ${pair}`);
         if (notify) Promise.resolve(notify(msg)).catch(() => {});
       } else if (!updated.breakevenActive) {
-        const cfg = getConfig();
-        const breakevenTrigger = cfg.breakevenTrigger ?? 0.025;
+        // Pakai resolved config supaya breakevenTrigger per-kategori (kalau mode aktif)
+        const breakevenTrigger = config.breakevenTrigger ?? 0.025;
         if (updated.pnlPercent >= breakevenTrigger) {
           // Harga di atas threshold — mulai atau lanjutkan penghitungan
           const pending = _breakevenConfirmPending.get(pair);
@@ -293,12 +295,19 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
 
           _emit({ type: 'position_update', data: updated });
 
-          if (!updated.trailingTpActive && updated.pnlPercent >= (config.trailingTpTrigger ?? 0.08)) {
+          // Per-kategori config resolution untuk pair ini
+          const resolvedCfg = resolveExitConfig(pos.pair, config);
+
+          // Trailing TP activation di manager loop — perlu juga cek ladder complete
+          const _ladder = resolvedCfg.tpLadder;
+          const _ladderEnabled = Array.isArray(_ladder) && _ladder.length > 0;
+          const _ladderComplete = !_ladderEnabled || (updated.tpLadderHit ?? 0) >= _ladder.length;
+          if (!updated.trailingTpActive && _ladderComplete && updated.pnlPercent >= (resolvedCfg.trailingTpTrigger ?? 0.08)) {
             activateTrailingTp(pos.pair, price);
             logger.info(`[manager] Trailing TP aktif: ${pos.pair}`);
           }
 
-          const exits = checkExitConditions(updated, config);
+          const exits = checkExitConditions(updated, resolvedCfg);
           if (exits.length) {
             const trigger = exits[0];
             // TRAILING_TP membutuhkan 10-detik confirmation window di exit poller untuk
