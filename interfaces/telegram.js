@@ -332,7 +332,7 @@ async function notify(message) {
     msg = msg.slice(0, 4000) + '\n\n... (truncated, total: ' + message.length + ' chars)';
   }
   try {
-    await bot.telegram.sendMessage(telegramConfig.chatId, msg);
+    await bot.telegram.sendMessage(telegramConfig.chatId, msg, { parse_mode: 'Markdown' });
   } catch (err) {
     logger.warn(`[telegram] Gagal kirim notifikasi: ${err.message}`);
   }
