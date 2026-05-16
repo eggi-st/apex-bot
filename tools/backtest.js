@@ -413,7 +413,7 @@ const MIN_VOL_IDR = 500_000_000; // 500 juta IDR
 
 async function getTopPairsByVolume(n = 10) {
   const tickers = await getTickerAll();
-  if (!tickers) return [];
+  if (!tickers) return { pairs: [], meta: { total: 0, excluded: 0, lowVol: 0, returned: 0, requested: n } };
 
   const candidates = Object.entries(tickers)
     .filter(([key]) => key.endsWith('_idr'))

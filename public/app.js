@@ -2689,7 +2689,11 @@ function showDayDetail(dateStr) {
   const label = `${d} ${MONTHS[m - 1]} ${y}`;
 
   const trades = pnlCalState.tradeHistory.filter((t) => {
-    const tDate = (t.closedAt || t.exitTime || '').slice(0, 10);
+    const raw = t.closedAt || t.exitTime || '';
+    if (!raw) return false;
+    const ts = new Date(raw).getTime();
+    if (!isFinite(ts)) return false;
+    const tDate = new Date(ts + 7 * 3600_000).toISOString().slice(0, 10); // WIB UTC+7
     return tDate === dateStr;
   });
 
