@@ -172,10 +172,13 @@ function closePosition(pair, exitPrice, exitOrderId) {
  */
 /**
  * @param {object} [opts]
- * @param {boolean} [opts.activateTrailing=true]  - aktifkan trailing TP setelah partial close
- * @param {boolean} [opts.markPartialHit=true]    - set pos.partialTpHit = true
+ * @param {boolean} [opts.activateTrailing=true]     - aktifkan trailing TP setelah partial close
+ * @param {boolean} [opts.markPartialHit=true]       - set pos.partialTpHit = true
+ * @param {boolean} [opts.incrementTpLadderHit=false] - BUG-C2 FIX: increment tpLadderHit dalam
+ *   saveState yang SAMA dengan partial close. Sebelumnya dilakukan via markLadderTierHit() terpisah
+ *   → jika crash di antara dua saveState, tier tidak tercatat → tier yang sama bisa fire dua kali.
  */
-function partialClosePosition(pair, fraction, exitPrice, exitOrderId, { activateTrailing = true, markPartialHit = true } = {}) {
+function partialClosePosition(pair, fraction, exitPrice, exitOrderId, { activateTrailing = true, markPartialHit = true, incrementTpLadderHit = false } = {}) {
   const state = loadState();
   const pos = (state.positions || []).find((p) => p.pair === pair && p.status === 'active');
   if (!pos) return null;
@@ -196,11 +199,18 @@ function partialClosePosition(pair, fraction, exitPrice, exitOrderId, { activate
     pos.trailingTpPeak   = exitPrice;
   }
 
+  // BUG-C2 FIX: increment ladder tier dalam saveState yang sama dengan partial close.
+  // Ini memastikan kedua perubahan (amountCoin/IDR berkurang + tpLadderHit naik) ditulis atomik.
+  if (incrementTpLadderHit) {
+    pos.tpLadderHit = (pos.tpLadderHit ?? 0) + 1;
+  }
+
   saveState(state);
   logger.info(
     `[state] Partial close: ${pair} | ${(fraction * 100).toFixed(0)}% sold @ Rp ${exitPrice}` +
     ` | Sisa: ${pos.amountCoin.toFixed(8)} coin` +
-    (activateTrailing ? ', trailing TP aktif' : '')
+    (activateTrailing ? ', trailing TP aktif' : '') +
+    (incrementTpLadderHit ? ` | ladder tier ${pos.tpLadderHit}` : '')
   );
   return pos;
 }
