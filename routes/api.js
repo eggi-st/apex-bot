@@ -404,8 +404,8 @@ router.post('/buy', async (req, res) => {
       pair,
       amount_idr: parsedAmount,
       strategy: 'MANUAL_WEB',
-      stop_loss_percent: stop_loss_percent || config.stopLoss,
-      take_profit_percent: take_profit_percent || config.takeProfit,
+      stop_loss_percent: stop_loss_percent ?? config.stopLoss,
+      take_profit_percent: take_profit_percent ?? config.takeProfit,
       reasoning,
     }, 'GENERAL');
     broadcast({ type: 'trade', action: 'buy', pair, result });

@@ -332,9 +332,18 @@ async function notify(message) {
     msg = msg.slice(0, 4000) + '\n\n... (truncated, total: ' + message.length + ' chars)';
   }
   try {
-    await bot.telegram.sendMessage(telegramConfig.chatId, msg);
+    await bot.telegram.sendMessage(telegramConfig.chatId, msg, { parse_mode: 'Markdown' });
   } catch (err) {
-    logger.warn(`[telegram] Gagal kirim notifikasi: ${err.message}`);
+    // Kalau Markdown parsing gagal (karakter spesial tidak di-escape), coba kirim plain text
+    if (err.message?.includes('parse') || err.response?.description?.includes('parse')) {
+      try {
+        await bot.telegram.sendMessage(telegramConfig.chatId, msg);
+      } catch (e2) {
+        logger.warn(`[telegram] Gagal kirim notifikasi (plain fallback): ${e2.message}`);
+      }
+    } else {
+      logger.warn(`[telegram] Gagal kirim notifikasi: ${err.message}`);
+    }
   }
 }
 

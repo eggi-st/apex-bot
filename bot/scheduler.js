@@ -330,6 +330,25 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
             // filter spike palsu | manager melewatkannya dan membiarkan exit poller yang eksekusi.
             if (trigger.trigger === 'TRAILING_TP') {
               logger.info(`[manager] TRAILING_TP ${pos.pair} | diserahkan ke exit poller (confirmation window)`);
+            } else if (trigger.trigger === 'LADDER_TP') {
+              // BUG-FIX | sebelumnya LADDER_TP jatuh ke else → place_sell_order (full sell).
+              // Manager harus pakai place_partial_sell dengan tier info agar hanya jual sebagian.
+              logger.info(`[manager] Exit trigger ${pos.pair}: LADDER_TP tier ${trigger.tierNum}/${trigger.totalTiers} | ${trigger.reason}`);
+              const result = await executeTool('place_partial_sell', {
+                pair      : pos.pair,
+                reason    : trigger.reason,
+                isLadder  : true,
+                tierIndex : trigger.tierIndex,
+                tierNum   : trigger.tierNum,
+                totalTiers: trigger.totalTiers,
+                fraction  : trigger.fraction,
+                isLastTier: trigger.isLastTier,
+              }, 'MANAGER');
+              if (typeof result !== 'string' || !result.startsWith('DITOLAK:')) {
+                _emit({ type: 'trade', action: 'partial_sell', pair: pos.pair, result });
+              } else {
+                logger.warn(`[manager] Ladder TP ${pos.pair} tier ${trigger.tierNum} ditolak | tidak broadcast: ${result}`);
+              }
             } else if (trigger.trigger === 'PARTIAL_TP') {
               logger.info(`[manager] Exit trigger ${pos.pair}: ${trigger.trigger} | ${trigger.reason}`);
               const result = await executeTool('place_partial_sell', { pair: pos.pair, reason: trigger.reason }, 'MANAGER');
