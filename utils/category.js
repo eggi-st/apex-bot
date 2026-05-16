@@ -54,12 +54,32 @@ function _flushNewPairNotif() {
   if (!_pendingNewPairs.length || !_telegramNotify) return;
   const pairs = [..._pendingNewPairs];
   _pendingNewPairs.length = 0;
-  const lines = [`🏷 *${pairs.length} pair baru* ditemukan (belum di-mapping manual):`];
+
+  // Group by category | list simbol saja (tanpa /IDR) agar ringkas
+  const byCategory = {};
   for (const p of pairs) {
-    lines.push(`• *${p.pair}* — ${p.assignedCategory} (${p.source})${p.marketCapUSD ? ` $${(p.marketCapUSD / 1e6).toFixed(1)}M` : ''}`);
+    const cat = p.assignedCategory || 'mid_cap';
+    (byCategory[cat] = byCategory[cat] || []).push(p.pair.replace('/IDR', ''));
   }
-  lines.push(`Edit \`data/pair-categories.json\` untuk override permanen.`);
-  Promise.resolve(_telegramNotify(lines.join('\n'))).catch(() => {});
+
+  const lines = [`🏷 *${pairs.length} pair baru* belum di-mapping manual:`];
+  const CAT_LABEL = { large_cap: 'Large', mid_cap: 'Mid', small_cap: 'Small', memecoin: 'Meme' };
+  for (const [cat, symbols] of Object.entries(byCategory)) {
+    const label = CAT_LABEL[cat] || cat;
+    // Potong kalau simbol terlalu banyak | sisakan ruang untuk label & truncation note
+    const MAX_SYMBOLS = 60;
+    const shown = symbols.slice(0, MAX_SYMBOLS).join(', ');
+    const more  = symbols.length > MAX_SYMBOLS ? ` +${symbols.length - MAX_SYMBOLS} lagi` : '';
+    lines.push(`*${label}:* ${shown}${more}`);
+  }
+  lines.push(`_Edit \`data/pair-categories.json\` untuk override._`);
+
+  // Guard panjang pesan Telegram (maks 4096 char)
+  let msg = lines.join('\n');
+  if (msg.length > 3800) {
+    msg = msg.slice(0, 3750) + `\n…_(pesan terpotong)_`;
+  }
+  Promise.resolve(_telegramNotify(msg)).catch(() => {});
 }
 
 function _loadCategories() {
