@@ -334,7 +334,13 @@ async function notify(message) {
   try {
     await bot.telegram.sendMessage(telegramConfig.chatId, msg, { parse_mode: 'Markdown' });
   } catch (err) {
-    logger.warn(`[telegram] Gagal kirim notifikasi: ${err.message}`);
+    // Fallback: kirim tanpa Markdown jika parse gagal (karakter tidak berpasangan, dll.)
+    // Ini mencegah notifikasi hilang diam-diam hanya karena format issue.
+    try {
+      await bot.telegram.sendMessage(telegramConfig.chatId, msg);
+    } catch (err2) {
+      logger.warn(`[telegram] Gagal kirim notifikasi: ${err2.message}`);
+    }
   }
 }
 
