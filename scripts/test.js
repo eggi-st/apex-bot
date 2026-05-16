@@ -121,7 +121,9 @@ test('session locks', () => {
   state.lockPair('LOCK/IDR');
   assert(state.isLocked('LOCK/IDR') === true);
   assert(state.isLocked('OTHER/IDR') === false);
-  state.clearSessionLocks();
+  // BUG-FIX | clearSessionLocks() hanya hapus disk sessionLocks, TIDAK hapus _pairExecutionLocks.
+  // lockPair() pakai _pairExecutionLocks → harus clearExecutionLocksOnStartup() untuk clear.
+  state.clearExecutionLocksOnStartup();
   assert(state.isLocked('LOCK/IDR') === false);
 });
 
