@@ -865,7 +865,8 @@
           <textarea id="buy-reason" rows="2" placeholder="Mengapa entry sekarang?" class="input w-full resize-none"></textarea>
         </div>
         <div id="buy-error" class="text-red-400 text-xs hidden"></div>
-        <button onclick="submitBuy()" class="w-full action-btn bg-green-900 hover:bg-green-800 text-green-200 justify-center">
+        <!-- BUG-F15 FIX: tambah id agar submitBuy() bisa disable/re-enable tombol dengan andal -->
+        <button id="buy-submit-btn" onclick="submitBuy()" class="w-full action-btn bg-green-900 hover:bg-green-800 text-green-200 justify-center">
           Konfirmasi Buy
         </button>
       </div>
@@ -888,7 +889,8 @@
         </div>
         <div id="sell-error" class="text-red-400 text-xs hidden"></div>
         <div class="flex gap-3">
-          <button onclick="submitSell()" class="flex-1 action-btn bg-red-900 hover:bg-red-800 text-red-200 justify-center">Jual</button>
+          <!-- BUG-F16 FIX: tambah id agar submitSell() bisa disable/re-enable tombol dengan andal -->
+          <button id="sell-submit-btn" onclick="submitSell()" class="flex-1 action-btn bg-red-900 hover:bg-red-800 text-red-200 justify-center">Jual</button>
           <button onclick="closeModal('modal-sell')" class="flex-1 action-btn bg-gray-800 hover:bg-gray-700 text-gray-300 justify-center">Batal</button>
         </div>
       </div>

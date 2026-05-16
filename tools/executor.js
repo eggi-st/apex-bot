@@ -704,7 +704,9 @@ async function executeTool(name, args, role) {
       // Day stats sengaja TIDAK dimasukkan di sini | pindah ke /status (on-demand).
       // Alasan: SELL terjadi 4-10× sehari, day stats jadi spam visual.
       const sellLines = [
-        `${sellEmoji} SELL *${args.pair}*${closed.dryRun ? ' [DRY-RUN]' : ''}`,
+        // BUG-19 FIX: closed.dryRun tidak pernah di-set oleh closePosition → selalu undefined.
+        // Gunakan isDryRun dari config (sudah di-import) sebagai sumber kebenaran.
+        `${sellEmoji} SELL *${args.pair}*${isDryRun ? ' [DRY-RUN]' : ''}`,
         `Harga: ${formatIDR(fillPrice)}`,
         `P&L: ${pnlSign}${formatPercent(closed.pnlPercent)} (${pnlSign}${formatIDR(closed.pnlIDR)})`,
         `Alasan: ${sellReasonLabel}`,

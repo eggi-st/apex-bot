@@ -174,8 +174,14 @@ if (WEB_PASSWORD && WEB_PASSWORD !== 'ganti_password_ini') {
       res.set('WWW-Authenticate', 'Basic realm="APEX Bot"');
       return res.status(401).send('Authentication required');
     }
-    const decoded = Buffer.from(auth.slice(6), 'base64').toString();
-    const password = decoded.split(':').slice(1).join(':'); // support password with colons
+    // BUG-S1 FIX: Buffer.from dengan base64 malformed bisa throw di Node versi lama.
+    let password = '';
+    try {
+      const decoded = Buffer.from(auth.slice(6), 'base64').toString();
+      password = decoded.split(':').slice(1).join(':'); // support password with colons
+    } catch {
+      return res.status(401).send('Invalid authorization header');
+    }
     if (password !== WEB_PASSWORD) {
       res.set('WWW-Authenticate', 'Basic realm="APEX Bot"');
       return res.status(401).send('Invalid password');
