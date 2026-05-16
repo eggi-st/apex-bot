@@ -452,6 +452,7 @@ function recordStoplossHit(pair) {
 }
 
 function isStoplossGuardActive(maxHits = 3, windowHours = 1) {
+  if (maxHits <= 0) return false; // 0 = disabled
   const state = loadState();
   const log = state.stoplossLog || [];
   const cutoff = Date.now() - windowHours * 3600000;
@@ -460,6 +461,7 @@ function isStoplossGuardActive(maxHits = 3, windowHours = 1) {
 }
 
 function getStoplossGuardStatus(maxHits = 3, windowHours = 1) {
+  if (maxHits <= 0) return { hits: 0, maxHits, windowHours, active: false };
   const state = loadState();
   const log = state.stoplossLog || [];
   const cutoff = Date.now() - windowHours * 3600000;

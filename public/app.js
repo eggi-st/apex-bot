@@ -1606,7 +1606,6 @@ window.activateProfile = async function(name) {
   const res = await api('/profiles/activate', 'POST', { profile: name });
   if (!res.ok) { showToast(res.error || 'Gagal mengaktifkan profile', 'error'); return; }
   showToast(`Profile "${name}" diaktifkan`, 'success');
-  await loadProfileSection();
   await loadConfig();
 };
 
