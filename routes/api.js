@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getConfig, getDefaults, updateConfig, isDryRun } = require('../config');
+const { getConfig, getDefaults, updateConfig, isDryRun, PROFILES, VALID_PROFILES, getActiveProfile } = require('../config');
 const { getPositions, getPosition, clearSessionLocks, getDailyLoss, isDailyLossLimitHit } = require('../state');
 const { getCategoryWithMeta } = require('../utils/category');
 
@@ -567,6 +567,67 @@ router.post('/lessons/repair', (req, res) => {
     const result = cleanupLessons();
     const stats  = getStats();
     res.json({ ok: true, ...result, lessonCount: stats.lessonCount });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+// ─── Trading Profiles ─────────────────────────────────────────────────────────
+
+const _PROFILE_META = {
+  balanced: { label: 'Balanced',         desc: 'Default bot — semua pakai nilai standar config.js.',                                                                  warning: null },
+  stabil:   { label: 'Stabil Konsisten', desc: 'Filter ketat, circuit breaker sensitif, LLM konservatif. Cocok untuk modal kecil atau pasar sideways/bearish.',      warning: null },
+  dryrun:   { label: 'Dry Run / Test',   desc: 'Maksimalkan frekuensi trade simulasi agar Darwinian weights cepat belajar. Circuit breaker & cooldown dilonggarkan karena tidak ada uang nyata bergerak.', warning: 'Profile ini TIDAK otomatis aktifkan DRY_RUN. Wajib set DRY_RUN=true di .env untuk blokir order nyata ke Indodax.' },
+  agresif:  { label: 'Agresif',          desc: 'TP Ladder nonaktif, trailing TP penuh, filter lebih longgar. Cocok untuk bull market kuat dan pengguna berpengalaman.', warning: 'Variance equity lebih tinggi — aktifkan saat pasar sedang uptrend kuat.' },
+};
+
+const _PROFILE_KEY_LABELS = {
+  maxPositions:              'Maks Posisi',
+  equityCurveDrawdownLimit:  'Equity Drawdown Limit',
+  stoplossGuardMaxHits:      'SL Guard (maks hits)',
+  dailyLossLimitIDR:         'Daily Loss Limit',
+  minEntryScore:             'Min Entry Score',
+  minVolume24hIDR:           'Min Volume 24h',
+  maxSpread:                 'Maks Spread',
+  maxVolumeSpike:            'Maks Volume Spike',
+  maxDailyPriceChange:       'Maks Price Change',
+  maxDailyPriceDrop:         'Maks Price Drop',
+  minMarketCapUSD:           'Min Market Cap',
+  cooldownAfterSlMinutes:    'Cooldown setelah SL',
+  cooldownAfterTpMinutes:    'Cooldown setelah TP',
+  noEntryHoursWIB:           'Jam Blokir WIB',
+  autoBlacklistMinTrades:    'Blacklist Min Trade',
+  autoBlacklistMaxWinRate:   'Blacklist Max Win Rate',
+  temperature:               'LLM Temperature',
+  tpLadder:                  'TP Ladder',
+  trailingTpTrigger:         'Trailing TP Trigger',
+  trailingTpRetracement:     'Trailing TP Retracement',
+  maxHoldDurationHours:      'Maks Hold (jam)',
+};
+
+router.get('/profiles', (req, res) => {
+  const defaults = getDefaults();
+  const active   = getActiveProfile();
+  const result   = {};
+  for (const name of VALID_PROFILES) {
+    const changes = Object.entries(PROFILES[name]).map(([key, to]) => ({
+      key,
+      label: _PROFILE_KEY_LABELS[key] || key,
+      from:  defaults[key],
+      to,
+    }));
+    result[name] = { ...(_PROFILE_META[name] || { label: name, desc: '', warning: null }), changes };
+  }
+  res.json({ ok: true, active, profiles: result });
+});
+
+router.post('/profiles/activate', (req, res) => {
+  const { profile } = req.body || {};
+  if (!profile) return res.json({ ok: false, error: 'Field "profile" wajib diisi' });
+  try {
+    updateConfig('activeProfile', profile);
+    broadcast({ type: 'config_updated', key: 'activeProfile', value: profile });
+    res.json({ ok: true, active: profile });
   } catch (err) {
     res.json({ ok: false, error: err.message });
   }

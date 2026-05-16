@@ -85,25 +85,37 @@ async function getTicker(pair) {
   }, { label: `getTicker(${pair})` });
 }
 
+// Dedup concurrent getFreshTicker calls untuk pair yang sama.
+// Mencegah 3 buy order simultan ke pair sama → 3× consume rate limit.
+const _freshTickerPending = new Map();
+
 async function getFreshTicker(pair) {
+  if (_freshTickerPending.has(pair)) return _freshTickerPending.get(pair);
+
   const urlSymbol = normalizePair(pair);
   const coinKey   = normalizePairUnderscore(pair).replace('_idr', '').replace('_usdt', '');
-  await publicLimiter.consume();
-  return withRetry(async () => {
-    const res = await axios.get(`${PUBLIC_BASE}/${urlSymbol}/ticker`, { timeout: 10000 });
-    const t   = res.data?.ticker;
-    if (!t) throw new Error(`Ticker data tidak tersedia untuk ${pair}`);
-    return {
-      pair,
-      high      : toFloat(t.high),
-      low       : toFloat(t.low),
-      last      : toFloat(t.last),
-      buy       : toFloat(t.buy),
-      sell      : toFloat(t.sell),
-      volume    : toFloat(t.vol_idr || t.vol_usdt || 0),
-      volumeCoin: toFloat(t[`vol_${coinKey}`] || 0),
-    };
-  }, { label: `getFreshTicker(${pair})` });
+
+  const promise = (async () => {
+    await publicLimiter.consume();
+    return withRetry(async () => {
+      const res = await axios.get(`${PUBLIC_BASE}/${urlSymbol}/ticker`, { timeout: 10000 });
+      const t   = res.data?.ticker;
+      if (!t) throw new Error(`Ticker data tidak tersedia untuk ${pair}`);
+      return {
+        pair,
+        high      : toFloat(t.high),
+        low       : toFloat(t.low),
+        last      : toFloat(t.last),
+        buy       : toFloat(t.buy),
+        sell      : toFloat(t.sell),
+        volume    : toFloat(t.vol_idr || t.vol_usdt || 0),
+        volumeCoin: toFloat(t[`vol_${coinKey}`] || 0),
+      };
+    }, { label: `getFreshTicker(${pair})` });
+  })().finally(() => _freshTickerPending.delete(pair));
+
+  _freshTickerPending.set(pair, promise);
+  return promise;
 }
 
 async function getOrderBook(pair) {

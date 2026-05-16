@@ -83,6 +83,7 @@ async function getIndicators(pair, timeframe = '1h') {
   // ADX (14) | kekuatan trend
   // ADX < 20 = ranging/lemah; 20-25 = transisi; > 25 = trend kuat
   let adx = null;
+  let _adxCalcError = false;
   try {
     const adxValues = ti.ADX.calculate({ high: highs, low: lows, close: closes, period: 14 });
     const adxRaw = adxValues.length ? adxValues[adxValues.length - 1] : null;
@@ -93,12 +94,14 @@ async function getIndicators(pair, timeframe = '1h') {
         mdi : toFloat(adxRaw.mdi),
       };
     }
-  } catch { /* non-fatal */ }
+  } catch { _adxCalcError = true; }
+  // Bedakan tiga state: (1) data terhitung → sinyal normal, (2) data tidak cukup → explicit,
+  // (3) library error → explicit. LLM dan logging bisa pakai info ini untuk diagnosis.
   const adxSignal = adx
     ? (adx.adx >= 25
         ? (adx.pdi > adx.mdi ? 'strong uptrend (+DI > -DI)' : 'strong downtrend (-DI > +DI)')
         : adx.adx >= 20 ? 'weak trend / transitioning' : 'ranging / no trend')
-    : 'N/A';
+    : (_adxCalcError ? 'N/A (calculation error)' : 'N/A (data insufficient)');
 
   // Analisis sentiment
   const rsiSignal = rsi == null ? 'N/A' : rsi < 30 ? 'oversold (bullish)' : rsi > 70 ? 'overbought (bearish)' : 'neutral';
@@ -270,9 +273,11 @@ function calcAtrSlTp(entryPrice, atr, config) {
 }
 
 // ── Multi-Timeframe Alignment ──────────────────────────────────────────────────
-// Cache per pair+TF, TTL 15 menit | cukup untuk interval screener 15 menit.
+// Cache per pair+TF, TTL 5 menit | screener jalan tiap 15-30 menit, cache 15 menit
+// berarti data bisa stale di setiap cycle. 5 menit cukup untuk dedup request dalam
+// satu screener cycle (buffer ~15 pair) tanpa terlalu stale antar cycle.
 const _mtfCache    = new Map();
-const MTF_CACHE_MS = 15 * 60 * 1000;
+const MTF_CACHE_MS = 5 * 60 * 1000;
 
 async function _calcMaBias(pair, timeframe) {
   const key = `${pair}|${timeframe}`;

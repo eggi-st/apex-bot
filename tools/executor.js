@@ -9,7 +9,7 @@ const decisionLog = require('../decision-log');
 const lessons = require('../lessons');
 const { formatIDR, formatPercent } = require('../utils/number');
 const { resolveExitConfig } = require('../utils/resolveExitConfig');
-const { feeTypeFromOrder, breakEvenPercent, feeSummaryText, calcFeeAdjustedPnl } = require('../utils/fees');
+const { feeTypeFromOrder, breakEvenPercent, feeSummaryText, calcFeeAdjustedPnl, RATES } = require('../utils/fees');
 const logger = require('../utils/logger');
 
 // Notify telegram (lazy-loaded agar tidak circular dependency)
@@ -242,12 +242,16 @@ async function executeTool(name, args, role) {
         return `PERINGATAN: Order ${order.orderId} tereksekusi di exchange tapi harga tidak bisa diverifikasi. Cek posisi manual di Indodax.`;
       }
 
-      // BUG-1 FIX: pakai amountCoin dari fill aktual exchange (parseTradeResult receive_${coin})
-      // agar jumlah coin yang dicatat di state akurat | bukan hasil kalkulasi dari harga estimasi.
-      // Fallback ke kalkulasi hanya untuk dry-run atau jika exchange tidak return receive_coin.
+      // Pakai amountCoin dari fill aktual exchange (receive_coin) jika tersedia — paling akurat.
+      // Fallback: estimasi dengan fee-adjustment (IDR × (1 - fee) / fillPrice).
+      // Tanpa fee-adjustment, fallback overstate coin ~0.2% karena fee belum dipotong.
       const amountCoin = (order.amountCoin && order.amountCoin > 0)
         ? order.amountCoin
-        : args.amount_idr / entryPrice;
+        : (args.amount_idr * (1 - (RATES.buy[buyFeeType] ?? RATES.buy.taker))) / entryPrice;
+
+      if (!(order.amountCoin > 0) && !order.dryRun) {
+        logger.warn(`[executor] amountCoin fallback ke kalkulasi untuk ${args.pair} (exchange tidak return receive_coin) | estimasi: ${amountCoin.toFixed(8)}`);
+      }
 
       if (!isFinite(amountCoin) || amountCoin <= 0) {
         state.unlockPair(args.pair);
