@@ -16,7 +16,7 @@ const { getConfig } = require('../config');
 const { toFloat } = require('../utils/number');
 const logger = require('../utils/logger');
 
-const FEE_RATE = 0.003; // 0.3% taker fee per side (Indodax default)
+const FEE_RATE = 0.003161; // 0.3161% per side = round-trip 0.6322% (Indodax IDR: buy 0.2111% + sell 0.4211%)
 const WARMUP   = 65;    // candle minimum sebelum indikator bisa dihitung (MA50 butuh 50)
 
 // ─── Indikator cepat dari slice candle ────────────────────────────────────────

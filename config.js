@@ -95,6 +95,7 @@ const defaults = {
   // Volume quality & pump filter
   maxVolumeSpike: 5,          // reject jika volume hari ini > N× rata-rata 7 hari (0 = disabled)
   maxDailyPriceChange: 0.35,  // reject jika harga naik > X dalam 24 jam terakhir (0 = disabled)
+  maxDailyPriceDrop: -0.20,   // reject jika harga turun > X dalam 24 jam (negatif; 0 = disabled) — guard rug/liquidation cascade
 
   // Market cap filter via CoinGecko (0 = disabled)
   minMarketCapUSD: 150000000, // BUG-7 FIX: 150 juta USD (bukan 150 ribu)
@@ -297,6 +298,66 @@ const defaults = {
   limitOrderSlipCap: 0.003,
 };
 
+// ─── Trading Profiles ─────────────────────────────────────────────────────────
+// Preset siap pakai. Aktifkan via user-config.json: { "activeProfile": "stabil" }
+// Priority merge: defaults → profile → user-config (user-config selalu menang).
+// Profile hanya override field yang relevan; field lain tetap pakai defaults.
+
+const PROFILES = {
+  // balanced: tidak ada override — identik dengan defaults
+  balanced: {},
+
+  // stabil: filter ketat, circuit breaker sensitif, LLM konservatif.
+  // Cocok untuk: modal kecil, pasar sideways/bearish, pengguna baru.
+  stabil: {
+    maxPositions:               2,
+    equityCurveDrawdownLimit:   0.15,
+    stoplossGuardMaxHits:       2,
+    minEntryScore:              6,
+    minVolume24hIDR:            1_000_000_000,
+    maxSpread:                  0.003,
+    maxVolumeSpike:             4,
+    maxDailyPriceChange:        0.25,
+    maxDailyPriceDrop:          -0.15,
+    minMarketCapUSD:            300_000_000,
+    cooldownAfterSlMinutes:     180,
+    cooldownAfterTpMinutes:     30,
+    noEntryHoursWIB:            [1, 2, 3, 4],
+    autoBlacklistMinTrades:     4,
+    autoBlacklistMaxWinRate:    0.30,
+    temperature:                0.2,
+  },
+
+  // dryrun: maksimalkan frekuensi trade simulasi agar bot cepat belajar.
+  //   Circuit breaker & cooldown dilonggarkan — tidak ada uang nyata yang
+  //   bergerak selama DRY_RUN=true di .env aktif.
+  // CATATAN: profile ini TIDAK otomatis aktifkan DRY_RUN. Set DRY_RUN=true
+  //   di .env untuk benar-benar blokir order nyata ke Indodax.
+  dryrun: {
+    minEntryScore:              4,    // lebih rendah → lebih banyak entry → lebih banyak data belajar
+    cooldownAfterSlMinutes:     5,    // cooldown sangat pendek → bot cepat coba lagi
+    cooldownAfterTpMinutes:     5,
+    dailyLossLimitIDR:          0,    // nonaktif → tidak ada yg menghentikan simulasi
+    stoplossGuardMaxHits:       0,    // nonaktif → biarkan bot terus belajar walau banyak SL
+    equityCurveDrawdownLimit:   0,    // nonaktif → tidak ada equity protection saat simulasi
+  },
+
+  // agresif: ladder nonaktif, trailing TP penuh, filter lebih longgar.
+  // Cocok untuk: bull market kuat, pengguna berpengalaman, modal lebih besar.
+  // PERINGATAN: variance equity lebih tinggi, rugi per periode bisa lebih besar.
+  agresif: {
+    tpLadder:                   [],       // nonaktif — andalkan trailing TP saja
+    trailingTpTrigger:          0.10,     // trailing mulai setelah +10%
+    trailingTpRetracement:      0.02,     // exit saat turun 2% dari puncak
+    maxHoldDurationHours:       72,       // hold lebih lama untuk tangkap rally penuh
+    cooldownAfterSlMinutes:     90,       // re-entry lebih cepat setelah SL
+    cooldownAfterTpMinutes:     10,       // kejar peluang berikutnya lebih cepat
+    temperature:                0.35,     // LLM sedikit lebih berani ambil peluang
+  },
+};
+
+const VALID_PROFILES = Object.keys(PROFILES);
+
 // ─── In-memory config cache ────────────────────────────────────────────────────
 // getConfig() dipanggil ratusan kali per menit (setiap tool call).
 // Cache 5 detik mengurangi disk I/O ~95% tanpa delay yang terasa.
@@ -320,9 +381,16 @@ function getConfig() {
   if (_configCache && Date.now() - _configCacheAt < CONFIG_CACHE_TTL) {
     return _configCache;
   }
-  const userConfig = loadUserConfig();
-  _configCache    = { ...defaults, ...userConfig };
-  _configCacheAt  = Date.now();
+  const userConfig    = loadUserConfig();
+  const profileName   = userConfig.activeProfile;
+  const profileValues = (profileName && PROFILES[profileName]) ? PROFILES[profileName] : {};
+  if (profileName && !PROFILES[profileName]) {
+    console.warn(`[config] activeProfile '${profileName}' tidak dikenal, diabaikan. Pilihan: ${VALID_PROFILES.join(', ')}`);
+  }
+  const merged        = { ...defaults, ...profileValues, ...userConfig };
+  delete merged.activeProfile; // meta-key, bukan setting trading
+  _configCache   = merged;
+  _configCacheAt = Date.now();
   return _configCache;
 }
 
@@ -414,6 +482,20 @@ function validateAllStrategyProfiles(profiles, fullCfg) {
 }
 
 function updateConfig(key, value) {
+  if (key === 'activeProfile') {
+    if (!VALID_PROFILES.includes(value)) {
+      throw new Error(`activeProfile tidak valid: '${value}'. Pilihan: ${VALID_PROFILES.join(', ')}`);
+    }
+    const userConfig = loadUserConfig();
+    userConfig.activeProfile = value;
+    try {
+      atomicWriteJSON(USER_CONFIG_PATH, userConfig);
+    } catch (err) {
+      throw new Error(`Gagal menyimpan config: ${err.message}`);
+    }
+    _configCache = null;
+    return;
+  }
   if (!(key in defaults)) throw new Error(`Config key tidak dikenal: ${key}`);
 
   // Validasi tipe agar array fields tidak diisi scalar (bisa menyebabkan .includes() crash)
@@ -472,6 +554,12 @@ function reloadScreeningThresholds() {
   return getConfig();
 }
 
+function getActiveProfile() {
+  const userConfig = loadUserConfig();
+  const name = userConfig.activeProfile;
+  return (name && PROFILES[name]) ? name : 'balanced';
+}
+
 const isDryRun = process.env.DRY_RUN === 'true';
 
 const llmConfig = {
@@ -501,8 +589,11 @@ module.exports = {
   validateStrategyProfile,
   validateAllStrategyProfiles,
   reloadScreeningThresholds,
+  getActiveProfile,
   isDryRun,
   llmConfig,
   exchangeConfig,
   telegramConfig,
+  PROFILES,
+  VALID_PROFILES,
 };

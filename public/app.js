@@ -1487,6 +1487,111 @@ function applyConfigTipsState() {
   }
 }
 
+// ─── Config Profiles ──────────────────────────────────────────────────────────
+
+function _fmtProfileVal(key, val) {
+  if (val === null || val === undefined) return '—';
+  if (Array.isArray(val)) {
+    if (val.length === 0) return 'Nonaktif';
+    if (key === 'noEntryHoursWIB') return val.map(h => `${String(h).padStart(2,'0')}:00`).join(', ');
+    return `[${val.length} item]`;
+  }
+  if (key.endsWith('IDR'))           return 'Rp ' + Number(val).toLocaleString('id-ID');
+  if (key.endsWith('USD'))           return '$' + Number(val).toLocaleString('en-US');
+  if (key === 'temperature')         return String(val);
+  if (key.includes('Minutes'))       return val + ' mnt';
+  if (key.includes('Hours'))         return val + ' jam';
+  if (typeof val === 'number' && Math.abs(val) < 2 && val !== 0 && !Number.isInteger(val))
+    return (val * 100).toFixed(1) + '%';
+  return String(val);
+}
+
+async function loadProfileSection() {
+  const el = document.getElementById('profile-section');
+  if (!el) return;
+  const res = await api('/profiles');
+  if (!res.ok) { el.innerHTML = ''; return; }
+  renderProfileSection(el, res);
+}
+
+function renderProfileSection(el, data) {
+  const { active, profiles } = data;
+
+  const ICONS   = { balanced: '⚖️', stabil: '🛡️', dryrun: '🧪', agresif: '🚀' };
+  const COLORS  = {
+    balanced: { border: 'border-gray-600',   badge: 'bg-gray-700 text-gray-300',    btn: 'bg-gray-700 hover:bg-gray-600 text-gray-200' },
+    stabil:   { border: 'border-blue-500',   badge: 'bg-blue-900 text-blue-300',    btn: 'bg-blue-800 hover:bg-blue-700 text-blue-200' },
+    dryrun:   { border: 'border-purple-500', badge: 'bg-purple-900 text-purple-300', btn: 'bg-purple-800 hover:bg-purple-700 text-purple-200' },
+    agresif:  { border: 'border-orange-500', badge: 'bg-orange-900 text-orange-300', btn: 'bg-orange-800 hover:bg-orange-700 text-orange-200' },
+  };
+
+  const cards = Object.entries(profiles).map(([name, p]) => {
+    const isActive = name === active;
+    const c = COLORS[name] || COLORS.balanced;
+    const borderCls = isActive ? c.border + ' border-2' : 'border border-gray-700';
+
+    const changesHtml = p.changes.length === 0
+      ? `<p class="text-xs text-gray-500 italic">Semua nilai pakai default.</p>`
+      : p.changes.map(ch => `
+          <div class="flex items-start gap-1 text-xs">
+            <span class="text-gray-400 min-w-0 flex-1 truncate" title="${escHtml(ch.key)}">${escHtml(ch.label)}</span>
+            <span class="text-gray-500 shrink-0">
+              <span class="line-through">${escHtml(_fmtProfileVal(ch.key, ch.from))}</span>
+              <span class="text-green-400 ml-1">→ ${escHtml(_fmtProfileVal(ch.key, ch.to))}</span>
+            </span>
+          </div>`).join('');
+
+    const warningHtml = p.warning
+      ? `<div class="mt-2 text-xs text-orange-400 flex gap-1"><span>⚠️</span><span>${escHtml(p.warning)}</span></div>`
+      : '';
+
+    const actionHtml = isActive
+      ? `<div class="mt-3 flex items-center gap-2">
+           <span class="text-xs font-semibold px-2 py-1 rounded ${c.badge}">✓ Aktif</span>
+         </div>`
+      : `<div class="mt-3">
+           <button onclick="activateProfile('${name}')"
+             class="text-xs px-3 py-1 rounded ${c.btn} transition font-medium">
+             Aktifkan
+           </button>
+         </div>`;
+
+    return `
+      <div class="rounded-lg p-4 ${borderCls} bg-gray-900 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-white text-sm">${ICONS[name] || ''} ${escHtml(p.label)}</span>
+          ${isActive ? `<span class="text-xs px-2 py-0.5 rounded-full ${c.badge} font-medium">AKTIF</span>` : ''}
+        </div>
+        <p class="text-xs text-gray-400">${escHtml(p.desc)}</p>
+        ${warningHtml}
+        <details class="mt-1">
+          <summary class="text-xs text-gray-500 cursor-pointer select-none hover:text-gray-300 transition">
+            ${p.changes.length === 0 ? 'Tidak ada perubahan dari default' : `${p.changes.length} setting berubah dari default`}
+          </summary>
+          <div class="mt-2 space-y-1 pl-1">${changesHtml}</div>
+        </details>
+        ${actionHtml}
+      </div>`;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="rounded-xl border border-gray-700 bg-gray-800/50 p-4">
+      <div class="flex items-center gap-2 mb-3">
+        <span class="text-sm font-semibold text-white">Trading Profile</span>
+        <span class="text-xs text-gray-500">— pilih preset sesuai kondisi pasar. Berlaku dalam 5 detik tanpa restart.</span>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">${cards}</div>
+    </div>`;
+}
+
+window.activateProfile = async function(name) {
+  const res = await api('/profiles/activate', 'POST', { profile: name });
+  if (!res.ok) { showToast(res.error || 'Gagal mengaktifkan profile', 'error'); return; }
+  showToast(`Profile "${name}" diaktifkan`, 'success');
+  await loadProfileSection();
+  await loadConfig();
+};
+
 // ─── Config ───────────────────────────────────────────────────────────────────
 async function loadConfig() {
   const res = await api('/config');
@@ -1498,6 +1603,7 @@ async function loadConfig() {
   state.config   = res.data;
   state.defaults = res.defaults || {};
   state.pendingConfigChanges = {};
+  await loadProfileSection();
   renderConfigForm(res.data, state.defaults);
 }
 

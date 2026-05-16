@@ -65,9 +65,9 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
   const _trailingConfirmPending = new Map();
   const TRAILING_CONFIRM_MS     = 10000; // 10 detik konfirmasi sebelum eksekusi
 
-  /** pair → { triggeredAt, positionId } | pending breakeven confirmation (60s window) */
+  /** pair → { triggeredAt, positionId } | pending breakeven confirmation */
   const _breakevenConfirmPending = new Map();
-  const BREAKEVEN_CONFIRM_MS     = 60000; // 60 detik | cegah spike singkat memicu BE
+  const BREAKEVEN_CONFIRM_MS     = 10000; // 10 detik | cukup untuk filter noise, tidak terlalu lama di pair volatil
 
   /** pair → fungsi unsubscribe priceStream */
   const _streamUnsubs = new Map();
@@ -129,7 +129,7 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
           const pending = _breakevenConfirmPending.get(pair);
           if (!pending || pending.positionId !== updated.id) {
             _breakevenConfirmPending.set(pair, { triggeredAt: Date.now(), positionId: updated.id });
-            logger.info(`[exit-poll] Breakeven pending ${pair} @ pnl ${(updated.pnlPercent * 100).toFixed(2)}% | tunggu ${BREAKEVEN_CONFIRM_MS / 1000}s`);
+            logger.info(`[exit-poll] Breakeven pending ${pair} @ pnl +${(updated.pnlPercent * 100).toFixed(2)}% | konfirmasi dalam ${BREAKEVEN_CONFIRM_MS / 1000}s`);
           } else if (Date.now() - pending.triggeredAt >= BREAKEVEN_CONFIRM_MS) {
             // Sudah 60 detik di atas threshold | aktifkan
             _breakevenConfirmPending.delete(pair);
@@ -326,10 +326,33 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
           const exits = checkExitConditions(updated, resolvedCfg);
           if (exits.length) {
             const trigger = exits[0];
-            // TRAILING_TP membutuhkan 10-detik confirmation window di exit poller untuk
-            // filter spike palsu | manager melewatkannya dan membiarkan exit poller yang eksekusi.
+            // TRAILING_TP: exit poller adalah primary executor (10s confirm window).
+            // Manager sebagai fallback: jika pending sudah > 30 detik, artinya price stream
+            // kemungkinan mati → execute langsung daripada posisi floating tanpa proteksi.
+            const MANAGER_TRAILING_FALLBACK_MS = 30000;
             if (trigger.trigger === 'TRAILING_TP') {
-              logger.info(`[manager] TRAILING_TP ${pos.pair} | diserahkan ke exit poller (confirmation window)`);
+              const tPending = _trailingConfirmPending.get(pos.pair);
+              if (!tPending || tPending.positionId !== updated.id) {
+                // Belum ada pending di exit poller → set agar exit poller pick up di tick berikutnya
+                _trailingConfirmPending.set(pos.pair, {
+                  triggeredAt: Date.now(),
+                  positionId: updated.id,
+                  reason: trigger.reason,
+                });
+                logger.info(`[manager] TRAILING_TP ${pos.pair} | set pending, exit poller akan eksekusi`);
+              } else if (Date.now() - tPending.triggeredAt >= MANAGER_TRAILING_FALLBACK_MS) {
+                // Pending sudah >30 detik tapi belum dieksekusi → price stream mati, fallback execute
+                logger.warn(`[manager] TRAILING_TP ${pos.pair} | fallback setelah ${MANAGER_TRAILING_FALLBACK_MS / 1000}s (price stream tidak responsif)`);
+                _trailingConfirmPending.delete(pos.pair);
+                const result = await executeTool('place_sell_order', { pair: pos.pair, reason: 'TRAILING_TP' }, 'MANAGER');
+                if (typeof result !== 'string' || !result.startsWith('DITOLAK:')) {
+                  _emit({ type: 'trade', action: 'sell', pair: pos.pair, result });
+                } else {
+                  logger.warn(`[manager] Trailing TP fallback ${pos.pair} ditolak: ${result}`);
+                }
+              } else {
+                logger.info(`[manager] TRAILING_TP ${pos.pair} | menunggu exit poller (${Math.round((Date.now() - tPending.triggeredAt) / 1000)}s/${MANAGER_TRAILING_FALLBACK_MS / 1000}s)`);
+              }
             } else if (trigger.trigger === 'PARTIAL_TP') {
               logger.info(`[manager] Exit trigger ${pos.pair}: ${trigger.trigger} | ${trigger.reason}`);
               const result = await executeTool('place_partial_sell', { pair: pos.pair, reason: trigger.reason }, 'MANAGER');
@@ -363,6 +386,13 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
     if (appState.paused) return;
     if (appState.isRunning) {
       logger.warn('[scheduler] Screener sudah berjalan, skip');
+      return;
+    }
+    // Guard: jangan mulai screener saat manager sedang execute sell.
+    // Jika manager hold execution lock sambil fetch balance, screener bisa lihat
+    // balance yang belum ter-update → alokasi modal dobel.
+    if (appState.managerBusy) {
+      logger.info('[scheduler] Skip screener: manager cycle sedang berjalan (cegah race condition balance)');
       return;
     }
 

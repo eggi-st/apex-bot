@@ -254,11 +254,13 @@ function checkExitConditions(pos, config) {
   // Setiap tier dieksekusi satu per satu sesuai urutan roi naik.
   const tpLadder = config.tpLadder;
   if (Array.isArray(tpLadder) && tpLadder.length > 0) {
-    // BUG-FIX | guard tpLadderHit invalid (negative/NaN/non-number)
-    // supaya tpLadder[invalidIdx] tidak return undefined dan crash di .roi
+    // Guard tpLadderHit invalid (NaN/negatif/non-number).
+    // Clamp ke tpLadder.length (semua tier dianggap selesai) daripada reset ke 0,
+    // karena reset ke 0 berisiko eksekusi tier pertama ulang (double partial sell).
     let nextTierIdx = pos.tpLadderHit;
     if (typeof nextTierIdx !== 'number' || !Number.isFinite(nextTierIdx) || nextTierIdx < 0) {
-      nextTierIdx = 0;
+      logger.warn(`[state] tpLadderHit tidak valid (${pos.tpLadderHit}) pada ${pos.pair} | clamp ke ${tpLadder.length} (skip sisa tier)`);
+      nextTierIdx = tpLadder.length;
     }
     if (nextTierIdx < tpLadder.length) {
       const tier = tpLadder[nextTierIdx];
@@ -285,8 +287,10 @@ function checkExitConditions(pos, config) {
   }
 
   // ROI Table | exit lebih awal berdasarkan waktu hold.
-  // Tetap aktif setelah partial TP (pos.partialTpHit) agar sisa posisi bisa exit via ROI table.
-  if (config.roiTable?.length && (!pos.trailingTpActive || pos.partialTpHit)) {
+  // Selalu dicek terlepas dari trailing TP aktif atau tidak — ROI table adalah time-based exit
+  // yang harus bisa override trailing jika target waktu+profit sudah terpenuhi.
+  // Karena ROI_TABLE diinsert sebelum TRAILING_TP di reasons array, ROI table menang saat keduanya trigger.
+  if (config.roiTable?.length) {
     // BUG-FIX | filter entry null/invalid sebelum process, hindari crash di r.minutes
     const applicable = config.roiTable
       .filter((r) => r && typeof r === 'object' && typeof r.minutes === 'number' && holdMinutes >= r.minutes)
@@ -331,7 +335,7 @@ function isInCooldown(pair) {
   const state = loadState();
   const until = (state.cooldowns || {})[pair];
   if (!until) return false;
-  return new Date(until) > new Date();
+  return new Date(until).getTime() > Date.now();
 }
 
 // ─── Session Locks ────────────────────────────────────────────────────────────

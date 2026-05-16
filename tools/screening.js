@@ -268,11 +268,21 @@ async function getTopCandidates(limit = 5, regime1D = null) {
     const volatility = midPrice > 0 ? (ticker.high - ticker.low) / midPrice : 0;
 
     const volumeScore = Math.min(ticker.volume / 1000000000, 10);
-    // Normalisasi dalam rentang [minVolatilityDay, maxVolatilityDay] → skor 0–10
-    // Formula lama (centered 3%, window 5%) memberi 0 untuk volatility >8% | bug.
+    // Volatility scoring dengan decay curve untuk pair di luar batas atas.
+    // Dalam range [min, max]: linear 0–10.
+    // Di atas max: decay linear dari 10 menuju 0 sepanjang rentang max lagi (2×max = score 0).
+    // Di bawah min: tetap 0 (pair terlalu stagnan).
     const volRange = config.maxVolatilityDay - config.minVolatilityDay;
-    const volScore = (volatility >= config.minVolatilityDay && volatility <= config.maxVolatilityDay && volRange > 0)
-      ? Math.max(0, Math.min(10, ((volatility - config.minVolatilityDay) / volRange) * 10)) : 0;
+    let volScore = 0;
+    if (volRange > 0 && volatility >= config.minVolatilityDay) {
+      if (volatility <= config.maxVolatilityDay) {
+        volScore = Math.max(0, Math.min(10, ((volatility - config.minVolatilityDay) / volRange) * 10));
+      } else {
+        // Di atas max: decay — pair masih layak masuk tapi risikonya lebih tinggi
+        const overshoot = volatility - config.maxVolatilityDay;
+        volScore = Math.max(0, 10 * (1 - overshoot / config.maxVolatilityDay));
+      }
+    }
     // Momentum: seberapa jauh harga di atas midpoint harian.
     // ticker.buy (bid) bukan reference yang tepat | spread terlalu kecil (~0.1%), selalu 0.
     // Pakai midpoint (high+low)/2 sebagai referensi: bullish jika last > mid.
@@ -293,11 +303,13 @@ async function getTopCandidates(limit = 5, regime1D = null) {
                     + (spreadScore * 0.16)
                     + (trendScore * 0.15);
 
+    // Sentiment multiplier simetris: Fear naik score (contrarian buy), Greed turun score (cautious).
+    // EXTREME_GREED sudah di-hard-block di atas (return []) sehingga tidak sampai sini.
     let sentimentMult = 1.0;
     if (fg) {
-      if (fg.signal === 'EXTREME_FEAR') sentimentMult = 1.25;
-      else if (fg.signal === 'FEAR')    sentimentMult = 1.10;
-      else if (fg.signal === 'GREED')   sentimentMult = 0.85;
+      if      (fg.signal === 'EXTREME_FEAR') sentimentMult = 1.20;  // +20%: contrarian kuat
+      else if (fg.signal === 'FEAR')         sentimentMult = 1.10;  // +10%: cautious bullish
+      else if (fg.signal === 'GREED')        sentimentMult = 0.90;  // -10%: simetris dengan FEAR
     }
 
     // Market cap filter | fail-open: kalau data tidak ada, tetap lolos
@@ -358,6 +370,12 @@ async function getTopCandidates(limit = 5, regime1D = null) {
       // Price pump check
       if (config.maxDailyPriceChange > 0 && q.priceChange24h !== null && q.priceChange24h > config.maxDailyPriceChange) {
         logger.info(`[screening] ${p.pair} ditolak: price pump +${(q.priceChange24h * 100).toFixed(1)}% (maks: ${(config.maxDailyPriceChange * 100).toFixed(0)}%)`);
+        continue;
+      }
+      // Sudden-drop filter: tolak pair yang crash dalam 24 jam — tanda rug pull / liquidation cascade.
+      // maxDailyPriceDrop adalah nilai negatif (misal -0.20 = turun >20% → ditolak).
+      if (config.maxDailyPriceDrop && config.maxDailyPriceDrop < 0 && q.priceChange24h !== null && q.priceChange24h < config.maxDailyPriceDrop) {
+        logger.info(`[screening] ${p.pair} ditolak: price drop ${(q.priceChange24h * 100).toFixed(1)}% (batas: ${(config.maxDailyPriceDrop * 100).toFixed(0)}%)`);
         continue;
       }
       // Minimum price change | filter pair stagnan
