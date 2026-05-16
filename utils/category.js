@@ -44,6 +44,24 @@ const _warnedUnmapped = new Set();
 let _telegramNotify = null;
 function setNotifier(fn) { _telegramNotify = (typeof fn === 'function') ? fn : null; }
 
+// Batch buffer untuk notifikasi pair baru | hindari 429 spam saat banyak pair diproses sekaligus
+const _pendingNotifyPairs = [];
+let _notifyFlushTimer = null;
+const NOTIFY_BATCH_DELAY_MS = 2000; // kumpulkan selama 2 detik, lalu kirim satu pesan
+
+function _flushPendingNotify() {
+  _notifyFlushTimer = null;
+  if (!_telegramNotify || !_pendingNotifyPairs.length) {
+    _pendingNotifyPairs.length = 0;
+    return;
+  }
+  const pairs = _pendingNotifyPairs.splice(0);
+  const lines = pairs.slice(0, 15).map(({ pair, cat, source }) => `• *${pair}* → \`${cat}\` (${source})`);
+  const extra = pairs.length > 15 ? `\n_...dan ${pairs.length - 15} pair lainnya_` : '';
+  const msg = `🏷 *${pairs.length} pair baru belum di-mapping:*\n${lines.join('\n')}${extra}\n\nEdit \`data/pair-categories.json\` untuk override.`;
+  Promise.resolve(_telegramNotify(msg)).catch(() => {});
+}
+
 function _loadCategories() {
   if (_cache && Date.now() - _cacheAt < CACHE_TTL_MS) return _cache;
   try {
@@ -226,12 +244,10 @@ function _trackUnmapped(pair, assignedCategory, marketCapUSD) {
   );
 
   if (_telegramNotify) {
-    Promise.resolve(_telegramNotify(
-      `🏷 Pair baru terdeteksi: *${pair}*\n` +
-      `Kategori sementara: \`${assignedCategory}\` (${info.source})\n` +
-      (marketCapUSD ? `Market cap: $${(marketCapUSD / 1e6).toFixed(1)}M\n` : '') +
-      `Edit \`data/pair-categories.json\` untuk override permanen.`
-    )).catch(() => {});
+    _pendingNotifyPairs.push({ pair, cat: assignedCategory, source: info.source });
+    if (!_notifyFlushTimer) {
+      _notifyFlushTimer = setTimeout(_flushPendingNotify, NOTIFY_BATCH_DELAY_MS);
+    }
   }
 }
 
@@ -294,6 +310,8 @@ function _invalidateCache() {
   _autoCache = null;
   _autoCacheAt = 0;
   _warnedUnmapped.clear();
+  _pendingNotifyPairs.length = 0;
+  if (_notifyFlushTimer) { clearTimeout(_notifyFlushTimer); _notifyFlushTimer = null; }
 }
 
 /**
