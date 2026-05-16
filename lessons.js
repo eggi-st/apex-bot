@@ -150,8 +150,10 @@ function recordTradeOutcome(closedPosition) {
     return null;
   }
 
-  const exitMs = new Date(exitTime).getTime();
-  const entryMs = new Date(entryTime).getTime();
+  // BUG-FIX | new Date(null).getTime() = 0, bukan NaN, sehingga holdHours bisa
+  // bernilai negatif sangat besar jika exitTime/entryTime null. Guard eksplisit.
+  const exitMs  = exitTime  ? new Date(exitTime).getTime()  : NaN;
+  const entryMs = entryTime ? new Date(entryTime).getTime() : NaN;
   const holdHours = (!isNaN(exitMs) && !isNaN(entryMs)) ? (exitMs - entryMs) / 3600000 : 0;
   const outcome = categorizeOutcome(pnlPercent);
 
