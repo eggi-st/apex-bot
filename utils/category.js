@@ -154,8 +154,9 @@ function _persistUnmapped(pair, info) {
  *
  * @param {string} pair
  * @param {object} [opts]
- * @param {number} [opts.marketCapUSD] - mcap USD untuk live classify
- * @param {number} [opts.atrPercent]   - ATR/price ratio untuk live classify
+ * @param {number}  [opts.marketCapUSD] - mcap USD untuk live classify
+ * @param {number}  [opts.atrPercent]   - ATR/price ratio untuk live classify
+ * @param {boolean} [opts.silent]       - bila true, skip warn log & unmapped tracking (bulk scan)
  * @returns {object} {
  *   category: 'large_cap'|'mid_cap'|'small_cap'|'memecoin',
  *   source: 'manual'|'auto_file'|'auto_live'|'fallback',
@@ -199,7 +200,7 @@ function getCategoryWithMeta(pair, opts = {}) {
       pair,
     });
     if (live) {
-      _trackUnmapped(pair, live.category, opts.marketCapUSD);
+      if (!opts.silent) _trackUnmapped(pair, live.category, opts.marketCapUSD);
       return {
         category: live.category,
         source: 'auto_live',
@@ -210,7 +211,7 @@ function getCategoryWithMeta(pair, opts = {}) {
   }
 
   // Layer 4: fallback
-  _trackUnmapped(pair, DEFAULT_CATEGORY, null);
+  if (!opts.silent) _trackUnmapped(pair, DEFAULT_CATEGORY, null);
   return { category: DEFAULT_CATEGORY, source: 'fallback', marketCapUSD: null };
 }
 

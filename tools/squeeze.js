@@ -100,7 +100,8 @@ async function _getEligiblePairs() {
     if (volume <= 0) continue;
 
     // Cek kategori → tentukan threshold volume yang berlaku
-    const { category } = getCategoryWithMeta(pair);
+    // silent: true agar bulk scan tidak spam warn untuk pair yang belum di-mapping manual
+    const { category } = getCategoryWithMeta(pair, { silent: true });
     const minVol = VOL_THRESHOLD[category] ?? VOL_THRESHOLD.mid_cap;
 
     if (volume < minVol) continue;
