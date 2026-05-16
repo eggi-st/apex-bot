@@ -787,11 +787,13 @@ async function executeTool(name, args, role) {
       try {
         updatedPos = state.partialClosePosition(args.pair, fraction, partialFill, partialOrder.orderId, {
           // Untuk ladder: trailing TP dan partialTpHit hanya diset pada tier terakhir
-          activateTrailing: !isLadder || isLastTier,
-          markPartialHit  : !isLadder || isLastTier,
+          activateTrailing    : !isLadder || isLastTier,
+          markPartialHit      : !isLadder || isLastTier,
+          // BUG-C2 FIX: increment tpLadderHit di dalam saveState yang sama dengan partial close
+          // (atomic). Sebelumnya: markLadderTierHit() dipanggil terpisah → dua saveState → crash
+          // di antara keduanya bisa buat tier yang sama fire dua kali di restart berikutnya.
+          incrementTpLadderHit: isLadder,
         });
-        // Tandai tier ladder setelah partial close berhasil
-        if (isLadder) state.markLadderTierHit(args.pair);
       } finally {
         // Selalu unlock | pastikan pair tidak stuck locked meski partialClosePosition throw
         state.unlockPair(args.pair);

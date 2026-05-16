@@ -91,6 +91,8 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
 
   /** Counter screener cycles | untuk trigger squeeze setiap N cycle */
   let _squeezeCounter = 0;
+  /** BUG-L3 FIX: simpan ref setTimeout squeeze agar bisa di-cancel saat stop() */
+  let _squeezeTimer = null;
 
   // ── Exit poller | dipanggil setiap tick harga dari priceStream ──────────
 
@@ -353,6 +355,26 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
               } else {
                 logger.info(`[manager] TRAILING_TP ${pos.pair} | menunggu exit poller (${Math.round((Date.now() - tPending.triggeredAt) / 1000)}s/${MANAGER_TRAILING_FALLBACK_MS / 1000}s)`);
               }
+            } else if (trigger.trigger === 'LADDER_TP') {
+              // BUG-C4 FIX: manager cycle harus handle LADDER_TP sama seperti exit poller.
+              // Sebelumnya: LADDER_TP jatuh ke else → place_sell_order → full close semua posisi.
+              // Sekarang: kirim metadata ladder lengkap agar executor tahu ini partial ladder sell.
+              logger.info(`[manager] LADDER_TP tier ${trigger.tierNum}/${trigger.totalTiers} ${pos.pair}: ${trigger.reason}`);
+              const result = await executeTool('place_partial_sell', {
+                pair      : pos.pair,
+                reason    : trigger.reason,
+                isLadder  : true,
+                tierIndex : trigger.tierIndex,
+                tierNum   : trigger.tierNum,
+                totalTiers: trigger.totalTiers,
+                fraction  : trigger.fraction,
+                isLastTier: trigger.isLastTier,
+              }, 'MANAGER');
+              if (typeof result !== 'string' || !result.startsWith('DITOLAK:')) {
+                _emit({ type: 'trade', action: 'partial_sell', pair: pos.pair, result });
+              } else {
+                logger.warn(`[manager] Ladder TP ${pos.pair} tier ${trigger.tierNum} ditolak: ${result}`);
+              }
             } else if (trigger.trigger === 'PARTIAL_TP') {
               logger.info(`[manager] Exit trigger ${pos.pair}: ${trigger.trigger} | ${trigger.reason}`);
               const result = await executeTool('place_partial_sell', { pair: pos.pair, reason: trigger.reason }, 'MANAGER');
@@ -484,7 +506,9 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
     const everyN  = Math.max(1, parseInt(config.squeezeEveryNCycles) || 4);
     if (_squeezeCounter < everyN) return;
     _squeezeCounter = 0;
-    setTimeout(() => {
+    // BUG-L3 FIX: simpan ref agar stop() bisa cancel timer sebelum fire
+    _squeezeTimer = setTimeout(() => {
+      _squeezeTimer = null;
       runSqueezeCycle().catch((err) => logger.error(`[squeeze] Auto error: ${err.message}`));
     }, 30_000);
     logger.info(`[squeeze] Dijadwalkan dalam 30 detik (setelah ${everyN} screener cycle)`);
@@ -603,7 +627,9 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
           }
         }
 
-        notify(lines.join('\n'));
+        // BUG-H1 FIX: tambah await agar error Telegram tertangkap oleh catch di bawah.
+        // Sebelumnya: fire-and-forget → Promise rejection tidak masuk catch → error tertelan diam.
+        await notify(lines.join('\n'));
       } catch (err) {
         logger.warn(`[daily] Gagal kirim laporan Telegram: ${err.message}`);
       }
@@ -666,6 +692,8 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
    */
   function stop() {
     if (appState.syncInterval) clearInterval(appState.syncInterval);
+    // BUG-L3 FIX: cancel pending squeeze setTimeout agar tidak fire setelah scheduler mati
+    if (_squeezeTimer) { clearTimeout(_squeezeTimer); _squeezeTimer = null; }
     priceStream.stopAll();
     for (const task of _cronTasks) {
       try { task.stop(); } catch { /* ignore */ }

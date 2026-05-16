@@ -54,8 +54,11 @@ function calcFeeAdjustedPnl(entryPrice, exitPrice, amountCoin, amountIDR, buyTyp
   if (!isFinite(entryPrice) || !isFinite(exitPrice) || !isFinite(amountCoin) || !isFinite(amountIDR)) {
     return { pnlIDR: 0, pnlPercent: 0 };
   }
-  // Biaya beli sudah dikeluarkan saat entry, jadi total modal = amountIDR * (1 + buyFee)
-  const totalCost = amountIDR * (1 + RATES.buy[buyType]);
+  // BUG-H2 FIX: amountIDR = IDR yang benar-benar keluar dari dompet (sudah termasuk biaya beli
+  // karena exchange memotong fee dari koin yang diterima, bukan dari IDR).
+  // Sebelumnya: amountIDR * (1 + buyFee) → dobel-hitung fee → cost basis membengkak ~0.21%
+  // → semua PnL tampak lebih rendah dari kenyataan (break-even menunjukkan -0.84% bukan -0.63%).
+  const totalCost = amountIDR;
   if (!totalCost) return { pnlIDR: 0, pnlPercent: 0 };
   // Hasil jual bersih setelah potong biaya jual
   const netProceeds = exitPrice * amountCoin * (1 - RATES.sell[sellType]);

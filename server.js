@@ -182,7 +182,7 @@ if (WEB_PASSWORD && WEB_PASSWORD !== 'ganti_password_ini') {
     }
     next();
   });
-  logger.info('[server] Web UI dilindungi password');
+  // Status auth tampil di banner box | log hanya untuk no-password warning
 } else {
   logger.warn('[server] [!] WEB_PASSWORD tidak diset | web UI dapat diakses tanpa autentikasi');
 }
@@ -288,11 +288,16 @@ server.listen(PORT, HOST, async () => {
       logger.warn(`[startup] Checks gagal (non-fatal): ${err.message}`);
     });
 
+    // Jalankan scheduler lebih dulu agar semua startup log (session locks,
+    // knowledge stats, DRY-RUN warning) tampil SEBELUM banner box.
+    await startBotScheduler();
+
     // Title dinamis sesuai mode aktif:
     //   Web UI            (cuma server, no bot scheduler)
     //   Web + Bot         (server + bot scheduler aktif)
     const bannerTitle = hasBot ? 'Web + Bot' : 'Web UI';
 
+    // Banner tampil paling akhir → merangkum semua status setelah startup selesai
     printBanner(bannerTitle, [
       ['URL',       pubUrl,   C.bold + C.white],
       ['Mode',      isDryRun ? `${C.yellow}DRY-RUN${C.reset}  (simulasi)` : `${C.green}LIVE TRADING${C.reset}`],
@@ -305,7 +310,6 @@ server.listen(PORT, HOST, async () => {
     ]);
 
     printCliShortcuts();
-    await startBotScheduler();
     startServerRepl();
   } catch (err) {
     logger.error(`[server] Startup gagal: ${err.message}`);
