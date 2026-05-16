@@ -1,7 +1,14 @@
+const fs   = require('fs');
+const path = require('path');
 const { Telegraf } = require('telegraf');
-const { telegramConfig, isDryRun } = require('../config');
+const { telegramConfig, isDryRun, getConfig, updateConfig, getActiveProfile, VALID_PROFILES } = require('../config');
 const { runAgent } = require('../agent');
-const { getPositions } = require('../state');
+const {
+  getPositions,
+  getDailyLoss, isDailyLossLimitHit,
+  getStoplossGuardStatus,
+  isEquityCurveDown, getEquityCurveStatus, getTotalEquity,
+} = require('../state');
 const { getStats } = require('../lessons');
 const { getBalance } = require('../tools/exchange');
 const { executeTool } = require('../tools/executor');
@@ -90,20 +97,27 @@ async function handleCommand(chatId, text) {
         '*APEX Trading Bot*',
         '',
         '*Informasi:*',
-        '`/status` | Posisi aktif + day stats + pause info',
+        '`/status` | Posisi aktif + day stats + pause',
         '`/balance` | Saldo IDR & koin',
-        '`/stats` | Statistik trading (WR, P&L)',
+        '`/stats` | Win rate, P&L total',
         '`/history` | 10 trade terakhir',
-        '`/market` | Market Health + pause history',
+        '`/market` | Market health score',
+        '`/circuit` | Status circuit breaker',
+        '`/cooldown` | Pair yang masih cooldown',
+        '`/config` | Setting aktif + profil',
+        '`/log [N]` | N baris log terakhir (default 20)',
         '',
         '*Kontrol Bot:*',
-        '`/pause` | Pause bot',
+        '`/pause` | Pause screener',
         '`/resume` | Lanjutkan bot',
         '`/screen` | Screener manual',
         '`/manage` | Manager manual',
-        '`/stop PAIR` | Paksa jual (misal: `/stop DOGE/IDR`)',
+        '`/squeeze` | BB Squeeze scan manual',
+        '`/stop PAIR` | Jual satu posisi',
+        '`/stopall` | Jual semua posisi (emergency)',
+        '`/profile NAMA` | Ganti profil: balanced stabil agresif dryrun',
         '',
-        'Atau ketik pesan bebas untuk tanya ke AI.',
+        '_Ketik pesan bebas untuk tanya ke AI._',
       ].join('\n'));
     }
 
@@ -306,6 +320,175 @@ async function handleCommand(chatId, text) {
         return `${pnlSign}${formatPercent(t.pnlPercent || 0)}${pnlIdr} *${t.pair}* [${reason}] ${date}`;
       });
       return send('*10 Trade Terakhir:*\n' + lines.join('\n'));
+    }
+
+    // /stopall | jual semua posisi aktif (emergency)
+    if (text === '/stopall') {
+      const active = getPositions().filter((p) => p.status === 'active');
+      if (!active.length) return send('Tidak ada posisi aktif.');
+      send(`⚠️ Menjual *${active.length}* posisi...`);
+      const results = [];
+      for (const pos of active) {
+        const r = await executeTool('place_sell_order', { pair: pos.pair, reason: 'MANUAL_STOP' }, 'TELEGRAM');
+        const ok = typeof r !== 'string' || !r.startsWith('DITOLAK:');
+        results.push(`${ok ? '✅' : '❌'} *${pos.pair}*: ${ok ? 'terjual' : r.replace('DITOLAK: ', '')}`);
+      }
+      return send(results.join('\n'));
+    }
+
+    // /circuit | status semua circuit breaker
+    if (text === '/circuit') {
+      const config = getConfig();
+      const lines = ['*Circuit Breaker Status*', ''];
+
+      // Daily loss
+      const dailyLoss  = getDailyLoss();
+      const dailyLimit = config.dailyLossLimitIDR || 0;
+      const dailyHit   = isDailyLossLimitHit(dailyLimit);
+      const dailySign  = dailyLoss >= 0 ? '+' : '';
+      lines.push(`${dailyHit ? '🚨' : '✅'} *Daily Loss:* ${dailySign}${formatIDR(dailyLoss)} / limit ${formatIDR(dailyLimit)}${dailyLimit <= 0 ? ' (disabled)' : ''}`);
+
+      // Stoploss guard
+      const sg = getStoplossGuardStatus(config.stoplossGuardMaxHits ?? 3, config.stoplossGuardWindowHours || 1);
+      lines.push(`${sg.active ? '🚨' : '✅'} *SL Guard:* ${sg.hits}/${sg.maxHits} SL dalam ${sg.windowHours}j terakhir`);
+
+      // Equity curve
+      const ecLimit = config.equityCurveDrawdownLimit || 0;
+      if (ecLimit > 0) {
+        try {
+          const bal   = await getBalance();
+          const peak  = getEquityCurveStatus().peak;
+          const eq    = getTotalEquity(bal.idr);
+          const dd    = peak > 0 ? ((peak - eq) / peak * 100).toFixed(1) : '0.0';
+          const ecHit = isEquityCurveDown(bal.idr, ecLimit);
+          lines.push(`${ecHit ? '🚨' : '✅'} *Equity Curve:* drawdown ${dd}% / limit ${(ecLimit * 100).toFixed(0)}% (peak ${formatIDR(peak)})`);
+        } catch { lines.push(`⚠️ *Equity Curve:* gagal cek saldo`); }
+      } else {
+        lines.push(`⬜ *Equity Curve:* disabled`);
+      }
+
+      // Market pause
+      try {
+        const hpPath = path.join(__dirname, '..', 'data', 'market-health-pauses.json');
+        if (fs.existsSync(hpPath)) {
+          const hp = JSON.parse(fs.readFileSync(hpPath, 'utf8'));
+          if (hp.current) {
+            const dur = Math.round((Date.now() - new Date(hp.current.startedAt).getTime()) / 60000);
+            lines.push(`🚨 *Market Health:* pause aktif ${dur} menit`);
+          } else {
+            lines.push(`✅ *Market Health:* normal`);
+          }
+        }
+      } catch { /* non-fatal */ }
+
+      // Bot pause
+      const botPaused = _sharedAppState?.paused;
+      lines.push(`${botPaused ? '⏸' : '✅'} *Bot Pause:* ${botPaused ? 'aktif (manual)' : 'tidak aktif'}`);
+
+      return send(lines.join('\n'));
+    }
+
+    // /cooldown | pair yang masih dalam cooldown
+    if (text === '/cooldown') {
+      try {
+        const statePath = path.join(__dirname, '..', 'data', 'state.json');
+        const raw       = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+        const cooldowns = raw.cooldowns || {};
+        const now       = Date.now();
+        const active    = Object.entries(cooldowns)
+          .filter(([, until]) => new Date(until).getTime() > now)
+          .map(([pair, until]) => {
+            const remMin = Math.ceil((new Date(until).getTime() - now) / 60000);
+            const h = Math.floor(remMin / 60);
+            const m = remMin % 60;
+            return `• *${pair}*: ${h > 0 ? `${h}j ` : ''}${m}m lagi`;
+          });
+        if (!active.length) return send('Tidak ada pair dalam cooldown saat ini.');
+        return send(`*Cooldown Aktif (${active.length} pair):*\n${active.join('\n')}`);
+      } catch (err) {
+        return send(`❌ Gagal baca cooldown: ${err.message}`);
+      }
+    }
+
+    // /config | tampilkan setting aktif yang penting
+    if (text === '/config') {
+      const cfg     = getConfig();
+      const profile = getActiveProfile();
+      const ladder  = Array.isArray(cfg.tpLadder) && cfg.tpLadder.length
+        ? cfg.tpLadder.map((t, i) => `  T${i + 1}: +${(t.roi * 100).toFixed(0)}% → jual ${(t.fraction * 100).toFixed(0)}%`).join('\n')
+        : '  disabled';
+      return send([
+        `*Config Aktif* | Profil: \`${profile}\`${isDryRun ? ' | DRY-RUN' : ''}`,
+        '',
+        `*Risk:* max ${cfg.maxPositions} posisi | modal maks ${formatIDR(cfg.maxDeploymentIDR)}`,
+        `*SL/TP:* ${formatPercent(cfg.stopLoss)} / ${formatPercent(cfg.takeProfit)}`,
+        `*Breakeven:* trigger ${formatPercent(cfg.breakevenTrigger)}`,
+        `*Trailing TP:* trigger ${formatPercent(cfg.trailingTpTrigger)} | mundur ${formatPercent(cfg.trailingTpRetracement)}`,
+        `*Max Hold:* ${cfg.maxHoldDurationHours}j`,
+        `*TP Ladder:*\n${ladder}`,
+        '',
+        `*Circuit Breaker:* daily loss ${formatIDR(cfg.dailyLossLimitIDR)} | SL guard ${cfg.stoplossGuardMaxHits}× per ${cfg.stoplossGuardWindowHours}j`,
+        `*Cooldown:* SL ${cfg.cooldownAfterSlMinutes}m | TP ${cfg.cooldownAfterTpMinutes}m`,
+        `*Screener:* setiap ${cfg.screenerIntervalMinutes}m | min score ${cfg.minEntryScore} | vol min ${formatIDR(cfg.minVolume24hIDR)}`,
+        `*Exit mode:* ${cfg.exitStrategyMode}`,
+      ].join('\n'));
+    }
+
+    // /profile NAMA | ganti trading profile
+    if (text.startsWith('/profile')) {
+      const name = text.replace('/profile', '').trim().toLowerCase();
+      if (!name) {
+        const current = getActiveProfile();
+        return send(`*Profil aktif:* \`${current}\`\nPilihan: ${VALID_PROFILES.map((p) => `\`${p}\``).join(' ')}`);
+      }
+      try {
+        updateConfig('activeProfile', name);
+        return send(`✅ Profil diganti ke *${name}*. Ketik /config untuk lihat setting aktif.`);
+      } catch (err) {
+        return send(`❌ ${err.message}`);
+      }
+    }
+
+    // /squeeze | BB Squeeze scan manual
+    if (text === '/squeeze') {
+      send('🔍 Menjalankan BB Squeeze scan...');
+      try {
+        const { scanBBSqueeze, formatSqueezeForTelegram } = require('../tools/squeeze');
+        const cfg     = getConfig();
+        const results = await scanBBSqueeze({ timeframe: '1h', bbwThreshold: 0.04 });
+        const msg     = formatSqueezeForTelegram(results, { timeframe: '1h', bbwThreshold: 0.04 });
+        return send(msg || `Tidak ada pair dalam squeeze saat ini (dari ${results.length || 0} eligible).`);
+      } catch (err) {
+        return send(`❌ Squeeze scan gagal: ${err.message}`);
+      }
+    }
+
+    // /log [N] | N baris log terakhir dari file
+    if (text.startsWith('/log')) {
+      const nArg = parseInt(text.replace('/log', '').trim(), 10);
+      const n    = (!isNaN(nArg) && nArg > 0 && nArg <= 50) ? nArg : 20;
+      try {
+        const logPath = path.join(__dirname, '..', 'logs', 'apex.log');
+        if (!fs.existsSync(logPath)) return send('File log tidak ditemukan.');
+        // Baca akhir file (maks 80KB agar cepat)
+        const stat   = fs.statSync(logPath);
+        const readSz = Math.min(stat.size, 80_000);
+        const buf    = Buffer.alloc(readSz);
+        const fd     = fs.openSync(logPath, 'r');
+        fs.readSync(fd, buf, 0, readSz, stat.size - readSz);
+        fs.closeSync(fd);
+        const lines = buf.toString('utf8')
+          .split('\n')
+          .filter(Boolean)
+          .map((l) => {
+            try { const j = JSON.parse(l); return `[${(j.timestamp || '').slice(11, 19)}] ${j.level}: ${j.message}`; }
+            catch { return l; }
+          });
+        const tail = lines.slice(-n).join('\n');
+        return send(`*Log terakhir (${n} baris):*\n\`\`\`\n${tail.slice(0, 3500)}\n\`\`\``);
+      } catch (err) {
+        return send(`❌ Gagal baca log: ${err.message}`);
+      }
     }
 
     // Free-text → GENERAL agent
