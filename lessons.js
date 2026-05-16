@@ -249,7 +249,13 @@ function resolveSignalOutcomeInData(data, positionId, won) {
  *   2. RSI range yang paling profitabel → buat lesson otomatis
  *   3. Order type yang lebih baik (limit vs market)
  */
-function analyzeEntryPatterns(data) {
+/**
+ * @param {object} data
+ * @param {object} [opts]
+ * @param {boolean} [opts.skipConfigWrite=false] - BUG-15 FIX: bila true, skip updateConfig
+ *   agar data simulasi (learnFromBacktest) tidak mencemari konfigurasi live (noEntryHoursWIB).
+ */
+function analyzeEntryPatterns(data, { skipConfigWrite = false } = {}) {
   // Kumpulkan trade yang punya indicatorSnapshot (trade baru post-implementasi)
   const history = (data.tradeHistory || []).filter((t) => t.indicatorSnapshot);
   if (history.length < 10) return; // tidak cukup data
@@ -288,7 +294,8 @@ function analyzeEntryPatterns(data) {
     let newHours = [...new Set([...existing, ...badHours])].filter((h) => !goodHours.includes(h)).sort((a, b) => a - b);
 
     if (JSON.stringify(newHours) !== JSON.stringify(existing)) {
-      updateConfig('noEntryHoursWIB', newHours);
+      // BUG-15 FIX: skip config write jika dipanggil dari learnFromBacktest (data simulasi)
+      if (!skipConfigWrite) updateConfig('noEntryHoursWIB', newHours);
       const addedHours   = badHours.filter((h) => !existing.includes(h));
       const removedHours = goodHours.filter((h) => existing.includes(h));
       if (addedHours.length) {
@@ -428,6 +435,9 @@ function addLessonToData(data, { content, role, pinned }) {
     useCount: 0,
     auto: true,
   });
+  // BUG-10 FIX: batasi ukuran lessons agar tidak tumbuh tanpa batas.
+  // Pertahankan 200 lesson terbaru; pinned lesson lebih tahan karena biasanya sedikit.
+  if (data.lessons.length > 200) data.lessons.splice(200);
 }
 
 // ─── Adaptive Threshold Evolution ────────────────────────────────────────────
@@ -915,9 +925,11 @@ function learnFromBacktest(btTrades, { pair, stats }) {
     }));
 
   // Jalankan analyzeEntryPatterns atas data simulasi saja (tidak campur tradeHistory)
+  // BUG-15 FIX: skipConfigWrite=true agar noEntryHoursWIB tidak ditulis ke user-config.json
+  // berdasarkan data simulasi. Sebelumnya: simulasi bisa block jam entry live secara permanen.
   const origHistory  = data.tradeHistory;
   data.tradeHistory  = simulatedHistory;
-  try { analyzeEntryPatterns(data); } catch (err) { logger.warn(`[lessons] learnFromBacktest analyzeEntryPatterns: ${err.message}`); }
+  try { analyzeEntryPatterns(data, { skipConfigWrite: true }); } catch (err) { logger.warn(`[lessons] learnFromBacktest analyzeEntryPatterns: ${err.message}`); }
   data.tradeHistory  = origHistory;
 
   // 3. Auto-lesson ringkasan backtest

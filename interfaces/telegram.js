@@ -15,6 +15,10 @@ const { executeTool } = require('../tools/executor');
 const { formatIDR, formatPercent } = require('../utils/number');
 const logger = require('../utils/logger');
 
+// BUG-T1 FIX: escape karakter Markdown v1 pada nilai dinamis (pair, strategy, dsb.)
+// agar underscore dalam nama strategi (RULE_ENGINE) tidak memicu italic secara tidak sengaja.
+function escMd(s) { return String(s || '').replace(/([_*`[])/g, '\\$1'); }
+
 let bot = null;
 let _sharedAppState = null;
 
@@ -170,7 +174,8 @@ async function handleCommand(chatId, text) {
         const pnlSign = p.pnlPercent >= 0 ? '+' : '';
         const cat = getCategory(p.pair);
         const catTag = cat ? ` · 🏷 ${cat}` : '';
-        return `*${p.pair}* [${p.strategy}]${catTag}\nEntry: ${formatIDR(p.entryPrice)} | P&L: ${pnlSign}${formatPercent(p.pnlPercent)}\nSL: ${formatPercent(p.stopLoss)} | TP: ${formatPercent(p.takeProfit)}`;
+        // BUG-T1 FIX: escMd() hindari underscore dalam strategy (RULE_ENGINE) memicu italic
+        return `*${escMd(p.pair)}* [${escMd(p.strategy)}]${catTag}\nEntry: ${formatIDR(p.entryPrice)} | P&L: ${pnlSign}${formatPercent(p.pnlPercent)}\nSL: ${formatPercent(p.stopLoss)} | TP: ${formatPercent(p.takeProfit)}`;
       });
 
       const parts = [lines.join('\n\n')];
@@ -182,9 +187,15 @@ async function handleCommand(chatId, text) {
     if (text === '/balance') {
       send('⏳ Mengambil saldo...');
       const bal = await getBalance();
+      // BUG-T3 FIX: format jumlah koin dengan presisi wajar, bukan raw float
       const coinLines = Object.entries(bal.coins || {})
         .filter(([, v]) => v.available > 0)
-        .map(([k, v]) => `  ${k}: ${v.available}`);
+        .map(([k, v]) => {
+          const amt = typeof v.available === 'number'
+            ? v.available >= 1 ? v.available.toFixed(4) : v.available.toPrecision(6)
+            : v.available;
+          return `  ${k}: ${amt}`;
+        });
       return send([`IDR: *${formatIDR(bal.idr)}*`, ...coinLines].join('\n'));
     }
 

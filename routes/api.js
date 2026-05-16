@@ -303,7 +303,8 @@ router.post('/config', (req, res) => {
 router.get('/ticker/:pair', async (req, res) => {
   try {
     const { getTicker, getOrderBook } = require('../tools/exchange');
-    const pair = req.params.pair.replace('-', '/');
+    // BUG-A6 FIX: replace('-','/') hanya replace kemunculan pertama. Pakai regex global.
+    const pair = req.params.pair.replace(/-/g, '/');
     const [ticker, ob] = await Promise.all([getTicker(pair), getOrderBook(pair)]);
     res.json({ ok: true, data: { ...ticker, spread: ob.spread } });
   } catch (err) {
@@ -314,7 +315,8 @@ router.get('/ticker/:pair', async (req, res) => {
 router.get('/chart/:pair', async (req, res) => {
   try {
     const { getIndicators } = require('../tools/indicators');
-    const pair = req.params.pair.replace('-', '/');
+    // BUG-A6 FIX: regex global replace
+    const pair = req.params.pair.replace(/-/g, '/');
     const timeframe = req.query.tf || '1h';
     const ind = await getIndicators(pair, timeframe);
     res.json({ ok: true, data: ind });
@@ -373,6 +375,10 @@ router.post('/manage', async (req, res) => {
 });
 
 router.post('/ask', async (req, res) => {
+  // BUG-A5 FIX: req.body bisa undefined jika request tanpa Content-Type: application/json
+  if (!req.body || typeof req.body !== 'object') {
+    return res.status(400).json({ ok: false, error: 'Body request kosong atau bukan JSON' });
+  }
   const { message } = req.body;
   if (!message) return res.json({ ok: false, error: 'message wajib diisi' });
   try {
@@ -423,6 +429,11 @@ router.post('/sell', async (req, res) => {
       pair,
       reason: reason || 'MANUAL_WEB',
     }, 'GENERAL');
+    // BUG-A3 FIX: executeTool mengembalikan string 'DITOLAK: ...' saat validasi gagal — bukan throw.
+    // Sebelumnya: { ok: true, result: 'DITOLAK: ...' } diterima client sebagai sukses.
+    if (typeof result === 'string' && result.startsWith('DITOLAK:')) {
+      return res.json({ ok: false, error: result });
+    }
     broadcast({ type: 'trade', action: 'sell', pair, result });
     res.json({ ok: true, result });
   } catch (err) {
@@ -444,8 +455,12 @@ router.get('/grids', (req, res) => {
 });
 
 router.post('/grids', async (req, res) => {
+  // BUG-A1 FIX: validasi input sebelum pass ke executeTool
+  const { pair, total_capital_idr, grid_count, lower_price, upper_price, reasoning } = req.body || {};
+  if (!pair || typeof pair !== 'string') return res.json({ ok: false, error: 'pair wajib diisi (string)' });
+  if (!total_capital_idr || Number(total_capital_idr) <= 0) return res.json({ ok: false, error: 'total_capital_idr harus angka positif' });
+  if (!reasoning) return res.json({ ok: false, error: 'reasoning wajib diisi' });
   try {
-    const { pair, total_capital_idr, grid_count, lower_price, upper_price, reasoning } = req.body;
     const result = await executeTool('setup_grid', { pair, total_capital_idr, grid_count, lower_price, upper_price, reasoning }, 'GENERAL');
     // executeTool mengembalikan string 'DITOLAK: ...' untuk validasi gagal | bukan throw
     if (typeof result === 'string' && result.startsWith('DITOLAK:')) {
@@ -488,7 +503,7 @@ router.post('/backtest', async (req, res) => {
   try {
     const { runBacktest } = require('../tools/backtest');
     const result = await runBacktest({
-      pair      : pair.replace('-', '/'),
+      pair      : pair.replace(/-/g, '/'), // BUG-A6 FIX: regex global
       days      : parsedDays,
       tf        : parsedTf,
       stopLoss  : sl != null ? sl / 100 : undefined,

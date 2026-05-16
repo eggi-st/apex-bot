@@ -160,6 +160,10 @@ function connectWebSocket() {
     state.wsReady = false;
     setWsIndicator(false);
     updateConnectionBanner();
+    // BUG-F13 FIX: reset busy flags saat WS putus agar tombol tidak stuck disabled selamanya.
+    // agent_done/agent_error tidak akan datang jika koneksi terputus saat agent masih jalan.
+    if (_screenerBusy) { _screenerBusy = false; logLine('warn', 'Screener flag direset (WS putus)'); }
+    if (_managerBusy)  { _managerBusy  = false; logLine('warn', 'Manager flag direset (WS putus)'); }
     logLine('warn', `WebSocket terputus, reconnect dalam ${_wsReconnectDelay / 1000}s...`);
     setTimeout(connectWebSocket, _wsReconnectDelay);
     _wsReconnectDelay = Math.min(_wsReconnectDelay * 2, 60000);
@@ -785,7 +789,8 @@ function renderPositionMini(p) {
       <div class="pm-row3">
         <span class="pm-prices">${formatIDR(p.entryPrice)} <span class="pm-arrow">→</span> ${formatIDR(current)}</span>
         <span class="pm-hold" data-entry-time="${entryTime}">${holdInit}</span>
-        <span class="pm-pnl-idr ${pnlIdrCls}">${pnlIdr}</span>
+        <!-- BUG-F12 FIX: tambah id agar WebSocket position_update bisa update IDR P&L di compact-view -->
+        <span id="mini-pnlidr-${pairId}" class="pm-pnl-idr ${pnlIdrCls}">${pnlIdr}</span>
       </div>
     </div>`;
 }
@@ -1192,6 +1197,15 @@ function updatePositionCard(pos) {
     miniPnl.textContent = `${pnl >= 0 ? '+' : ''}${pct(pnl)}`;
     miniPnl.className = `pm-pnl ${pnl >= 0 ? 'pnl-positive' : 'pnl-negative'}`;
   }
+  // BUG-F12 FIX: update IDR P&L di compact-view (pm-pnl-idr) yang sebelumnya tidak di-update
+  // oleh position_update WebSocket — tampil stale antara 15-second refreshPositionPrices intervals.
+  const miniPnlIdr = document.getElementById(`mini-pnlidr-${key}`);
+  if (miniPnlIdr) {
+    const pnl = pos.pnlPercent || 0;
+    const pnlSign = pnl >= 0 ? '+' : '';
+    miniPnlIdr.textContent = `${pnlSign}${formatIDR(pos.pnlIDR || 0)}`;
+    miniPnlIdr.className = `pm-pnl-idr ${pnl >= 0 ? 'pnl-positive' : 'pnl-negative'}`;
+  }
 }
 
 async function refreshPositionPrices() {
@@ -1206,10 +1220,17 @@ async function loadTicker() {
   const tf = document.getElementById('tf-select').value;
   document.getElementById('ticker-input').value = pair;
 
-  const [tickerRes, indRes] = await Promise.all([
-    api(`/ticker/${pair.replace('/', '-')}`),
-    api(`/chart/${pair.replace('/', '-')}?tf=${tf}`),
-  ]);
+  // BUG-F1 FIX: tambah error handling agar ticker tidak diam saat network error
+  let tickerRes, indRes;
+  try {
+    [tickerRes, indRes] = await Promise.all([
+      api(`/ticker/${pair.replace('/', '-')}`),
+      api(`/chart/${pair.replace('/', '-')}?tf=${tf}`),
+    ]);
+  } catch (err) {
+    document.getElementById('ticker-result').innerHTML = `<span class="text-red-400">Gagal memuat data: ${err.message}</span>`;
+    return;
+  }
 
   const tickerEl = document.getElementById('ticker-result');
   if (tickerRes.ok) {
@@ -1395,7 +1416,10 @@ function renderCandidateCard(p) {
 async function loadPairs() {
   const el = document.getElementById('pairs-list');
   el.innerHTML = '<span class="text-gray-500 text-sm">Scanning pasar...</span>';
-  const res = await api('/pairs');
+  // BUG-F2 FIX: tambah error handling agar spinner tidak stuck selamanya
+  let res;
+  try { res = await api('/pairs'); }
+  catch (err) { el.innerHTML = `<span class="text-red-400">Gagal memuat pair: ${err.message}</span>`; return; }
   if (!res.ok || !res.data.length) {
     el.innerHTML = '<span class="text-gray-600">Tidak ada pair yang memenuhi kriteria saat ini.</span>';
     return;
@@ -2504,7 +2528,14 @@ document.addEventListener('keydown', (e) => {
 
 // ─── Lessons ──────────────────────────────────────────────────────────────────
 async function loadLessons() {
-  const [lessonsRes, statusRes, statsRes] = await Promise.all([api('/lessons'), api('/status'), api('/stats')]);
+  // BUG-F3 FIX: tambah error handling agar halaman tidak stuck "Memuat..." saat network error
+  let lessonsRes, statusRes, statsRes;
+  try {
+    [lessonsRes, statusRes, statsRes] = await Promise.all([api('/lessons'), api('/status'), api('/stats')]);
+  } catch (err) {
+    document.getElementById('lessons-list').innerHTML = `<span class="text-red-400">Gagal memuat: ${err.message}</span>`;
+    return;
+  }
 
   // Signal weights | fetch langsung dari stats (sudah ada di lessons endpoint)
   const weightsEl = document.getElementById('signal-weights');
@@ -2575,7 +2606,10 @@ function renderLessonRow(l) {
 async function loadGrids() {
   const el = document.getElementById('grids-list');
   el.innerHTML = '<span class="text-gray-500">Memuat...</span>';
-  const res = await api('/grids');
+  // BUG-F4 FIX: tambah error handling agar tidak diam saat network error
+  let res;
+  try { res = await api('/grids'); }
+  catch (err) { el.innerHTML = `<span class="text-red-400">Gagal memuat grid: ${err.message}</span>`; return; }
   if (!res.ok || !res.data?.length) {
     el.innerHTML = '<span class="text-gray-600">Tidak ada grid aktif. Klik "+ Setup Grid" untuk mulai.</span>';
     return;
@@ -2682,7 +2716,9 @@ const pnlCalState = {
 };
 
 async function loadPnlCalendar() {
-  const [res, histRes] = await Promise.all([api('/pnl-calendar'), api('/trade-history')]);
+  // BUG-F21 FIX: limit default 20 tidak cukup untuk day-detail modal.
+  // Minta lebih banyak agar semua hari di kalender punya data lengkap.
+  const [res, histRes] = await Promise.all([api('/pnl-calendar'), api('/trade-history?limit=500')]);
   if (!res.ok) return;
 
   pnlCalState.data = {};
