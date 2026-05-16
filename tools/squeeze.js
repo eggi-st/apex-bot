@@ -83,6 +83,7 @@ async function _getEligiblePairs() {
   if (!tickers) return [];
 
   const eligible = [];
+  let fallbackCount = 0;
 
   for (const [key, t] of Object.entries(tickers)) {
     if (!key.endsWith('_idr')) continue;
@@ -100,7 +101,8 @@ async function _getEligiblePairs() {
     if (volume <= 0) continue;
 
     // Cek kategori → tentukan threshold volume yang berlaku
-    const { category } = getCategoryWithMeta(pair);
+    const { category, source } = getCategoryWithMeta(pair);
+    if (source === 'fallback') fallbackCount++;
     const minVol = VOL_THRESHOLD[category] ?? VOL_THRESHOLD.mid_cap;
 
     if (volume < minVol) continue;
@@ -110,6 +112,10 @@ async function _getEligiblePairs() {
 
   // Sort volume desc agar pair paling liquid diprioritaskan
   eligible.sort((a, b) => b.volume - a.volume);
+
+  if (fallbackCount > 0) {
+    logger.debug(`[category] ${fallbackCount} pair menggunakan fallback mid_cap (belum di-mapping). Cek data/unmapped-pairs.json.`);
+  }
 
   return eligible;
 }
