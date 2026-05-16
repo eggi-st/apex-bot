@@ -70,7 +70,7 @@ function _flushNewPairNotif() {
     const MAX_SYMBOLS = 60;
     const shown = symbols.slice(0, MAX_SYMBOLS).join(', ');
     const more  = symbols.length > MAX_SYMBOLS ? ` +${symbols.length - MAX_SYMBOLS} lagi` : '';
-    lines.push(`*${label}:* ${shown}${more}`);
+    lines.push(`*${label} (/IDR):* ${shown}${more}`);
   }
   lines.push(`_Edit \`data/pair-categories.json\` untuk override._`);
 
