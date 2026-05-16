@@ -25,6 +25,74 @@ function _canAlert(key, cooldownMs = 3600000) {
   return true;
 }
 
+/**
+ * Poll limit buy order hingga fill, atau cancel + resubmit market setelah timeout.
+ *
+ * Dipanggil ketika placeBuyOrder (limit) return amountCoin=0, artinya order masuk
+ * ke orderbook tapi belum terisi saat API merespons.
+ *
+ * Flow:
+ *   Poll getOpenOrders tiap 1 detik (max timeoutMs).
+ *   Order hilang dari open orders → filled → ambil fill dari getOrderHistory.
+ *   Timeout → cancel → resubmit market order.
+ *   Cancel gagal karena race condition fill → periksa history sekali lagi.
+ *
+ * @returns {object} order object dengan shape kompatibel placeBuyOrder
+ */
+async function _waitForLimitOrderFill(pair, orderId, amountIDR, limitPrice, timeoutMs = 10_000) {
+  const POLL_INTERVAL = 1_000;
+  const maxAttempts   = Math.floor(timeoutMs / POLL_INTERVAL);
+
+  logger.info(`[executor] Limit order ${orderId} belum fill | polling ${maxAttempts}x maks...`);
+
+  const _getFilledFromHistory = async () => {
+    const history = await exchange.getOrderHistory(pair, 20);
+    const entry   = history.find((o) => String(o.orderId) === String(orderId));
+    if (!entry || !(entry.price > 0) || !(entry.amount > 0)) return null;
+    const filledIDR  = entry.amount - (entry.remainAmount || 0);
+    const amountCoin = filledIDR / entry.price; // approx; fee sudah di-charge dari coin received
+    return { orderId: entry.orderId, pair, type: 'buy', price: entry.price, amountIDR: filledIDR, amountCoin };
+  };
+
+  for (let i = 0; i < maxAttempts; i++) {
+    await new Promise((r) => setTimeout(r, POLL_INTERVAL));
+    try {
+      const openOrders = await exchange.getOpenOrders(pair);
+      const stillOpen  = openOrders.some((o) => String(o.orderId) === String(orderId));
+      if (!stillOpen) {
+        logger.info(`[executor] Limit order ${orderId} tidak lagi di open orders (attempt ${i + 1}) | ambil fill dari history`);
+        const filled = await _getFilledFromHistory();
+        if (filled) return filled;
+        // Hilang dari open orders tapi tidak ada di history → race condition, coba market
+        logger.warn(`[executor] Order ${orderId} tidak ditemukan di history | resubmit market`);
+        break;
+      }
+      logger.debug(`[executor] Limit order ${orderId} masih open (${i + 1}/${maxAttempts})`);
+    } catch (pollErr) {
+      logger.warn(`[executor] Poll order ${orderId} error: ${pollErr.message}`);
+    }
+  }
+
+  // Timeout atau tidak ditemukan di history → cancel + market order
+  logger.warn(`[executor] Limit order ${orderId} tidak fill dalam ${timeoutMs / 1000}s | mencoba cancel`);
+  try {
+    await exchange.cancelOrder(pair, orderId, 'buy');
+    logger.info(`[executor] Order ${orderId} berhasil di-cancel | resubmit market`);
+  } catch (cancelErr) {
+    // Cancel gagal: mungkin order fill tepat saat kita cancel
+    logger.warn(`[executor] Cancel order ${orderId} gagal: ${cancelErr.message} | periksa history sekali lagi`);
+    const raceCheck = await _getFilledFromHistory().catch(() => null);
+    if (raceCheck) {
+      logger.info(`[executor] Order ${orderId} ternyata fill saat cancel | pakai data history`);
+      return raceCheck;
+    }
+    throw new Error(`Order ${orderId} tidak terisi & gagal di-cancel (${cancelErr.message}). Cek posisi manual di Indodax.`);
+  }
+
+  logger.info(`[executor] Resubmit ${pair} sebagai market order | modal Rp ${amountIDR}`);
+  return exchange.placeBuyOrder({ pair, amountIDR, orderType: 'market', limitPrice: null });
+}
+
 async function executeTool(name, args, role) {
   const config = getConfig();
 
@@ -217,6 +285,17 @@ async function executeTool(name, args, role) {
         state.unlockPair(args.pair);
         telegramNotify?.(`❌ BUY GAGAL: *${args.pair}*\nError: ${err.message}`);
         throw err;
+      }
+
+      // Jika limit order belum fill segera (amountCoin=0) → poll + fallback market
+      if (orderType === 'limit' && order.orderId && !(order.amountCoin > 0) && !order.dryRun) {
+        try {
+          order = await _waitForLimitOrderFill(args.pair, order.orderId, args.amount_idr, limitPrice);
+        } catch (waitErr) {
+          state.unlockPair(args.pair);
+          telegramNotify?.(`❌ BUY GAGAL: *${args.pair}*\n${waitErr.message}`);
+          return `GAGAL: ${waitErr.message}`;
+        }
       }
 
       // Gunakan harga dari order fill, lalu ticker (sudah di-fetch), lalu re-fetch jika null
