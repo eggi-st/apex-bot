@@ -183,7 +183,9 @@ router.get('/pnl-calendar', (req, res) => {
     for (const t of tradeHistory) {
       const dateRaw = t.closedAt || t.exitTime;
       if (!dateRaw) continue;
-      const day = dateRaw.slice(0, 10); // 'YYYY-MM-DD'
+      const ts = new Date(dateRaw).getTime();
+      if (!isFinite(ts)) continue;
+      const day = new Date(ts + 7 * 3600_000).toISOString().slice(0, 10); // WIB UTC+7
       if (!byDay[day]) byDay[day] = { pnlIDR: 0, trades: 0, wins: 0 };
       byDay[day].pnlIDR  += t.pnlIDR || 0;
       byDay[day].trades  += 1;

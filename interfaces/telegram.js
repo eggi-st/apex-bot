@@ -302,7 +302,7 @@ async function handleCommand(chatId, text) {
         const pnlSign  = (t.pnlPercent || 0) >= 0 ? '🟢 +' : '🔴 ';
         const reason   = reasonLabel[t.exitReason] || t.exitReason || '?';
         const pnlIdr   = t.pnlIDR != null ? ` (${t.pnlIDR >= 0 ? '+' : ''}${formatIDR(t.pnlIDR)})` : '';
-        const date     = t.closedAt ? new Date(t.closedAt).toLocaleDateString('id-ID', { day:'2-digit', month:'short' }) : '';
+        const date     = t.closedAt ? new Date(t.closedAt).toLocaleDateString('id-ID', { day:'2-digit', month:'short', timeZone: 'Asia/Jakarta' }) : '';
         return `${pnlSign}${formatPercent(t.pnlPercent || 0)}${pnlIdr} *${t.pair}* [${reason}] ${date}`;
       });
       return send('*10 Trade Terakhir:*\n' + lines.join('\n'));
