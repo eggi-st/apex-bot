@@ -754,6 +754,11 @@ async function executeTool(name, args, role) {
         return `DITOLAK: fraction harus antara 0 dan 1 (exclusive), nilai: ${fraction}`;
       }
       const coinToSell = pos.amountCoin * fraction;
+      // soldIDR harus dihitung di sini (sebelum partialClosePosition) karena
+      // partialClosePosition memodifikasi pos.amountIDR in-place. Setelah call itu,
+      // pos.amountIDR sudah berkurang sehingga pos.amountIDR * fraction menghasilkan
+      // nilai yang salah (fraction dari sisa, bukan fraction dari original).
+      const soldIDR = pos.amountIDR * fraction;
 
       let partialOrder;
       try {
@@ -801,7 +806,6 @@ async function executeTool(name, args, role) {
       // Sebelumnya: raw (exit-entry)*coin tanpa potong fee → realizedPnlIDR inflated → dailyLoss salah
       // → circuit breaker bisa salah tidak terpicu saat akumulasi rugi sudah lewat batas.
       // Partial sell selalu market order (line 612) → sellFeeType = taker.
-      const soldIDR = pos.amountIDR * fraction;
       const realized = calcFeeAdjustedPnl(
         pos.entryPrice,
         partialFill,
