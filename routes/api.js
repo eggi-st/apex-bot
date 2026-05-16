@@ -575,8 +575,8 @@ router.post('/lessons/repair', (req, res) => {
 // ─── Trading Profiles ─────────────────────────────────────────────────────────
 
 const _PROFILE_META = {
-  balanced: { label: 'Balanced',         desc: 'Default bot — semua pakai nilai standar config.js.',                                                                  warning: null },
-  stabil:   { label: 'Stabil Konsisten', desc: 'Filter ketat, circuit breaker sensitif, LLM konservatif. Cocok untuk modal kecil atau pasar sideways/bearish.',      warning: null },
+  balanced: { label: 'Default',           desc: 'Semua pakai nilai standar config.js. Cocok untuk kondisi pasar normal.',                                               warning: null },
+  stabil:   { label: 'Konservatif',      desc: 'Filter ketat, circuit breaker sensitif, LLM konservatif. Cocok untuk modal kecil atau pasar sideways/bearish.',      warning: null },
   dryrun:   { label: 'Dry Run / Test',   desc: 'Maksimalkan frekuensi trade simulasi agar Darwinian weights cepat belajar. Circuit breaker & cooldown dilonggarkan karena tidak ada uang nyata bergerak.', warning: 'Profile ini TIDAK otomatis aktifkan DRY_RUN. Wajib set DRY_RUN=true di .env untuk blokir order nyata ke Indodax.' },
   agresif:  { label: 'Agresif',          desc: 'TP Ladder nonaktif, trailing TP penuh, filter lebih longgar. Cocok untuk bull market kuat dan pengguna berpengalaman.', warning: 'Variance equity lebih tinggi — aktifkan saat pasar sedang uptrend kuat.' },
 };
@@ -605,9 +605,20 @@ const _PROFILE_KEY_LABELS = {
   maxHoldDurationHours:      'Maks Hold (jam)',
 };
 
+// Profile yang hanya boleh aktif saat DRY_RUN=true
+const _DRY_RUN_ONLY_PROFILES = new Set(['dryrun']);
+
 router.get('/profiles', (req, res) => {
   const defaults = getDefaults();
-  const active   = getActiveProfile();
+  let   active   = getActiveProfile();
+
+  // Auto-revert: jika profile yang aktif butuh DRY_RUN tapi bot sedang live, paksa ke balanced
+  if (_DRY_RUN_ONLY_PROFILES.has(active) && !isDryRun) {
+    try { updateConfig('activeProfile', 'balanced'); } catch { /* ignore */ }
+    active = 'balanced';
+    logger.warn('[profiles] activeProfile "dryrun" direset ke "balanced" — bot dalam mode live trading');
+  }
+
   const result   = {};
   for (const name of VALID_PROFILES) {
     const changes = Object.entries(PROFILES[name]).map(([key, to]) => ({
@@ -616,14 +627,21 @@ router.get('/profiles', (req, res) => {
       from:  defaults[key],
       to,
     }));
-    result[name] = { ...(_PROFILE_META[name] || { label: name, desc: '', warning: null }), changes };
+    result[name] = {
+      ...(_PROFILE_META[name] || { label: name, desc: '', warning: null }),
+      changes,
+      requiresDryRun: _DRY_RUN_ONLY_PROFILES.has(name),
+    };
   }
-  res.json({ ok: true, active, profiles: result });
+  res.json({ ok: true, active, dryRunMode: isDryRun, profiles: result });
 });
 
 router.post('/profiles/activate', (req, res) => {
   const { profile } = req.body || {};
   if (!profile) return res.json({ ok: false, error: 'Field "profile" wajib diisi' });
+  if (_DRY_RUN_ONLY_PROFILES.has(profile) && !isDryRun) {
+    return res.json({ ok: false, error: 'Profile "dryrun" hanya bisa diaktifkan saat DRY_RUN=true di .env. Bot sedang dalam mode live trading.' });
+  }
   try {
     updateConfig('activeProfile', profile);
     broadcast({ type: 'config_updated', key: 'activeProfile', value: profile });

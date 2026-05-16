@@ -1515,7 +1515,7 @@ async function loadProfileSection() {
 }
 
 function renderProfileSection(el, data) {
-  const { active, profiles } = data;
+  const { active, dryRunMode, profiles } = data;
 
   const ICONS   = { balanced: '⚖️', stabil: '🛡️', dryrun: '🧪', agresif: '🚀' };
   const COLORS  = {
@@ -1526,9 +1526,12 @@ function renderProfileSection(el, data) {
   };
 
   const cards = Object.entries(profiles).map(([name, p]) => {
-    const isActive = name === active;
+    const isActive  = name === active;
+    const isLocked  = p.requiresDryRun && !dryRunMode;
     const c = COLORS[name] || COLORS.balanced;
-    const borderCls = isActive ? c.border + ' border-2' : 'border border-gray-700';
+    const borderCls = isActive  ? c.border + ' border-2'
+                    : isLocked  ? 'border border-gray-700 opacity-50'
+                    :             'border border-gray-700';
 
     const changesHtml = p.changes.length === 0
       ? `<p class="text-xs text-gray-500 italic">Semua nilai pakai default.</p>`
@@ -1545,9 +1548,22 @@ function renderProfileSection(el, data) {
       ? `<div class="mt-2 text-xs text-orange-400 flex gap-1"><span>⚠️</span><span>${escHtml(p.warning)}</span></div>`
       : '';
 
+    const lockedHtml = isLocked
+      ? `<div class="mt-2 text-xs text-red-400 flex gap-1 items-center">
+           <span>🔒</span>
+           <span>Tidak tersedia di mode <strong>live trading</strong>. Aktifkan <code>DRY_RUN=true</code> di .env terlebih dahulu.</span>
+         </div>`
+      : '';
+
     const actionHtml = isActive
-      ? `<div class="mt-3 flex items-center gap-2">
+      ? `<div class="mt-3">
            <span class="text-xs font-semibold px-2 py-1 rounded ${c.badge}">✓ Aktif</span>
+         </div>`
+      : isLocked
+      ? `<div class="mt-3">
+           <button disabled class="text-xs px-3 py-1 rounded bg-gray-800 text-gray-600 cursor-not-allowed" title="Set DRY_RUN=true di .env untuk membuka profile ini">
+             🔒 Terkunci
+           </button>
          </div>`
       : `<div class="mt-3">
            <button onclick="activateProfile('${name}')"
@@ -1559,11 +1575,13 @@ function renderProfileSection(el, data) {
     return `
       <div class="rounded-lg p-4 ${borderCls} bg-gray-900 flex flex-col gap-2">
         <div class="flex items-center justify-between">
-          <span class="font-semibold text-white text-sm">${ICONS[name] || ''} ${escHtml(p.label)}</span>
+          <span class="font-semibold text-sm ${isLocked ? 'text-gray-500' : 'text-white'}">${ICONS[name] || ''} ${escHtml(p.label)}</span>
           ${isActive ? `<span class="text-xs px-2 py-0.5 rounded-full ${c.badge} font-medium">AKTIF</span>` : ''}
+          ${isLocked ? `<span class="text-xs px-2 py-0.5 rounded-full bg-gray-800 text-gray-500">TERKUNCI</span>` : ''}
         </div>
-        <p class="text-xs text-gray-400">${escHtml(p.desc)}</p>
-        ${warningHtml}
+        <p class="text-xs ${isLocked ? 'text-gray-600' : 'text-gray-400'}">${escHtml(p.desc)}</p>
+        ${lockedHtml}
+        ${!isLocked ? warningHtml : ''}
         <details class="mt-1">
           <summary class="text-xs text-gray-500 cursor-pointer select-none hover:text-gray-300 transition">
             ${p.changes.length === 0 ? 'Tidak ada perubahan dari default' : `${p.changes.length} setting berubah dari default`}

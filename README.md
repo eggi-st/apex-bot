@@ -18,6 +18,7 @@ Bot trading otomatis untuk **Indodax** dengan AI-assisted decision-making (LLM v
 - [Menjalankan Bot](#menjalankan-bot)
 - [CLI Commands](#cli-commands)
 - [Konfigurasi](#konfigurasi)
+- [Trading Profiles](#trading-profiles)
 - [Fitur Keamanan](#fitur-keamanan)
 - [Update & Backup](#update--backup)
 - [Struktur Data](#struktur-data)
@@ -62,6 +63,7 @@ Bot trading otomatis untuk **Indodax** dengan AI-assisted decision-making (LLM v
 ### 🖥️ Interface
 - **Web Dashboard** | UI di `localhost:3000` dengan real-time WebSocket
 - **Visual Config Editor** | Edit Whitelist/Blacklist, Hours, TP Ladder, ROI Table, Strategy Profiles, Correlation Groups tanpa edit JSON manual
+- **Trading Profiles** | Preset siap pakai (Default / Konservatif / Dry Run / Agresif) — switch mode tanpa restart, berlaku dalam 5 detik. Profile Dry Run terkunci otomatis saat live trading.
 - **Closed Positions Grid 4-col Responsive** | Card layout dengan kategori + outcome + exit reason badges
 - **Pagination** | "Tampilkan X lagi" untuk Riwayat Tertutup & Keputusan Terbaru, scalable ke ribuan trade
 - **Mobile Responsive** | Dashboard penuh fungsi di HP via SSH tunnel (Termius) atau public access
@@ -319,6 +321,75 @@ Atau edit `user-config.json` secara manual. Nilai yang tidak diset akan mengguna
 > **Catatan biaya**: Semua P&L di dashboard dan notifikasi sudah dipotong biaya trading Indodax.
 > Break-even minimum: **+0.6322%** (market order beli+jual), **+0.4322%** (limit order keduanya).
 > Jangan set TP di bawah angka ini | order akan ditolak otomatis.
+
+---
+
+## Trading Profiles
+
+Preset siap pakai untuk ganti mode trading tanpa perlu edit `user-config.json` satu per satu. Tersedia di **web dashboard → Config** (bagian paling atas halaman), atau via file langsung.
+
+### 4 Profile Tersedia
+
+| Profile | Icon | Cocok untuk | Yang berubah dari default |
+|---|---|---|---|
+| **Default** | ⚖️ | Kondisi pasar normal, kontrol penuh manual | Tidak ada — identik dengan `config.js` defaults |
+| **Konservatif** | 🛡️ | Modal kecil, pasar sideways/bearish, pemula | Filter lebih ketat, circuit breaker lebih sensitif, LLM temperature lebih rendah |
+| **Dry Run / Test** | 🧪 | Simulasi & training Darwinian weights | Frekuensi trade dimaksimalkan, semua circuit breaker dinonaktifkan |
+| **Agresif** | 🚀 | Bull market kuat, pengguna berpengalaman | TP Ladder off, trailing TP saja, cooldown pendek |
+
+### Cara Switch Profile
+
+**Via Web UI** (direkomendasikan — berlaku dalam 5 detik tanpa restart):
+```
+Buka dashboard → sidebar Config → bagian Trading Profile di atas form
+→ Klik "Aktifkan" di card yang diinginkan
+```
+
+**Via file langsung** (berlaku dalam 5 detik tanpa restart):
+```bash
+# Konservatif
+echo '{"activeProfile":"stabil"}' > user-config.json
+
+# Agresif
+echo '{"activeProfile":"agresif"}' > user-config.json
+
+# Kembali ke default
+echo '{"activeProfile":"balanced"}' > user-config.json
+```
+
+### Prioritas Setting
+
+```
+defaults (config.js)
+    ↓
+profile overrides        ← diset oleh activeProfile
+    ↓
+user-config.json         ← SELALU MENANG (setting manual kamu)
+```
+
+Setting yang kamu ubah manual via form Config atau `user-config.json` selalu menang atas profile. Jadi profile = **preset dasar**, user-config = **fine-tune di atasnya**.
+
+Contoh: Profile Konservatif set `minEntryScore: 6`. Kalau kamu ubah manual ke `5` via form Config → yang berlaku `5`.
+
+### Profile Default — Kontrol Penuh
+
+Di profile **Default**, tidak ada lapisan profile di antara defaults dan user-config. Semua setting yang kamu ubah via form Config langsung menjadi konfigurasi final bot. Gunakan ini jika ingin kustomisasi penuh tanpa preset apapun.
+
+### Dry Run Profile — Hanya untuk Mode Simulasi
+
+Profile **Dry Run / Test** menonaktifkan semua circuit breaker (`dailyLossLimitIDR: 0`, `stoplossGuardMaxHits: 0`, `equityCurveDrawdownLimit: 0`) dan mempersingkat cooldown menjadi 5 menit. Tujuannya agar bot bisa **trade sebanyak mungkin** untuk mempercepat learning Darwinian signal weights.
+
+> ⚠️ **Penting**: Profile ini **tidak otomatis mengaktifkan DRY_RUN**. Kamu wajib set `DRY_RUN=true` di `.env` secara terpisah agar order tidak dikirim ke Indodax. Jika `DRY_RUN=false`, tombol "Aktifkan" untuk profile ini akan **dikunci (disabled)** di web UI dan request API-nya akan ditolak.
+
+### Alur yang Disarankan untuk Pengguna Baru
+
+```
+1. Set DRY_RUN=true di .env
+2. Aktifkan profile "Dry Run / Test"
+3. Jalankan 2–4 minggu → Darwinian weights terakumulasi (cek di halaman Lessons)
+4. Switch ke profile "Konservatif" untuk live trading awal
+5. Setelah familiar, switch ke "Default" untuk kontrol penuh
+```
 
 ---
 

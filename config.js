@@ -304,10 +304,10 @@ const defaults = {
 // Profile hanya override field yang relevan; field lain tetap pakai defaults.
 
 const PROFILES = {
-  // balanced: tidak ada override — identik dengan defaults
+  // balanced (tampil sebagai "Default"): tidak ada override — identik dengan defaults
   balanced: {},
 
-  // stabil: filter ketat, circuit breaker sensitif, LLM konservatif.
+  // stabil (tampil sebagai "Konservatif"): filter ketat, circuit breaker sensitif, LLM konservatif.
   // Cocok untuk: modal kecil, pasar sideways/bearish, pengguna baru.
   stabil: {
     maxPositions:               2,
