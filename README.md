@@ -22,6 +22,7 @@ Bot trading otomatis untuk **Indodax** dengan AI-assisted decision-making (LLM v
 - [Update & Backup](#update--backup)
 - [Struktur Data](#struktur-data)
 - [Cara Kerja](#cara-kerja-ringkas)
+- [REST API](#rest-api)
 - [Troubleshooting](#troubleshooting)
 - [Dokumentasi Lainnya](#dokumentasi-lainnya)
 - [Lisensi](#lisensi)
@@ -486,9 +487,60 @@ Setiap trade dicatat ke SQLite. Bot **belajar otomatis**:
 
 ---
 
+## REST API
+
+Bot mengekspos REST API di `http://127.0.0.1:3000/api`. Berguna untuk integrasi eksternal, dashboard custom, atau scripting otomatis.
+
+```bash
+# Auth: HTTP Basic Auth, password = WEB_PASSWORD di .env
+curl -u ":your_password" http://127.0.0.1:3000/api/status
+curl -u ":your_password" http://127.0.0.1:3000/api/positions
+curl -u ":your_password" "http://127.0.0.1:3000/api/chart/SOL-IDR?tf=1h"
+
+# Beli / jual manual via API
+curl -u ":your_password" -X POST http://127.0.0.1:3000/api/buy \
+  -H "Content-Type: application/json" \
+  -d '{"pair":"SOL/IDR","amount_idr":100000,"reasoning":"RSI oversold"}'
+
+curl -u ":your_password" -X POST http://127.0.0.1:3000/api/sell \
+  -H "Content-Type: application/json" \
+  -d '{"pair":"SOL/IDR"}'
+```
+
+**Endpoint utama:**
+
+| Method | Path | Keterangan |
+|---|---|---|
+| GET | `/api/status` | Status bot (posisi, circuit breaker, pause) |
+| GET | `/api/positions` | Posisi aktif |
+| GET | `/api/balance` | Saldo IDR + koin |
+| GET | `/api/trade-history` | Riwayat trade dengan paginasi & filter |
+| GET | `/api/market-health` | Market Health score + komponen + pause log |
+| GET | `/api/chart/:pair` | Indikator teknikal (RSI, BB, MACD, ATR, VWAP, ADX) |
+| GET | `/api/config` | Semua config aktif |
+| POST | `/api/config` | Update satu config parameter |
+| POST | `/api/buy` | Beli manual (safety gate tetap aktif) |
+| POST | `/api/sell` | Jual posisi manual |
+| POST | `/api/screen` | Jalankan SCREENER agent |
+| POST | `/api/manage` | Jalankan MANAGER agent |
+| POST | `/api/ask` | Kirim perintah ke GENERAL agent |
+| POST | `/api/pause` | Pause bot (stop entry baru) |
+| POST | `/api/resume` | Resume bot |
+| GET | `/api/grids` | Grid aktif |
+| POST | `/api/grids` | Setup grid baru |
+| DELETE | `/api/grids/:id` | Tutup grid |
+| POST | `/api/backtest` | Jalankan backtest |
+
+WebSocket tersedia di `ws://127.0.0.1:3000` untuk real-time price update, agent log, dan trade events.
+
+Referensi lengkap (request/response schema, curl & Python examples, WebSocket events): **[API.md](API.md)**
+
+---
+
 ## Dokumentasi Lainnya
 
 - 📐 [ARCHITECTURE.md](ARCHITECTURE.md) | Detail modul, data flow, design decisions
+- 🌐 [API.md](API.md) | REST API & WebSocket reference (curl, JS, Python examples)
 - 🚀 [DEPLOY.md](DEPLOY.md) | Deployment VPS, Nginx, systemd, troubleshooting prod
 - 🗺️ [ROADMAP.md](ROADMAP.md) | Sprint pending, backlog, & long-term goals
 
