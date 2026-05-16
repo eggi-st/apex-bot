@@ -39,7 +39,7 @@ function _canAlert(key, cooldownMs = 3600000) {
  *
  * @returns {object} order object dengan shape kompatibel placeBuyOrder
  */
-async function _waitForLimitOrderFill(pair, orderId, amountIDR, limitPrice, timeoutMs = 10_000) {
+async function _waitForLimitOrderFill(pair, orderId, amountIDR, timeoutMs = 10_000) {
   const POLL_INTERVAL = 1_000;
   const maxAttempts   = Math.floor(timeoutMs / POLL_INTERVAL);
 
@@ -50,6 +50,7 @@ async function _waitForLimitOrderFill(pair, orderId, amountIDR, limitPrice, time
     const entry   = history.find((o) => String(o.orderId) === String(orderId));
     if (!entry || !(entry.price > 0) || !(entry.amount > 0)) return null;
     const filledIDR  = entry.amount - (entry.remainAmount || 0);
+    if (filledIDR <= 0) return null; // order di-cancel eksternal, 0 fill
     const amountCoin = filledIDR / entry.price; // approx; fee sudah di-charge dari coin received
     return { orderId: entry.orderId, pair, type: 'buy', price: entry.price, amountIDR: filledIDR, amountCoin };
   };
@@ -290,7 +291,7 @@ async function executeTool(name, args, role) {
       // Jika limit order belum fill segera (amountCoin=0) → poll + fallback market
       if (orderType === 'limit' && order.orderId && !(order.amountCoin > 0) && !order.dryRun) {
         try {
-          order = await _waitForLimitOrderFill(args.pair, order.orderId, args.amount_idr, limitPrice);
+          order = await _waitForLimitOrderFill(args.pair, order.orderId, args.amount_idr);
         } catch (waitErr) {
           state.unlockPair(args.pair);
           telegramNotify?.(`❌ BUY GAGAL: *${args.pair}*\n${waitErr.message}`);
