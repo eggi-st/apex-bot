@@ -44,6 +44,24 @@ const _warnedUnmapped = new Set();
 let _telegramNotify = null;
 function setNotifier(fn) { _telegramNotify = (typeof fn === 'function') ? fn : null; }
 
+// Batch notifier | kumpulkan pair baru, kirim satu ringkasan setelah 15 detik diam
+const _pendingNewPairs = [];
+let _batchTimer = null;
+const BATCH_DEBOUNCE_MS = 15000;
+
+function _flushNewPairNotif() {
+  _batchTimer = null;
+  if (!_pendingNewPairs.length || !_telegramNotify) return;
+  const pairs = [..._pendingNewPairs];
+  _pendingNewPairs.length = 0;
+  const lines = [`🏷 *${pairs.length} pair baru* ditemukan (belum di-mapping manual):`];
+  for (const p of pairs) {
+    lines.push(`• *${p.pair}* — ${p.assignedCategory} (${p.source})${p.marketCapUSD ? ` $${(p.marketCapUSD / 1e6).toFixed(1)}M` : ''}`);
+  }
+  lines.push(`Edit \`data/pair-categories.json\` untuk override permanen.`);
+  Promise.resolve(_telegramNotify(lines.join('\n'))).catch(() => {});
+}
+
 function _loadCategories() {
   if (_cache && Date.now() - _cacheAt < CACHE_TTL_MS) return _cache;
   try {
@@ -226,12 +244,9 @@ function _trackUnmapped(pair, assignedCategory, marketCapUSD) {
   );
 
   if (_telegramNotify) {
-    Promise.resolve(_telegramNotify(
-      `🏷 Pair baru terdeteksi: *${pair}*\n` +
-      `Kategori sementara: \`${assignedCategory}\` (${info.source})\n` +
-      (marketCapUSD ? `Market cap: $${(marketCapUSD / 1e6).toFixed(1)}M\n` : '') +
-      `Edit \`data/pair-categories.json\` untuk override permanen.`
-    )).catch(() => {});
+    _pendingNewPairs.push({ pair, assignedCategory, source: info.source, marketCapUSD: marketCapUSD || null });
+    if (_batchTimer) clearTimeout(_batchTimer);
+    _batchTimer = setTimeout(_flushNewPairNotif, BATCH_DEBOUNCE_MS);
   }
 }
 

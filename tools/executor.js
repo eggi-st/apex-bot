@@ -91,8 +91,8 @@ async function executeTool(name, args, role) {
       if (state.isDailyLossLimitHit(config.dailyLossLimitIDR)) {
         return `DITOLAK: Batas kerugian harian ${formatIDR(config.dailyLossLimitIDR)} sudah tercapai (loss hari ini: ${formatIDR(Math.abs(state.getDailyLoss()))}). Entry baru diblokir sampai besok.`;
       }
-      if (state.isStoplossGuardActive(config.stoplossGuardMaxHits || 3, config.stoplossGuardWindowHours || 1)) {
-        const g = state.getStoplossGuardStatus(config.stoplossGuardMaxHits || 3, config.stoplossGuardWindowHours || 1);
+      if (state.isStoplossGuardActive(config.stoplossGuardMaxHits ?? 3, config.stoplossGuardWindowHours || 1)) {
+        const g = state.getStoplossGuardStatus(config.stoplossGuardMaxHits ?? 3, config.stoplossGuardWindowHours || 1);
         if (_canAlert('stoploss_guard')) {
           telegramNotify?.(`⚠️ StoplossGuard aktif!\n${g.hits} Stop Loss dalam ${g.windowHours} jam terakhir.\nEntry baru diblokir sementara | pasar mungkin volatile.`);
         }
@@ -627,10 +627,10 @@ async function executeTool(name, args, role) {
         state.recordStoplossHit(args.pair);
         // Alert jika StoplossGuard baru saja aktif (tepat saat mencapai maxHits)
         const guard = state.getStoplossGuardStatus(
-          config.stoplossGuardMaxHits    || 3,
+          config.stoplossGuardMaxHits    ?? 3,
           config.stoplossGuardWindowHours || 1,
         );
-        if (guard.active && guard.hits === (config.stoplossGuardMaxHits || 3)) {
+        if (guard.active && guard.hits === (config.stoplossGuardMaxHits ?? 3)) {
           telegramNotify?.(
             `⚠️ StoplossGuard baru aktif!\n` +
             `${guard.hits} Stop Loss dalam ${guard.windowHours} jam | entry baru diblokir.\n` +
@@ -754,6 +754,11 @@ async function executeTool(name, args, role) {
         return `DITOLAK: fraction harus antara 0 dan 1 (exclusive), nilai: ${fraction}`;
       }
       const coinToSell = pos.amountCoin * fraction;
+      // soldIDR harus dihitung di sini (sebelum partialClosePosition) karena
+      // partialClosePosition memodifikasi pos.amountIDR in-place. Setelah call itu,
+      // pos.amountIDR sudah berkurang sehingga pos.amountIDR * fraction menghasilkan
+      // nilai yang salah (fraction dari sisa, bukan fraction dari original).
+      const soldIDR = pos.amountIDR * fraction;
 
       let partialOrder;
       try {
@@ -801,7 +806,6 @@ async function executeTool(name, args, role) {
       // Sebelumnya: raw (exit-entry)*coin tanpa potong fee → realizedPnlIDR inflated → dailyLoss salah
       // → circuit breaker bisa salah tidak terpicu saat akumulasi rugi sudah lewat batas.
       // Partial sell selalu market order (line 612) → sellFeeType = taker.
-      const soldIDR = pos.amountIDR * fraction;
       const realized = calcFeeAdjustedPnl(
         pos.entryPrice,
         partialFill,

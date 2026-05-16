@@ -112,7 +112,7 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
       // Broadcast update harga ke dashboard (hanya server.js)
       _emit({ type: 'position_update', data: updated });
 
-      // Breakeven confirmation window (60 detik)
+      // Breakeven confirmation window (10 detik)
       // Setelah BE aktif (dari disk), kirim notifikasi sekali
       if (updated.breakevenActive && !_notifiedBreakeven.has(pair)) {
         _breakevenConfirmPending.delete(pair); // sudah aktif, bersihkan pending
@@ -131,7 +131,7 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
             _breakevenConfirmPending.set(pair, { triggeredAt: Date.now(), positionId: updated.id });
             logger.info(`[exit-poll] Breakeven pending ${pair} @ pnl +${(updated.pnlPercent * 100).toFixed(2)}% | konfirmasi dalam ${BREAKEVEN_CONFIRM_MS / 1000}s`);
           } else if (Date.now() - pending.triggeredAt >= BREAKEVEN_CONFIRM_MS) {
-            // Sudah 60 detik di atas threshold | aktifkan
+            // Sudah 10 detik di atas threshold | aktifkan
             _breakevenConfirmPending.delete(pair);
             activateBreakeven(pair);
             logger.info(`[exit-poll] Breakeven dikonfirmasi ${pair} setelah ${BREAKEVEN_CONFIRM_MS / 1000}s | SL dipindah ke 0%`);
