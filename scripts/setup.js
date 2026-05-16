@@ -21,11 +21,11 @@ async function main() {
     }
   }
 
-  console.log('\n[1/4] Indodax API Credentials');
+  console.log('\n[1/5] Indodax API Credentials');
   const apiKey = await ask('  INDODAX_API_KEY: ');
   const apiSecret = await ask('  INDODAX_API_SECRET: ');
 
-  console.log('\n[2/4] LLM Provider');
+  console.log('\n[2/5] LLM Provider');
   console.log('  Pilih provider:');
   console.log('  1. OpenRouter (recommended, support Claude/GPT)');
   console.log('  2. LM Studio lokal (gratis, butuh GPU)');
@@ -40,7 +40,7 @@ async function main() {
     llmEnv = `OPENROUTER_API_KEY=${orKey}`;
   }
 
-  console.log('\n[3/4] Telegram (opsional, tekan Enter untuk skip)');
+  console.log('\n[3/5] Telegram (opsional, tekan Enter untuk skip)');
   const tgToken = await ask('  TELEGRAM_BOT_TOKEN: ');
   const tgChatId = await ask('  TELEGRAM_CHAT_ID: ');
 
