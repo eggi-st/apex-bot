@@ -1,580 +1,357 @@
-# APEX | Autonomous CEX Trading Bot
+# APEX Bot — Autonomous AI Trading Bot for Indodax
 
-[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)](#)
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](#lisensi)
-
-Bot trading otomatis untuk **Indodax** dengan AI-assisted decision-making (LLM via OpenRouter) dan adaptive learning loop. Dilengkapi dashboard web real-time, integrasi Telegram, backtest engine, dan visual config editor.
-
-> ⚠️ **Trading mengandung risiko kehilangan modal.** Selalu mulai dengan `DRY_RUN=true` dan pahami cara kerja bot sebelum menggunakan uang nyata.
-
----
-
-## Daftar Isi
-
-- [Fitur Utama](#fitur-utama)
-- [Prasyarat](#prasyarat)
-- [Setup Awal](#setup-awal-5-menit)
-- [Menjalankan Bot](#menjalankan-bot)
-- [CLI Commands](#cli-commands)
-- [Konfigurasi](#konfigurasi)
-- [Trading Profiles](#trading-profiles)
-- [Fitur Keamanan](#fitur-keamanan)
-- [Update & Backup](#update--backup)
-- [Struktur Data](#struktur-data)
-- [Cara Kerja](#cara-kerja-ringkas)
-- [Troubleshooting](#troubleshooting)
-- [Dokumentasi Lainnya](#dokumentasi-lainnya)
-- [Lisensi](#lisensi)
+Bot trading otomatis berbasis AI untuk exchange Indodax (IDR). Menggunakan LLM via OpenRouter untuk keputusan entry/exit, sistem pembelajaran adaptif dari histori trade, dan circuit breaker berlapis untuk perlindungan modal.
 
 ---
 
 ## Fitur Utama
 
-### 🧠 AI & Learning
-- **AI Agent Loop** | LLM (Claude/GPT via OpenRouter) sebagai "otak" entry/exit decisions dengan loop ReAct (Reasoning + Acting)
-- **3 Agent Role** | SCREENER (cari peluang), MANAGER (jaga posisi), GENERAL (perintah manual)
-- **Darwinian Signal Weighting** | Bot belajar dari histori trade, sinyal yang historis profit diberi bobot lebih tinggi (13 signals dilacak)
-- **Granular Signals** | Boolean + numeric (RSI slope, volume ratio) + composite (multi-TF aligned)
-- **Adaptive Auto-Tuning** | `minVolume24hIDR` dan `noEntryHoursWIB` auto-adjust berdasarkan win rate
-- **AI Context Aware** | AI tahu kategori pair + exit profile yang akan dipakai bot saat keputusan entry
-
-### 📊 Indikator & Strategi
-- **Indikator Teknikal** | RSI (+slope), MA20/50, Bollinger Bands, MACD, ATR, Volume MA, VWAP, ADX (1H + 4H multi-timeframe)
-- **Fear & Greed Index** | Sentimen pasar dari alternative.me (CoinGecko)
-- **ATR Dynamic SL/TP** | Stop loss & take profit otomatis menyesuaikan volatilitas pair
-- **TP Ladder (N-tier Scale Out)** | Jual bertahap di multiple ROI threshold dengan validator harmonisasi
-- **Per-Category Exit Strategy** | SL/TP/Ladder/MaxHold berbeda per kategori token (large_cap / mid_cap / small_cap / memecoin)
-- **3-Layer Pair Categorization** | Manual mapping → Auto multi-signal (mcap+ATR+name pattern) → Fallback aman
-- **Market Health Score** | Bot tahan entry saat pasar buruk (breadth, BTC trend, F&G, bot WR) dengan tracking durasi pause
-- **ROI Table** | Trigger take profit berdasarkan kombinasi durasi hold + ROI
-- **Correlation Groups** | Cegah double-bet di pair yang bergerak searah (BTC/ETH/SOL)
-- **Trailing TP & Breakeven** | Manajemen exit otomatis setelah profit tertentu, BREAKEVEN_STOP dibedakan dari STOP_LOSS
-- **Grid Trading** | Jaring order otomatis untuk pasar sideways
-
-### 🛡️ Risk Management
-- **Stop Loss / Take Profit / Max Hold** | Multiple exit conditions otomatis
-- **Circuit Breaker Harian** | Bot stop entry baru kalau loss harian lewat batas
-- **Stoploss Guard** | Pause entry kalau ≥3 SL hit dalam 1 jam (pasar volatile)
-- **Equity Curve Protection** | Block entry baru kalau total equity drawdown melewati threshold (auto-bypass di dry-run)
-- **Fee-Adjusted P&L** | Semua perhitungan P&L sudah dipotong biaya trading (round-trip 0.63% market / 0.43% limit)
-- **Pause Duration Tracking** | Tracking otomatis berapa lama bot pause + history 30 session terakhir
-
-### 🖥️ Interface
-- **Web Dashboard** | UI di `localhost:3000` dengan real-time WebSocket
-- **Visual Config Editor** | Edit Whitelist/Blacklist, Hours, TP Ladder, ROI Table, Strategy Profiles, Correlation Groups tanpa edit JSON manual
-- **Trading Profiles** | Preset siap pakai (Default / Konservatif / Dry Run / Agresif) — switch mode tanpa restart, berlaku dalam 5 detik. Profile Dry Run terkunci otomatis saat live trading.
-- **Closed Positions Grid 4-col Responsive** | Card layout dengan kategori + outcome + exit reason badges
-- **Pagination** | "Tampilkan X lagi" untuk Riwayat Tertutup & Keputusan Terbaru, scalable ke ribuan trade
-- **Mobile Responsive** | Dashboard penuh fungsi di HP via SSH tunnel (Termius) atau public access
-- **PnL Calendar** | Heatmap kalender bulanan menampilkan P&L harian + detail modal per tanggal (Win Rate, Avg %, Best/Worst, Avg Hold)
-- **Lessons & Backtest UI** | Browse pelajaran auto-generated, jalankan backtest dari browser
-- **Telegram Bot** | Notifikasi entry/exit + Market Health alert + /market /status /history kontrol via chat
-- **DRY-RUN Mode** | Simulasi penuh tanpa order nyata, Equity Curve auto-bypass
+- **AI Agent (Screener & Manager)** — LLM menjalankan agentic loop untuk screening kandidat entry dan monitoring exit posisi aktif
+- **Market Health Scoring** — Skor 0–100 dari 4 komponen pasar; otomatis pause entry saat pasar buruk
+- **Adaptive Learning** — Bobot 13 sinyal teknikal dievaluasi ulang setiap trade (Darwinian weighting)
+- **Exit Management Real-time** — Trailing TP, breakeven, partial TP ladder, max hold duration via price stream
+- **Circuit Breaker Berlapis** — Daily loss limit, equity curve drawdown, SL guard, market pause
+- **TP Ladder (N-tier)** — Partial sell bertahap di beberapa level profit
+- **Web Dashboard** — Real-time via WebSocket, auth password, mobile-friendly
+- **Telegram** — Monitoring & kontrol penuh via command
+- **CLI** — Trading manual, analytics, backtest, screener, config
+- **Dry-Run Mode** — Simulasi tanpa order nyata ke exchange
 
 ---
 
-## Prasyarat
+## Cara Kerja
 
-- **Node.js** ≥ 18 (`node --version`)
-- **Akun Indodax** dengan API Key aktif (permission: View + Trade, **JANGAN Withdraw**)
-- **OpenRouter API Key** | gratis tersedia di [openrouter.ai](https://openrouter.ai)
-- (Opsional) **Telegram Bot Token** untuk notifikasi
+```
+Setiap 15 menit (screener cycle):
+  1. Ambil semua ticker Indodax (1 request)
+  2. Filter pair berdasarkan volume, spread, cooldown, blacklist, jam WIB
+  3. Scoring Darwinian (volume 25%, volatility 22%, momentum 22%, spread 16%, trend 15%)
+  4. Rule engine (RSI, MA, BB, MACD, Volume) → skor /15
+  5. LLM veto check + place_buy_order jika lolos
+
+Setiap 2 menit (manager cycle):
+  1. Cek semua posisi aktif
+  2. Evaluasi SL / TP / trailing TP / breakeven / max hold
+  3. LLM review → place_sell_order jika kondisi terpenuhi
+
+Real-time (exit poller):
+  Price stream per pair aktif → trigger exit conditions dengan confirmation window
+```
 
 ---
 
-## Setup Awal (5 Menit)
+## Market Health
 
-### 1. Install dependencies
+Sistem scoring 4 komponen (masing-masing 0–25 poin):
+
+| Komponen | Sumber Data | Logika |
+|---|---|---|
+| **Breadth** | Semua ticker Indodax | % pair IDR di upper half range 24 jam |
+| **BTC/MA50** | Candle BTC/IDR | Posisi harga BTC vs MA50 |
+| **Fear & Greed** | alternative.me API | Contrarian: Fear = bagus untuk beli |
+| **Bot Win Rate** | 10 trade terakhir | Win rate aktual bot |
+
+**Action berdasarkan score:**
+- `>= 65` → **Normal** — entry seperti biasa
+- `40–64` → **Cautious** — volume minimum dinaikkan 1.5x, AI diperingatkan
+- `< 40` → **Pause** — semua entry baru ditahan, posisi existing tetap dimonitor
+
+---
+
+## Adaptive Learning
+
+13 sinyal teknikal dilacak win rate-nya per trade:
+
+`rsi_oversold`, `volume_above_ma`, `ma_bullish`, `bb_lower_touch`, `macd_bullish`, `fear_greed_low`, `orderbook_buy_pressure`, `tf4h_bullish`, `tf4h_oversold`, `tf4h_volume_spike`, `volume_strong_spike`, `rsi_rising`, `multi_tf_oversold`
+
+Bobot masing-masing sinyal berkisar 0.3–2.5 dan diupdate otomatis berdasarkan outcome trade (GREAT/GOOD/NEUTRAL/POOR/BAD). Analisis dilakukan setiap 10 trade: jam no-entry WIB, RSI range profitability, dan perbandingan limit vs market order.
+
+---
+
+## Instalasi
+
+### Prasyarat
+
+- Node.js 18+
+- Akun Indodax dengan API Key (permission: View + Trade, **jangan aktifkan Withdraw**)
+- API Key OpenRouter (untuk LLM) — https://openrouter.ai
+- (Opsional) Telegram Bot Token
+
+### Setup
 
 ```bash
+# 1. Clone repository
 git clone https://github.com/eggi-st/apex-bot.git
 cd apex-bot
+
+# 2. Install dependencies
 npm install
-```
 
-### 2. Jalankan wizard setup
+# 3. Salin dan isi konfigurasi
+cp .env.example .env
 
-```bash
+# 4. Setup wizard (panduan interaktif)
 npm run setup
-```
 
-Wizard akan menanyakan:
-- Indodax API Key & Secret
-- OpenRouter API Key (atau LM Studio URL)
-- Telegram Bot Token & Chat ID (opsional)
-- Password web dashboard (sangat direkomendasikan)
-- Batas kerugian harian (circuit breaker)
-
-File `.env` akan dibuat otomatis.
-
-### 3. Cara dapat API Key Indodax
-
-1. Login ke [indodax.com](https://indodax.com)
-2. Pergi ke **Profile → API Management**
-3. Klik **Create New API Key**
-4. Centang permission **sesuai fase pemakaian**:
-
-   | Fase | Get Info | Trade | Withdraw |
-   |---|---|---|---|
-   | **Testing (DRY-RUN)** | ✅ | ❌ | ❌ |
-   | **LIVE trading** | ✅ | ✅ | ❌ **JANGAN PERNAH** |
-
-   > 💡 Saat dry-run, pakai API key **View-only** dulu (Trade tidak dicentang). Ini "double safety": kalau bug membuat `DRY_RUN=false` aktif tanpa sengaja, exchange tetap REJECT order karena permission tidak ada. Setelah dry-run aman selama 24-72 jam, **buat API key baru** dengan Trade aktif untuk go-live, lalu revoke yang lama.
-
-5. Salin API Key dan Secret ke wizard setup
-
-### 4. Cara dapat OpenRouter API Key
-
-1. Daftar di [openrouter.ai](https://openrouter.ai)
-2. Pergi ke **Keys → Create Key**
-3. Model default: `anthropic/claude-haiku-4-5-20251001` (berbayar, ~$0.001/request)
-4. Alternatif gratis: `mistralai/mistral-7b-instruct:free` (set di `user-config.json`)
-
-### 5. Cara dapat Telegram Bot Token
-
-1. Chat [@BotFather](https://t.me/BotFather) di Telegram
-2. Kirim `/newbot`, ikuti instruksi
-3. Salin token yang diberikan
-4. Untuk Chat ID: chat [@userinfobot](https://t.me/userinfobot), salin ID yang muncul
-
----
-
-## Menjalankan Bot
-
-### Cara cepat (Windows): double-click `.bat` file
-
-| File | Mode | Use case |
-|---|---|---|
-| **`start-dry.bat`** | Web + Bot (DRY-RUN) | **Mulai dari sini.** Eksperimen tanpa uang real |
-| `start.bat` | Web UI only | Lihat dashboard, tanpa bot auto-trade |
-| `start-live.bat` | Web + Bot (LIVE) | Trading dengan uang real (butuh konfirmasi ketik `LIVE`) |
-
-Semua `.bat` punya safety guard:
-- Auto-kill `node.exe` lama (cegah double-instance bercampur log)
-- Banner info di awal
-- Pause di akhir kalau crash (window tidak tutup, error bisa dibaca)
-- Title window beda-beda untuk identifikasi cepat di taskbar
-
-### Mode yang tersedia via npm
-
-| Perintah | Deskripsi |
-|---|---|
-| `npm run web:bot:dry` | Web UI + Bot, DRY-RUN (sama dengan `start-dry.bat`) |
-| `npm run web:bot` | Web UI + Bot, LIVE (sama dengan `start-live.bat`) |
-| `npm run web:dry` | Hanya Web UI, tanpa bot scheduler |
-| `npm run dry-run` | Hanya CLI, DRY-RUN |
-| `npm start` | Hanya CLI, LIVE |
-
-### Buka dashboard
-
-```
-http://127.0.0.1:3000
-```
-
-Masukkan password yang diset di wizard (atau di `WEB_PASSWORD` di `.env`).
-
-### Akses dari device lain (HP/laptop)
-
-**Cara aman**: SSH Tunnel via Termius | port 3000 VPS tidak perlu dibuka ke publik. Koneksi terenkripsi via SSH, tidak butuh domain atau HTTPS setup.
-
-**Konsep**: kamu buka `http://localhost:3000` di browser HP, request masuk ke Termius → diteruskan via SSH ke VPS → diterima oleh bot. Dari internet, port 3000 VPS tidak terlihat.
-
-**Setup ringkas:**
-1. Pastikan `HOST=127.0.0.1` di `.env` VPS (default sudah benar)
-2. Install Termius (HP/laptop)
-3. Tambah host VPS Anda
-4. Edit host → **Port Forwarding** → Add Rule:
-   ```
-   Type: Local | Local Port: 3000 | Remote: 127.0.0.1:3000
-   ```
-5. Connect SSH via Termius → buka `http://localhost:3000` di browser
-
-Bonus: bisa diakses dari mana saja (HP, laptop, tablet) selama Termius bisa konek SSH ke VPS. Detail lengkap (tips multi-device, troubleshooting, OpenSSH alternative): [DEPLOY.md §8](DEPLOY.md#8-akses-dashboard-dari-luar-vps)
-
-### Background process (produksi)
-
-```bash
-npm install -g pm2
-pm2 start ecosystem.config.js   # start web UI + bot scheduler
-pm2 logs apex-bot               # lihat log real-time
-pm2 stop apex-bot               # hentikan
-pm2 restart apex-bot            # restart setelah update config
-```
-
-> `ecosystem.config.js` sudah dikonfigurasi untuk mode `web:bot` (server.js + BOT_SCHEDULER).
-
-Detail deployment VPS, Nginx reverse proxy, dan systemd alternative: lihat [DEPLOY.md](DEPLOY.md).
-
----
-
-## CLI Commands
-
-### Informasi
-```bash
-apex status                       # posisi aktif + day stats + pause warning
-apex balance                      # saldo IDR + koin di Indodax
-apex stats                        # statistik trading (WR, P&L total)
-apex history 20                   # decision log BUY/SELL/SKIP (signals + indicators)
-apex insights                     # analisis pola entry (RSI, jam, F&G)
-```
-
-### Pasar & Analisis
-```bash
-apex pairs                        # scan pair terbaik saat ini
-apex ticker BTC/IDR               # harga & summary pasar
-apex chart SOL/IDR                # indikator teknikal (RSI, BB, MACD)
-apex market                       # Market Health + pause history + recovery hint
-```
-
-### Trading
-```bash
-apex screen --verbose             # jalankan screener + tampilkan log
-apex manage                       # jalankan manager (cek SL/TP semua posisi)
-apex buy SOL/IDR 100000           # beli manual dengan konfirmasi
-apex sell SOL/IDR                 # jual posisi manual
-apex ask "..."                    # kirim perintah bebas ke GENERAL agent
-```
-
-### Manajemen
-```bash
-apex category list                # daftar pair categories (large/mid/small/meme)
-apex category add NEWCOIN/IDR memecoin   # tambah manual mapping
-apex category discover            # trigger auto-classify job manual
-apex equity                       # status Equity Curve Protection
-apex equity reset                 # reset peak (recovery dari trigger)
-```
-
-### Config & Mode
-```bash
-apex config                       # tampilkan semua nilai konfigurasi
-apex config stopLoss -0.08        # ubah config (auto-validate harmonisasi)
-apex run                          # mode bot interaktif (REPL)
-apex help                         # daftar lengkap semua perintah
+# 5. Jalankan dalam mode simulasi dulu
+npm run web:bot:dry
 ```
 
 ---
 
 ## Konfigurasi
 
-Edit via **web dashboard halaman Config** (visual editor lengkap) atau CLI:
+### `.env`
+
+| Variable | Wajib | Keterangan |
+|---|---|---|
+| `INDODAX_API_KEY` | Ya | API key dari akun Indodax |
+| `INDODAX_API_SECRET` | Ya | API secret dari akun Indodax |
+| `OPENROUTER_API_KEY` | Ya | API key untuk LLM agent |
+| `TELEGRAM_BOT_TOKEN` | Tidak | Token bot Telegram (dari @BotFather) |
+| `TELEGRAM_CHAT_ID` | Tidak | Chat ID untuk notifikasi |
+| `DRY_RUN` | Tidak | `true` = simulasi, `false` = live (default: `true`) |
+| `DAILY_LOSS_LIMIT_IDR` | Tidak | Batas kerugian harian dalam Rupiah (0 = nonaktif) |
+| `WEB_PASSWORD` | Tidak | Password dashboard web (wajib diisi sebelum live) |
+| `HOST` | Tidak | Bind address (default: `127.0.0.1`) |
+| `PORT` | Tidak | Port dashboard (default: `3000`) |
+| `BOT_SCHEDULER` | Tidak | `true` = jalankan bot bersama web server |
+| `LOG_LEVEL` | Tidak | Level log: `debug`/`info`/`warn`/`error` |
+
+### `user-config.json` — Parameter Utama
+
+| Key | Default | Keterangan |
+|---|---|---|
+| `model` | `openai/gpt-oss-120b:free` | Model LLM (OpenRouter model ID) |
+| `maxPositions` | `6` | Jumlah posisi aktif maksimum |
+| `stopLoss` | `-0.04` | Stop loss (-4%) |
+| `takeProfit` | `0.15` | Take profit (+15%) |
+| `trailingTpTrigger` | `0.08` | Trailing TP aktif setelah profit +8% |
+| `trailingTpRetracement` | `0.025` | Close saat retrace -2.5% dari puncak |
+| `breakevenTrigger` | `0.025` | Geser SL ke breakeven saat profit +2.5% |
+| `maxHoldDurationHours` | `24` | Max durasi hold posisi (jam) |
+| `minVolume24hIDR` | `874503125` | Min volume 24 jam (Rp 874.5 juta) |
+| `minEntryScore` | `5` | Min rule engine score untuk entry |
+| `maxSpread` | `0.005` | Max bid-ask spread (0.5%) |
+| `screenerIntervalMinutes` | `15` | Interval screener cycle |
+| `managerIntervalMinutes` | `2` | Interval manager cycle |
+| `limitOrderEntry` | `false` | Gunakan limit order saat entry |
+| `tpLadder` | `[]` | Ladder partial sell — contoh: `[{"trigger":0.05,"fraction":0.3},{"trigger":0.10,"fraction":0.5}]` |
+| `noEntryHoursWIB` | `[]` | Jam (0–23 WIB) tanpa entry baru |
+| `whitelistPairs` | `[]` | Pair yang boleh di-trade (kosong = semua) |
+| `blacklistPairs` | `[]` | Pair yang diblokir |
+| `activeProfile` | `dryrun` | Profil aktif: `balanced`/`stabil`/`agresif`/`dryrun` |
+| `dailyLossLimitIDR` | `0` | Batas kerugian harian (override .env) |
+| `equityCurveDrawdownLimit` | `0.20` | Max drawdown dari equity peak (20%) |
+| `stoplossGuardMaxHits` | `3` | Max SL dalam window waktu tertentu |
+| `cooldownAfterSlMinutes` | `60` | Cooldown pair setelah kena SL |
+| `cooldownAfterTpMinutes` | `30` | Cooldown pair setelah TP |
+| `autoBlacklistMaxWinRate` | `0.25` | Auto-blacklist pair dengan WR < 25% |
+
+---
+
+## Cara Menjalankan
+
+### Mode Web + Bot (Rekomendasi)
 
 ```bash
-apex config set maxDeploymentIDR 200000   # modal per posisi
-apex config set stopLoss -0.08            # stop loss 8%
-apex config set takeProfit 0.12           # take profit 12%
-apex config set maxPositions 3            # maks posisi bersamaan
+# Live trading
+npm run web:bot
+
+# Simulasi
+npm run web:bot:dry
 ```
 
-Atau edit `user-config.json` secara manual. Nilai yang tidak diset akan menggunakan default.
+Dashboard tersedia di `http://localhost:3000`
 
-### Default config penting
-
-#### Risk & Position Sizing
-| Parameter | Default | Keterangan |
-|---|---|---|
-| `maxPositions` | 3 | Maks posisi aktif bersamaan |
-| `maxDeploymentIDR` | 100.000 | Modal max per posisi (Rp) |
-| `minDeploymentIDR` | 50.000 | Modal min per posisi (Rp) |
-| `minBalanceReserve` | 50.000 | Saldo IDR minimum yang tidak boleh dipakai |
-| `dailyLossLimitIDR` | 50.000 | Circuit breaker daily loss |
-| `equityCurveDrawdownLimit` | 0.20 | Block entry kalau equity turun 20% dari peak (auto-bypass di dry-run) |
-
-#### Exit Conditions (Mode Global default)
-| Parameter | Default | Keterangan |
-|---|---|---|
-| `stopLoss` | -0.04 | Stop loss 4% (fee-adjusted) |
-| `takeProfit` | 0.15 | Take profit 15% (fee-adjusted) |
-| `trailingTpTrigger` | 0.08 | Aktifkan trailing setelah profit 8% |
-| `trailingTpRetracement` | 0.025 | Trailing turun 2.5% dari puncak |
-| `breakevenTrigger` | 0.025 | SL geser ke entry saat profit 2.5% |
-| `maxHoldDurationHours` | 24 | Jual paksa setelah 24 jam |
-| `tpLadder` | 3-tier [3%/30%, 6%/30%, 10%/40%] | Jual bertahap dengan validator harmonisasi |
-
-#### Per-Category Strategy (Opsional)
-| Parameter | Default | Keterangan |
-|---|---|---|
-| `exitStrategyMode` | `'global'` | Set `'per_category'` untuk profile per kategori |
-| `strategyProfiles.large_cap` | SL -3%, TP 8%, Ladder rapat, Hold 24h | Pair BTC/ETH/SOL/dll |
-| `strategyProfiles.mid_cap` | SL -4%, TP 15%, Ladder 3/6/10%, Hold 24h | Pair mid (HBAR, FET, dll) |
-| `strategyProfiles.small_cap` | SL -5%, TP 20%, Ladder 4/8/14%, Hold 18h | Pair growth-stage |
-| `strategyProfiles.memecoin` | SL -6%, TP 30%, Ladder 5/12/20%, Hold 12h | Memecoin volatile |
-
-#### Screening
-| Parameter | Default | Keterangan |
-|---|---|---|
-| `minEntryScore` | 5 | Min skor rule engine (0-15) untuk lolos ke LLM veto |
-| `minVolume24hIDR` | 500.000.000 | Min volume pair (auto-adapt by Darwinian) |
-| `minMarketCapUSD` | 150.000.000 | Filter market cap min (via CoinGecko) |
-| `screenerIntervalMinutes` | 30 | Frequency screening cycle |
-| `managerIntervalMinutes` | 1 | Frequency cek posisi aktif |
-
-#### AI & Misc
-| Parameter | Default | Keterangan |
-|---|---|---|
-| `model` | `'anthropic/claude-haiku-4-5'` | Model LLM utama (OpenRouter) |
-| `fallbackModel` | `'mistralai/mistral-7b:free'` | Fallback gratis |
-| `signalWeightsFormat` | `'normal'` | Format weight di prompt: `normal` atau `compact` (hemat 60% token) |
-| `enableFundingRate` | `false` | BTC funding Binance (off karena diblokir di Indonesia) |
-| `notifyMarketHealthChange` | `true` | Telegram alert saat pause start/end (cooldown 2 jam) |
-
-> **Catatan biaya**: Semua P&L di dashboard dan notifikasi sudah dipotong biaya trading Indodax.
-> Break-even minimum: **+0.6322%** (market order beli+jual), **+0.4322%** (limit order keduanya).
-> Jangan set TP di bawah angka ini | order akan ditolak otomatis.
-
----
-
-## Trading Profiles
-
-Preset siap pakai untuk ganti mode trading tanpa perlu edit `user-config.json` satu per satu. Tersedia di **web dashboard → Config** (bagian paling atas halaman), atau via file langsung.
-
-### 4 Profile Tersedia
-
-| Profile | Icon | Cocok untuk | Yang berubah dari default |
-|---|---|---|---|
-| **Default** | ⚖️ | Kondisi pasar normal, kontrol penuh manual | Tidak ada — identik dengan `config.js` defaults |
-| **Konservatif** | 🛡️ | Modal kecil, pasar sideways/bearish, pemula | Filter lebih ketat, circuit breaker lebih sensitif, LLM temperature lebih rendah |
-| **Dry Run / Test** | 🧪 | Simulasi & training Darwinian weights | Frekuensi trade dimaksimalkan, semua circuit breaker dinonaktifkan |
-| **Agresif** | 🚀 | Bull market kuat, pengguna berpengalaman | TP Ladder off, trailing TP saja, cooldown pendek |
-
-### Cara Switch Profile
-
-**Via Web UI** (direkomendasikan — berlaku dalam 5 detik tanpa restart):
-```
-Buka dashboard → sidebar Config → bagian Trading Profile di atas form
-→ Klik "Aktifkan" di card yang diinginkan
-```
-
-**Via file langsung** (berlaku dalam 5 detik tanpa restart):
-```bash
-# Konservatif
-echo '{"activeProfile":"stabil"}' > user-config.json
-
-# Agresif
-echo '{"activeProfile":"agresif"}' > user-config.json
-
-# Kembali ke default
-echo '{"activeProfile":"balanced"}' > user-config.json
-```
-
-### Prioritas Setting
-
-```
-defaults (config.js)
-    ↓
-profile overrides        ← diset oleh activeProfile
-    ↓
-user-config.json         ← SELALU MENANG (setting manual kamu)
-```
-
-Setting yang kamu ubah manual via form Config atau `user-config.json` selalu menang atas profile. Jadi profile = **preset dasar**, user-config = **fine-tune di atasnya**.
-
-Contoh: Profile Konservatif set `minEntryScore: 6`. Kalau kamu ubah manual ke `5` via form Config → yang berlaku `5`.
-
-### Profile Default — Kontrol Penuh
-
-Di profile **Default**, tidak ada lapisan profile di antara defaults dan user-config. Semua setting yang kamu ubah via form Config langsung menjadi konfigurasi final bot. Gunakan ini jika ingin kustomisasi penuh tanpa preset apapun.
-
-### Dry Run Profile — Hanya untuk Mode Simulasi
-
-Profile **Dry Run / Test** menonaktifkan semua circuit breaker (`dailyLossLimitIDR: 0`, `stoplossGuardMaxHits: 0`, `equityCurveDrawdownLimit: 0`) dan mempersingkat cooldown menjadi 5 menit. Tujuannya agar bot bisa **trade sebanyak mungkin** untuk mempercepat learning Darwinian signal weights.
-
-> ⚠️ **Penting**: Profile ini **tidak otomatis mengaktifkan DRY_RUN**. Kamu wajib set `DRY_RUN=true` di `.env` secara terpisah agar order tidak dikirim ke Indodax. Jika `DRY_RUN=false`, tombol "Aktifkan" untuk profile ini akan **dikunci (disabled)** di web UI dan request API-nya akan ditolak.
-
-### Alur yang Disarankan untuk Pengguna Baru
-
-```
-1. Set DRY_RUN=true di .env
-2. Aktifkan profile "Dry Run / Test"
-3. Jalankan 2–4 minggu → Darwinian weights terakumulasi (cek di halaman Lessons)
-4. Switch ke profile "Konservatif" untuk live trading awal
-5. Setelah familiar, switch ke "Default" untuk kontrol penuh
-```
-
----
-
-## Fitur Keamanan
-
-### DRY-RUN Mode
-Set `DRY_RUN=true` di `.env`. Semua order dicatat tapi **tidak** dikirim ke exchange. Gunakan untuk testing strategi tanpa risiko.
-
-### Circuit Breaker Harian
-Set `DAILY_LOSS_LIMIT_IDR=50000` di `.env`. Bot otomatis **memblokir semua entry baru** hari itu kalau kerugian harian sudah melewati batas. Reset otomatis tengah malam.
-
-### Web Password
-Set `WEB_PASSWORD=password_kamu` di `.env`. Tanpa ini, siapapun di jaringan yang sama bisa mengakses dashboard dan mengontrol bot.
-
-### Equity Curve Protection
-Set `equityCurveDrawdownLimit` di config. Bot stop entry baru kalau total equity (IDR + nilai koin) turun melewati threshold dari peak.
-
-### API Key Indodax
-- Jangan pernah aktifkan permission **Withdraw** di API Key
-- Jangan pernah bagikan API Secret ke siapapun
-- API Key dan Secret disimpan di `.env` yang tidak di-commit ke git
-
-### Batasan Modal
-`maxDeploymentIDR` dan `minBalanceReserve` memastikan bot tidak menghabiskan semua saldo sekaligus.
-
----
-
-## Update & Backup
-
-### Update ke versi terbaru
+### Mode CLI
 
 ```bash
-npm run update
+# Bot saja (tanpa dashboard)
+npm start
+
+# Dry-run
+npm run dry-run
 ```
 
-Script ini otomatis:
-1. **Backup data & config** sebelum apapun diubah
-2. **`git pull`** untuk ambil kode terbaru
-3. **`npm install`** untuk dependency baru
-4. **Migrasi schema data** otomatis (tidak merusak data lama)
-5. **Restart PM2** (kalau bot sedang berjalan via PM2)
+---
 
-File yang **tidak pernah ditimpa** update: `.env`, `user-config.json`, `data/`, `logs/`, `backups/`
-
-### Backup manual
+## CLI Commands
 
 ```bash
-npm run backup                    # buat backup dengan label "manual"
-npm run backup -- create "label"  # backup dengan label custom
-npm run backup -- list            # lihat semua backup tersimpan
-npm run backup -- restore <nama>  # restore dari backup
+# Informasi
+apex status              # Posisi aktif & portfolio
+apex balance             # Saldo IDR & koin
+apex stats               # Win rate, P&L, lessons
+apex history [N]         # N keputusan terakhir (default: 10)
+apex lessons [filter]    # Semua lessons AI
+apex insights            # Analisis pola entry (jam WIB, RSI range, sinyal)
+
+# Pasar
+apex pairs [filter]      # Scan & ranking pair terbaik
+apex ticker <pair>       # Harga & summary pair
+apex chart <pair> [tf]   # Indikator teknikal (tf: 15m/1h/4h/1d)
+apex squeeze [tf] [thr]  # BB Squeeze scan breakout
+apex market              # Market Health score & pause history
+
+# Trading
+apex buy <pair> [idr]    # Beli manual (ada konfirmasi)
+apex sell <pair>         # Jual posisi (ada konfirmasi)
+apex screen [--verbose]  # Jalankan screener sekali
+apex manage              # Jalankan manager sekali
+apex ask "<pertanyaan>"  # Tanya AI agent bebas
+
+# Konfigurasi
+apex config              # Tampilkan semua setting
+apex config <key> <val>  # Ubah setting
+
+# Kategori pair
+apex category list             # List semua kategori
+apex category add <pair> <cat> # Tambah mapping manual
+apex category remove <pair>    # Hapus mapping
+
+# Equity curve
+apex equity status       # Status proteksi equity
+apex equity reset        # Reset equity peak
+
+# Mode interaktif
+apex run                 # REPL interaktif
 ```
 
-Backup disimpan di `backups/YYYY-MM-DD_HH-MM-SS_label/`. Sistem menyimpan 10 backup terbaru otomatis.
+---
 
-### Migrasi ke device lain
+## Telegram Commands
+
+| Command | Keterangan |
+|---|---|
+| `/start`, `/help` | Daftar perintah |
+| `/status` | Posisi aktif, statistik hari ini, pause info |
+| `/balance` | Saldo IDR dan koin tersedia |
+| `/stats` | Win rate, P&L total, jumlah lessons |
+| `/history` | 10 trade terakhir |
+| `/market` | Market Health score + breakdown komponen + pause history |
+| `/circuit` | Status semua circuit breaker |
+| `/cooldown` | Pair dalam cooldown + sisa waktu |
+| `/config` | Config aktif + profil yang dipakai |
+| `/log [N]` | N baris log terakhir (default: 20, max: 50) |
+| `/pause` | Pause screener (entry baru ditahan) |
+| `/resume` | Lanjutkan bot |
+| `/screen` | Jalankan screener sekali |
+| `/manage` | Jalankan manager sekali |
+| `/squeeze` | Scan BB Squeeze breakout |
+| `/stop <PAIR>` | Jual satu posisi (misal: `/stop BTC/IDR`) |
+| `/stopall` | Jual semua posisi (emergency) |
+| `/profile <nama>` | Ganti profil: `balanced`/`stabil`/`agresif`/`dryrun` |
+| (teks bebas) | Kirim ke AI agent (GENERAL mode) |
+
+---
+
+## Circuit Breaker
+
+Bot berhenti membuka posisi baru jika salah satu kondisi berikut terpenuhi:
+
+| Circuit Breaker | Kondisi | Reset |
+|---|---|---|
+| **Daily Loss Limit** | Kerugian hari ini >= `dailyLossLimitIDR` | Otomatis tengah malam |
+| **Equity Curve** | Drawdown >= `equityCurveDrawdownLimit` dari peak | Manual (`apex equity reset`) |
+| **SL Guard** | Kena SL >= `stoplossGuardMaxHits` dalam window jam | Otomatis setelah window berlalu |
+| **Market Pause** | Market Health score < 40 | Otomatis saat score kembali >= 40 |
+| **Bot Pause** | Manual via `/pause` atau dashboard | Manual via `/resume` |
+
+---
+
+## Jadwal Otomatis
+
+| Job | Waktu | Keterangan |
+|---|---|---|
+| Screener | Setiap 15 menit | Cari pair entry terbaik |
+| Manager | Setiap 2 menit | Monitor & exit posisi aktif |
+| Health Check | Setiap 60 menit | Log saldo & statistik |
+| Daily Report | 08:00 WIB | Laporan harian ke Telegram |
+| Auto Backup | 00:00 WIB | Backup data (simpan 7 terakhir) |
+| Category Discovery | 02:00 WIB | Auto-klasifikasi pair baru |
+| Weekly Digest | Senin 08:00 WIB | Ringkasan kategori ke Telegram |
+| BB Squeeze Scan | Setiap ~1 jam (4x screener) | Deteksi breakout opportunity |
+
+---
+
+## NPM Scripts
 
 ```bash
-git clone https://github.com/eggi-st/apex-bot.git
-cd apex-bot
-npm install
+npm start              # Bot saja (CLI mode)
+npm run dev            # Bot + auto-reload (development)
+npm run dry-run        # Bot simulasi
+npm run web            # Web dashboard saja
+npm run web:dry        # Web + simulasi
+npm run web:bot        # Web + bot scheduler (live)
+npm run web:bot:dry    # Web + bot scheduler (simulasi)
+npm run setup          # Setup wizard interaktif
+npm run backtest       # Backtesting
+npm run backup         # Backup manual
+npm run migrate        # Migrasi database
+npm run test           # Unit test
 ```
-
-Lalu copy file runtime (di luar git, secara manual):
-- `.env` | API keys & password
-- `data/` | trade history, posisi aktif, lessons
-- `user-config.json` | config yang sudah Anda tuning
-
-Detail lengkap: [DEPLOY.md](DEPLOY.md).
 
 ---
 
-## Struktur Data
+## Struktur File
 
 ```
-data/
-  state.json                       # posisi aktif, cooldown, session locks, equity peak
-  lessons.json                     # pelajaran & histori trade (legacy/index)
-  decisions.json                   # log keputusan agent (BUY/SELL/SKIP)
-  grids.json                       # grid trading aktif
-  apex.db                          # SQLite | trade history, signal weights, stats (primary)
-  pair-categories.json             # manual mapping pair → kategori (DI-TRACK git)
-  pair-categories-auto.json        # auto-classified pairs (gitignored, regenerated)
-  market-health-pauses.json        # pause session history (gitignored)
-  unmapped-pairs.json              # pair yang belum di-mapping manual (gitignored)
-
-logs/
-  apex.log                         # gabungan log (info + error)
-
-backups/
-  YYYY-MM-DD_HH-MM-SS_label/       # backup snapshot (auto + manual)
+apex-bot/
+├── agent.js              # AI agent (screener, manager, general)
+├── server.js             # Web server + WebSocket
+├── index.js              # Entry point CLI mode
+├── cli.js                # CLI commands
+├── lessons.js            # Adaptive learning system
+├── state.js              # State management (posisi, cooldown, lock)
+├── bot/
+│   └── scheduler.js      # Semua cron jobs & exit poller
+├── tools/
+│   ├── marketHealth.js   # Market Health scoring
+│   ├── screening.js      # Pair screening & scoring
+│   ├── executor.js       # Order execution (buy/sell)
+│   ├── indicators.js     # RSI, MA, BB, MACD, Volume
+│   └── ...               # Tool lainnya
+├── interfaces/
+│   └── telegram.js       # Telegram bot handler
+├── routes/
+│   └── api.js            # REST API endpoints
+├── public/
+│   ├── index.html        # Dashboard UI
+│   ├── app.js            # Frontend logic
+│   └── style.css         # Styling
+├── data/                 # Runtime data (state, lessons, db)
+├── backups/              # Auto backup harian
+├── logs/                 # Log files (rotasi otomatis, max 15 MB)
+├── user-config.json      # Konfigurasi bot
+└── .env                  # Environment variables (jangan di-commit)
 ```
-
-> Semua file `data/*` tidak di-commit ke git, **kecuali `pair-categories.json`** yang di-whitelist supaya mapping kategori konsisten antar machine.
-
-Detail arsitektur, modul, dan flow data: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 
-## Cara Kerja (Ringkas)
+## Kebutuhan VPS
 
-```
-Setiap N menit (config):  SCREENER agent
-  → Market Health check (skip cycle kalau pause)
-  → get_top_candidates (scan + scoring + kategori per pair)
-  → get_technical_indicators (RSI+slope, MA, BB, MACD, ATR, Volume ratio, VWAP, ADX)
-  → AI veto check dengan kategori + exit profile context
-  → place_buy_order (kalau scoring & filter terlewati)
+| Resource | Minimum | Rekomendasi |
+|---|---|---|
+| CPU | 1 vCPU | 1 vCPU |
+| RAM | 256 MB | 512 MB |
+| Disk | 2 GB | 5 GB |
+| Bandwidth | — | < 200 MB/bulan |
 
-Setiap N menit (config):  MANAGER agent
-  → loop semua posisi aktif
-  → resolve exit config per pair (mode global atau per-category)
-  → auto sell kalau SL/TP/trailing/ROI table/max hold tercapai
-  → BREAKEVEN_STOP dibedakan dari STOP_LOSS (visual + reasoning)
-  → monitor grid trading (fill detection + counter orders)
-
-Real-time:        WebSocket price stream
-  → update harga & P&L unrealized
-  → trigger exit kalau threshold tercapai (tanpa tunggu cycle)
-  → TP Ladder tier-by-tier (partial sell)
-
-Daily (02:00 WIB): Category Discovery
-  → scan semua pair IDR Indodax
-  → classify pair non-manual (mcap + ATR + name pattern)
-  → persist ke pair-categories-auto.json
-
-Weekly (Senin 08:00 WIB): Telegram digest
-  → pair baru terklasifikasi minggu ini
-  → low-confidence yang butuh review manual
-```
-
-Setiap trade dicatat ke SQLite. Bot **belajar otomatis**:
-- 13 signals dilacak: 10 boolean + 3 baru (volume_strong_spike, rsi_rising, multi_tf_oversold)
-- Sinyal yang historis profit diberi bobot lebih tinggi (Darwinian weighting)
-- Pair dengan win rate rendah masuk auto-blacklist
-- Jam dengan win rate < 30% masuk `noEntryHoursWIB`
-- Threshold volume otomatis naik saat banyak loss, turun saat win rate pulih
-- Pause sessions di-track dengan durasi (sekarang & history 30 terakhir)
+> Bottleneck utama bukan server, tapi biaya API OpenRouter (LLM calls ~23.000–46.000/bulan tergantung jumlah posisi aktif).
 
 ---
 
-## Troubleshooting
+## Keamanan
 
-### Bot tidak beli apapun
-1. Cek apakah ada error di Agent Log (web UI halaman Log)
-2. Pastikan `OPENROUTER_API_KEY` valid
-3. Cek apakah `DRY_RUN=true` (normal di awal)
-4. Pastikan saldo IDR cukup (min: `maxDeploymentIDR + minBalanceReserve`)
-5. Cek apakah circuit breaker aktif (dashboard muncul alert merah)
-
-### Error "Indodax API error"
-1. Pastikan API Key dan Secret benar
-2. Pastikan IP server tidak diblokir Indodax (cek whitelist IP di pengaturan API)
-3. Pastikan permission `Trade` sudah dicentang
-
-### Web UI tidak bisa dibuka
-1. Pastikan `npm run web:bot:dry` sudah berjalan
-2. Coba `http://127.0.0.1:3000` (bukan `localhost`)
-3. Cek port tidak dipakai proses lain: `netstat -ano | findstr :3000` (Windows) atau `lsof -i :3000` (Linux/Mac)
-
-### LLM tidak merespons / timeout
-1. Cek `OPENROUTER_API_KEY` valid dan punya kredit
-2. Bot akan otomatis fallback ke model gratis (`mistral-7b-instruct:free`)
-3. Cek koneksi internet server
-
----
-
-## Dokumentasi Lainnya
-
-- 📐 [ARCHITECTURE.md](ARCHITECTURE.md) | Detail modul, data flow, design decisions
-- 🚀 [DEPLOY.md](DEPLOY.md) | Deployment VPS, Nginx, systemd, troubleshooting prod
-- 🗺️ [ROADMAP.md](ROADMAP.md) | Sprint pending, backlog, & long-term goals
+- **Jangan commit `.env`** — berisi API key dan secret
+- Set `WEB_PASSWORD` yang kuat sebelum live
+- Gunakan `HOST=127.0.0.1` (default) agar dashboard tidak accessible dari jaringan luar
+- API Indodax: aktifkan hanya permission **View + Trade** — jangan aktifkan Withdraw
+- Jalankan `DRY_RUN=true` dulu minimal beberapa hari sebelum live trading
 
 ---
 
 ## Lisensi
 
-MIT License | bebas dipakai, dimodifikasi, dan didistribusikan. Lihat detail di [LICENSE](LICENSE).
-
----
-
-## Disclaimer
-
-Bot ini dibuat untuk tujuan edukasi dan eksperimen pribadi. **Tidak ada jaminan profit.** Pasar kripto sangat volatil. Gunakan dengan modal yang siap kamu kehilangan sepenuhnya. Tanggung jawab atas keputusan trading sepenuhnya pada penggunanya.
-
----
-
-<sub>Created by **Gereggi** · Built with Claude</sub>
+Private — tidak untuk distribusi.
