@@ -218,17 +218,36 @@ async function handleCommand(chatId, text) {
         const { getMarketHealth } = require('../tools/marketHealth');
         const h = await getMarketHealth();
         const icons = { normal: '✓', cautious: '⚠', pause: '🛑' };
+        const c = h.components || {};
+        const btcArrow  = c.btcTrend?.aboveMa50 ? '▲' : '▼';
+        const btcDev    = c.btcTrend?.deviationPct != null ? ` (${c.btcTrend.deviationPct > 0 ? '+' : ''}${c.btcTrend.deviationPct}%)` : '';
+        const fgVal     = c.fearGreed?.value != null ? `${c.fearGreed.value} ${escMd(c.fearGreed.signal || '')}` : '?';
+        const botWR     = Math.round((c.botPerform?.score || 0) / 25 * 100);
         const lines = [
           `${icons[h.action] || ''} *Market Health: ${h.action.toUpperCase()}* (${h.score}/100)`,
-          `_${h.reason}_`,
+          `_${escMd(h.reason)}_`,
           '',
-          '*Komponen:*',
-          `  Breadth ${h.components.breadth?.pct}% | BTC ${h.components.btcTrend?.aboveMa50 ? '▲' : '▼'}MA50 | F&G ${h.components.fearGreed?.value} | Bot WR ${Math.round((h.components.botPerform?.score || 0) / 25 * 100)}%`,
+          '*Komponen (masing\\-masing /25):*',
+          `  Breadth: *${c.breadth?.score ?? '?'}* — ${c.breadth?.pct ?? '?'}% pair bullish`,
+          `  BTC/MA50: *${c.btcTrend?.score ?? '?'}* — ${btcArrow}MA50${btcDev}`,
+          `  Fear&Greed: *${c.fearGreed?.score ?? '?'}* — index ${fgVal}`,
+          `  Bot WR: *${c.botPerform?.score ?? '?'}* — ${botWR}% (${c.botPerform?.recentTrades ?? 0} trade)`,
         ];
-        if (h.currentPause) {
+        if (h.action === 'pause' && h.pointsToCautious > 0) {
           lines.push('');
-          lines.push(`🛑 *Pause aktif:* sudah *${h.currentPause.elapsedStr}* sejak ${h.currentPause.startedAt.slice(0, 16).replace('T', ' ')}`);
-          lines.push(`Butuh +${h.pointsToCautious} point untuk unpause.`);
+          if (h.currentPause) {
+            lines.push(`🛑 *Pause aktif:* sudah *${h.currentPause.elapsedStr}* sejak ${h.currentPause.startedAt.slice(0, 16).replace('T', ' ')}`);
+          }
+          lines.push(`Butuh *+${h.pointsToCautious} point* untuk unpause (score ≥ 40).`);
+        } else if (h.action === 'cautious' && h.pointsToNormal > 0) {
+          lines.push('');
+          lines.push(`⚠ Butuh *+${h.pointsToNormal} point* untuk Normal (score ≥ 65, saat ini ${h.score}).`);
+          lines.push(`_Bot tetap entry tapi lebih selektif. Recheck setiap ${h.recheckIntervalMinutes || 15} menit._`);
+        }
+        if (h.recoveryHints && h.recoveryHints.length) {
+          lines.push('');
+          lines.push('*Komponen prioritas naik:*');
+          for (const r of h.recoveryHints) lines.push(`  • ${escMd(r)}`);
         }
         if (h.recentPauses && h.recentPauses.length) {
           lines.push('');

@@ -1290,11 +1290,14 @@ async function cmdMarket() {
     }
     print(`    Bot WR      ${C.white}${Math.round((c.botPerform?.score || 0) / 25 * 100)}%${C.reset} ${C.dim}(${c.botPerform?.recentTrades} recent trade, score ${c.botPerform?.score}/25)${C.reset}`);
 
-    // Current pause
-    if (h.currentPause) {
+    // Recovery message per action
+    if (h.action === 'pause' && h.currentPause) {
       print('');
       print(`  ${C.red}⏱  Pause AKTIF:${C.reset} sudah ${C.bold}${h.currentPause.elapsedStr}${C.reset} sejak ${C.dim}${h.currentPause.startedAt.slice(0,16).replace('T',' ')}${C.reset}`);
-      print(`  ${C.dim}Butuh +${h.pointsToCautious} point untuk unpause | recheck setiap ${h.recheckIntervalMinutes}m${C.reset}`);
+      print(`  ${C.dim}Butuh +${h.pointsToCautious} point untuk unpause (score ≥ 40) | recheck setiap ${h.recheckIntervalMinutes}m${C.reset}`);
+    } else if (h.action === 'cautious' && h.pointsToNormal > 0) {
+      print('');
+      print(`  ${C.yellow}⚠  Cautious mode:${C.reset} butuh ${C.bold}+${h.pointsToNormal} point${C.reset} untuk Normal ${C.dim}(score ≥ 65, saat ini ${h.score}) | recheck setiap ${h.recheckIntervalMinutes}m${C.reset}`);
     }
 
     // Recovery hints
