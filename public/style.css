@@ -2225,8 +2225,33 @@ select.config-input option { background: #1e293b; color: #e2e8f0; }
 }
 .mh-recovery-title { font-weight: 600; margin-bottom: 4px; }
 .mh-recovery-meta  { font-size: 0.7rem; opacity: 0.75; margin-bottom: 8px; }
-.mh-recovery-hints { font-size: 0.72rem; line-height: 1.5; color: #d1d5db; }
+.mh-recovery-hints { font-size: 0.72rem; line-height: 1.5; color: #d1d5db; margin-top: 8px; }
 .mh-recovery-hints strong { color: #f3f4f6; }
+
+/* Score breakdown per komponen (cautious state) */
+.mh-comp-breakdown { display: flex; flex-direction: column; gap: 5px; margin: 8px 0 4px; }
+.mh-comp-row {
+  display: grid;
+  grid-template-columns: 110px 1fr 40px auto;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.7rem;
+}
+.mh-comp-name   { color: #9ca3af; white-space: nowrap; }
+.mh-comp-bar-wrap {
+  height: 5px;
+  background: #1f2937;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.mh-comp-bar-fill {
+  height: 100%;
+  background: #ca8a04;
+  border-radius: 3px;
+  transition: width 0.4s ease;
+}
+.mh-comp-pts    { color: #f3f4f6; font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+.mh-comp-detail { color: #6b7280; font-size: 0.65rem; }
 
 /* Pause live duration (saat sedang pause) */
 .mh-pause-live {

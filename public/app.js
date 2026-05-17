@@ -3592,10 +3592,30 @@ function renderMarketHealth(h) {
         ${historyBlock}`;
       recoveryEl.classList.remove('hidden');
     } else if (h.action === 'cautious' && h.pointsToNormal > 0) {
+      // Score breakdown per komponen (masing-masing max 25)
+      const c = h.components || {};
+      const comps = [
+        { label: 'Breadth pasar',  score: c.breadth?.score   ?? '?', max: 25, detail: c.breadth?.pct != null    ? `${c.breadth.pct}% pair bullish`                     : '' },
+        { label: 'Tren BTC/MA50',  score: c.btcTrend?.score  ?? '?', max: 25, detail: c.btcTrend?.aboveMa50 != null ? (c.btcTrend.aboveMa50 ? '▲ di atas MA50' : '▼ di bawah MA50') + (c.btcTrend.deviationPct != null ? ` (${c.btcTrend.deviationPct > 0 ? '+' : ''}${c.btcTrend.deviationPct}%)` : '') : '' },
+        { label: 'Fear & Greed',   score: c.fearGreed?.score ?? '?', max: 25, detail: c.fearGreed?.value != null ? `index ${c.fearGreed.value} (${c.fearGreed.signal || ''})` : '' },
+        { label: 'Win Rate bot',   score: c.botPerform?.score ?? '?', max: 25, detail: c.botPerform?.recentTrades != null ? `${c.botPerform.recentTrades} trade terakhir`  : '' },
+      ];
+      const compRows = comps.map((cp) => {
+        const pct = typeof cp.score === 'number' ? Math.round(cp.score / cp.max * 100) : 0;
+        return `<div class="mh-comp-row">
+          <span class="mh-comp-name">${cp.label}</span>
+          <div class="mh-comp-bar-wrap"><div class="mh-comp-bar-fill" style="width:${pct}%"></div></div>
+          <span class="mh-comp-pts">${cp.score}/${cp.max}</span>
+          ${cp.detail ? `<span class="mh-comp-detail">${cp.detail}</span>` : ''}
+        </div>`;
+      }).join('');
+      const hints = (h.recoveryHints || []).map((s) => `• ${s}`).join('<br>');
       recoveryEl.innerHTML = `
         <div class="mh-recovery-box mh-recovery-cautious">
-          <div class="mh-recovery-title">⚠ Cautious mode | butuh +${h.pointsToNormal} point untuk Normal</div>
-          <div class="mh-recovery-meta">Bot tetap entry tapi lebih selektif. AI di-warn tentang kondisi pasar.</div>
+          <div class="mh-recovery-title">⚠ Cautious mode | butuh +${h.pointsToNormal} point untuk Normal (score ≥ 65)</div>
+          <div class="mh-recovery-meta">Bot tetap entry tapi lebih selektif. AI di-warn tentang kondisi pasar. Recheck otomatis setiap ${h.recheckIntervalMinutes || 15} menit.</div>
+          <div class="mh-comp-breakdown">${compRows}</div>
+          ${hints ? `<div class="mh-recovery-hints"><strong>Komponen paling realistis naik:</strong><br>${hints}</div>` : ''}
         </div>
         ${historyBlock}`;
       recoveryEl.classList.remove('hidden');
