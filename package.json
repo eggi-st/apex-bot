@@ -22,6 +22,7 @@
     "migrate": "node scripts/migrate.js",
     "test": "node scripts/test.js",
     "backtest": "node scripts/backtest.js",
+    "reset": "node scripts/reset-dryrun.js",
     "cli": "node cli.js"
   },
   "dependencies": {
