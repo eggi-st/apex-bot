@@ -91,6 +91,10 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
   const _screenerBlockNotified = new Map();
   const SCREENER_BLOCK_COOLDOWN_MS = 4 * 3600 * 1000; // 4 jam
 
+  /** Cooldown alert lock stuck | { pair: lastSentMs } — alert 1x per pair per 10 menit */
+  const _lockStuckNotified = new Map();
+  const LOCK_STUCK_ALERT_COOLDOWN_MS = 10 * 60 * 1000; // 10 menit
+
   /** cronTask[] | untuk cleanup saat stop() */
   const _cronTasks = [];
 
@@ -579,9 +583,13 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
             `[watchdog] PAIR_LOCK_STUCK pair=${lock.pair} executionId=${lock.executionId || '-'} type=${lock.type || '-'} ageMs=${ageMs}`
           );
           if (notify) {
-            Promise.resolve(notify(
-              `⚠️ Lock Stuck: *${lock.pair}*\nTipe: ${lock.type || '-'} | Sumber: ${lock.triggerSource || '-'}\nDurasi: ${Math.round(ageMs / 1000)}s\nExecution ID: ${lock.executionId || '-'}\nPair tidak bisa dieksekusi sampai bot di-restart atau lock hilang.`
-            )).catch(() => {});
+            const lastAlert = _lockStuckNotified.get(lock.pair) || 0;
+            if (now - lastAlert >= LOCK_STUCK_ALERT_COOLDOWN_MS) {
+              _lockStuckNotified.set(lock.pair, now);
+              Promise.resolve(notify(
+                `⚠️ Lock Stuck: *${lock.pair}*\nTipe: ${lock.type || '-'} | Sumber: ${lock.triggerSource || '-'}\nDurasi: ${Math.round(ageMs / 1000)}s\nExecution ID: ${lock.executionId || '-'}\nPair tidak bisa dieksekusi sampai bot di-restart atau lock hilang.`
+              )).catch(() => {});
+            }
           }
         } else if (ageMs >= LOCK_HIGH_WARN_MS) {
           logger.warn(
