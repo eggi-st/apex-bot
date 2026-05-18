@@ -532,6 +532,10 @@ function isEquityCurveDown(currentBalance, drawdownLimit) {
   return (peak - equity) / peak >= drawdownLimit;
 }
 
+function getEquityPeak() {
+  return loadState().equityPeak || 0;
+}
+
 function getEquityCurveStatus() {
   const state = loadState();
   return { peak: state.equityPeak || 0 };
@@ -564,6 +568,7 @@ module.exports = {
   isStoplossGuardActive,
   getStoplossGuardStatus,
   recordEquityPeak,
+  getEquityPeak,
   isEquityCurveDown,
   getEquityCurveStatus,
   getTotalEquity,

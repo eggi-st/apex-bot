@@ -228,6 +228,7 @@ router.post('/config', (req, res) => {
       maxHoldDurationHours  : { min: 1,     max: 720 },
       minEntryScore         : { min: 1,     max: 15 },
       dailyLossLimitIDR     : { min: 0,     max: 100000000 },
+      dailyLossLimitPct     : { min: 0,     max: 0.5 },
       equityCurveDrawdownLimit : { min: 0,  max: 0.9 },
     };
 
@@ -262,17 +263,28 @@ router.post('/config', (req, res) => {
       }
     }
 
-    // Cross-validation: ATR Dynamic SL/TP dan TP Ladder tidak bisa aktif bersamaan
+    // Cross-validation: ATR Dynamic SL/TP + TP Ladder boleh aktif bersamaan
+    // HANYA jika atrTpMin sudah di-set di atas tier terakhir ladder.
+    // Jika atrTpMin > last tier → ATR TP tidak akan pernah memotong ladder → aman.
     if (key === 'atrDynamicSlTp' && parsed === true) {
       const cfg = getConfig();
-      if (Array.isArray(cfg.tpLadder) && cfg.tpLadder.length > 0) {
-        return res.json({ ok: false, error: 'ATR Dynamic SL/TP tidak bisa diaktifkan saat TP Ladder dikonfigurasi. Kosongkan TP Ladder terlebih dahulu.' });
+      const ladder = cfg.tpLadder;
+      if (Array.isArray(ladder) && ladder.length > 0) {
+        const lastTierRoi = ladder[ladder.length - 1].roi;
+        const atrTpFloor  = cfg.atrTpMin ?? 0.12;
+        if (atrTpFloor <= lastTierRoi) {
+          return res.json({ ok: false, error: `ATR Dynamic SL/TP tidak bisa diaktifkan: atrTpMin (${(atrTpFloor * 100).toFixed(1)}%) harus lebih besar dari tier terakhir TP Ladder (${(lastTierRoi * 100).toFixed(1)}%). Naikkan atrTpMin terlebih dahulu.` });
+        }
       }
     }
     if (key === 'tpLadder' && Array.isArray(parsed) && parsed.length > 0) {
       const cfg = getConfig();
       if (cfg.atrDynamicSlTp === true) {
-        return res.json({ ok: false, error: 'TP Ladder tidak bisa dikonfigurasi saat ATR Dynamic SL/TP aktif. Nonaktifkan ATR Dynamic SL/TP terlebih dahulu.' });
+        const lastTierRoi = parsed[parsed.length - 1].roi;
+        const atrTpFloor  = cfg.atrTpMin ?? 0.12;
+        if (atrTpFloor <= lastTierRoi) {
+          return res.json({ ok: false, error: `TP Ladder tier terakhir (${(lastTierRoi * 100).toFixed(1)}%) harus lebih kecil dari atrTpMin (${(atrTpFloor * 100).toFixed(1)}%) saat ATR Dynamic SL/TP aktif. Turunkan tier terakhir atau naikkan atrTpMin.` });
+        }
       }
     }
 

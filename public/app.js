@@ -1744,8 +1744,10 @@ function renderConfigForm(config, defaults = {}) {
           tip: 'Modal minimum per posisi untuk dynamic sizing. AI akan sizing antara min dan maks berdasarkan kekuatan sinyal | sinyal kuat ≥3 = posisi penuh, sinyal lemah 2 = posisi minimum.' },
         { key: 'minBalanceReserve', label: 'Cadangan Minimum IDR',    type: 'idr',
           tip: 'Saldo IDR minimum yang selalu dijaga dan tidak boleh digunakan untuk trading. Mencegah bot menghabiskan seluruh saldo.' },
-        { key: 'dailyLossLimitIDR', label: 'Batas Loss Harian',       type: 'idr', danger: true,
-          tip: 'Circuit breaker: jika total kerugian hari ini mencapai nilai ini, bot berhenti membuka posisi baru hingga esok hari. Set 0 untuk menonaktifkan.' },
+        { key: 'dailyLossLimitPct', label: 'Batas Loss Harian (%)',    type: 'pct', danger: true,
+          tip: 'Circuit breaker dinamis: bot berhenti entry baru jika loss hari ini ≥ X% equity. Otomatis skala dengan modal (5% equity Rp2jt = Rp100rb, equity Rp5jt = Rp250rb). Set 0 untuk pakai batas IDR flat di bawah.' },
+        { key: 'dailyLossLimitIDR', label: 'Batas Loss Harian (IDR)',  type: 'idr', danger: true,
+          tip: 'Fallback saat batas % di atas = 0, atau saat startup pertama (equity belum tercatat). Jika batas % aktif, nilai ini diabaikan.' },
       ],
     },
 
@@ -1839,9 +1841,9 @@ function renderConfigForm(config, defaults = {}) {
         { key: 'atrDynamicSlTp',  label: 'ATR Dynamic | Aktif',        type: 'bool',
           tip: 'Aktifkan kalkulasi SL/TP berbasis ATR(14). Jika nonaktif, bot pakai stopLoss/takeProfit flat dari config.' },
         { key: 'atrSlMultiplier', label: 'ATR | Multiplier SL',         type: 'number',
-          tip: 'SL ditempatkan di (ATR × multiplier) di bawah harga entry. Nilai lebih besar = SL lebih lebar. Default 2.5×.' },
+          tip: 'SL ditempatkan di (ATR × multiplier) di bawah harga entry. Nilai lebih besar = SL lebih lebar. Default 1.5×.' },
         { key: 'atrTpMultiplier', label: 'ATR | Multiplier TP',         type: 'number',
-          tip: 'TP ditempatkan di (ATR × multiplier) di atas harga entry. Default 3.5× (risk-reward ~1.4×).' },
+          tip: 'TP ditempatkan di (ATR × multiplier) di atas harga entry. Default 5.0× (risk-reward ~3.3×).' },
         { key: 'atrSlMin',        label: 'ATR SL | Minimum (floor)',    type: 'pct', danger: true,
           tip: 'Batas bawah SL | SL tidak akan lebih lebar dari ini meski ATR besar. Contoh: -15 = maks 15% loss.' },
         { key: 'atrSlMax',        label: 'ATR SL | Maksimum (ceiling)', type: 'pct',
@@ -2375,12 +2377,24 @@ function renderConfigForm(config, defaults = {}) {
 
   const atrActive    = config.atrDynamicSlTp === true;
   const ladderActive = Array.isArray(config.tpLadder) && config.tpLadder.length > 0;
-  const conflictBanner = (atrActive && ladderActive)
-    ? `<div class="cfg-conflict-banner">
+  let conflictBanner = '';
+  if (atrActive && ladderActive) {
+    const lastTierRoi = config.tpLadder[config.tpLadder.length - 1].roi;
+    const atrTpFloor  = config.atrTpMin ?? 0.12;
+    if (atrTpFloor <= lastTierRoi) {
+      // Konflik nyata: ATR TP floor di bawah atau sama dengan tier terakhir ladder
+      conflictBanner = `<div class="cfg-conflict-banner">
         ⚠️ Konflik: <strong>ATR Dynamic SL/TP</strong> dan <strong>TP Ladder</strong> aktif bersamaan.
-        ATR TP akan memotong ladder di tengah jalan. Nonaktifkan salah satu sebelum menyimpan.
-       </div>`
-    : '';
+        atrTpMin (${(atrTpFloor * 100).toFixed(1)}%) ≤ tier terakhir ladder (${(lastTierRoi * 100).toFixed(1)}%) — ATR TP bisa menutup posisi sebelum ladder selesai.
+        Naikkan <strong>atrTpMin</strong> di atas ${(lastTierRoi * 100).toFixed(1)}% untuk mengharmonisasi.
+      </div>`;
+    } else {
+      // Harmonisasi terjaga: atrTpMin > last tier → keduanya aman berjalan bersamaan
+      conflictBanner = `<div class="cfg-harmony-banner">
+        ✅ ATR Dynamic SL/TP + TP Ladder aktif & terharmonisasi — atrTpMin (${(atrTpFloor * 100).toFixed(1)}%) sudah di atas tier terakhir ladder (${(lastTierRoi * 100).toFixed(1)}%).
+      </div>`;
+    }
+  }
 
   const html = conflictBanner + groups.map(({ title, desc, fields, restart }) => {
     const badge = restart

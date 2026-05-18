@@ -153,6 +153,31 @@ async function executeTool(name, args, role) {
       if (args.amount_idr > config.maxDeploymentIDR) {
         return `DITOLAK: Amount ${formatIDR(args.amount_idr)} melebihi batas ${formatIDR(config.maxDeploymentIDR)}`;
       }
+
+      // ── Max Portfolio Exposure ────────────────────────────────────────────
+      // Blokir entry baru jika total deployed sudah melebihi threshold equity.
+      // Altcoin sering highly correlated → banyak posisi = 1 bet besar.
+      if (config.maxPortfolioExposurePct > 0) {
+        try {
+          const balForExp  = await exchange.getBalance();
+          const equity     = state.getTotalEquity(balForExp.idr);
+          if (equity > 0) {
+            const activePos      = state.getPositions().filter((p) => p.status === 'active');
+            const totalDeployed  = activePos.reduce((s, p) => s + (p.amountIDR || 0), 0);
+            const thisDeploy     = args.amount_idr; // pre-sizing estimate (deploymentIDR belum dihitung di sini)
+            const afterDeploy    = (totalDeployed + thisDeploy) / equity;
+            if (afterDeploy > config.maxPortfolioExposurePct) {
+              return (
+                `DITOLAK: Max portfolio exposure ${(config.maxPortfolioExposurePct * 100).toFixed(0)}% terlampaui. ` +
+                `Deployed: ${formatIDR(totalDeployed)} + ${formatIDR(thisDeploy)} = ` +
+                `${(afterDeploy * 100).toFixed(1)}% dari equity ${formatIDR(equity)}.`
+              );
+            }
+          }
+        } catch (err) {
+          logger.warn(`[executor] Max exposure check gagal (non-fatal): ${err.message}`);
+        }
+      }
       if (!args.reasoning || args.reasoning.length < 20) {
         return `DITOLAK: reasoning wajib diisi minimal 20 karakter`;
       }
@@ -198,8 +223,70 @@ async function executeTool(name, args, role) {
       }
 
       const bal = await exchange.getBalance();
-      if (bal.idr - args.amount_idr < config.minBalanceReserve) {
-        return `DITOLAK: Saldo tidak cukup. IDR: ${formatIDR(bal.idr)}, dibutuhkan: ${formatIDR(args.amount_idr + config.minBalanceReserve)}`;
+
+      // ── Equity-based position sizing ──────────────────────────────────────
+      // Hitung deployment dari: equity × riskPct / abs(SL_efektif).
+      // Pair volatile → SL lebih lebar (dari ATR atau profil) → deploy lebih kecil.
+      // Pair smooth   → SL lebih ketat → deploy lebih besar.
+      // Pre-fetch indicator (cache-hit jika screener baru jalan) untuk ATR proxy.
+      // Di-clamp ke [minDeploymentIDR, maxDeploymentIDR] sebagai safety net.
+      let deploymentIDR = args.amount_idr;
+      {
+        const catCfgSizing   = resolveExitConfig(args.pair, config);
+        const proxyPrice     = ticker?.last || ticker?.sell || 0;
+
+        // Pre-fetch ATR (cached 5 menit — hampir selalu instant)
+        let preAtr = null;
+        if ((config.equityBasedSizing && config.riskPerTradePct > 0) || config.atrChaosMultiplier > 0) {
+          try {
+            const preInd = await getIndicators(args.pair, '1h');
+            preAtr = preInd?.atr ?? null;
+          } catch { /* non-fatal */ }
+        }
+
+        // SL efektif: pakai ATR-based jika aktif, fallback ke profil/global
+        let sizingSl = catCfgSizing.stopLoss || config.stopLoss || -0.04;
+        if (config.atrDynamicSlTp && preAtr && proxyPrice > 0) {
+          const { stopLoss: atrSlProxy } = calcAtrSlTp(proxyPrice, preAtr, catCfgSizing);
+          sizingSl = atrSlProxy;
+        }
+
+        // Equity sizing
+        if (config.equityBasedSizing && config.riskPerTradePct > 0 && Math.abs(sizingSl) > 0) {
+          const equity = state.getTotalEquity(bal.idr);
+          if (equity > 0) {
+            const riskIDR  = equity * config.riskPerTradePct;
+            const rawDeploy = riskIDR / Math.abs(sizingSl);
+            deploymentIDR  = Math.round(Math.max(
+              config.minDeploymentIDR  || 50000,
+              Math.min(rawDeploy, config.maxDeploymentIDR || 2000000)
+            ));
+            logger.info(
+              `[executor] Equity sizing ${args.pair}: equity=${formatIDR(equity)} ` +
+              `risk=${formatIDR(riskIDR)} SL=${(sizingSl * 100).toFixed(2)}% → deploy=${formatIDR(deploymentIDR)}`
+            );
+          }
+        }
+
+        // ATR Chaos filter — kurangi deployment jika market sedang panic/chaos
+        if (config.atrChaosMultiplier > 0 && preAtr && proxyPrice > 0) {
+          const atrRatio    = preAtr / proxyPrice;
+          const normalCeil  = Math.abs(catCfgSizing.atrSlMax || config.atrSlMax || 0.025);
+          const chaosThresh = normalCeil * config.atrChaosMultiplier; // mis. 0.025 × 2.5 = 6.25%
+          if (atrRatio > chaosThresh) {
+            const reduced = Math.round(deploymentIDR * (config.atrChaosDeployPct || 0.5));
+            logger.warn(
+              `[executor] ATR Chaos ${args.pair}: ATR=${(atrRatio * 100).toFixed(2)}% > ` +
+              `threshold=${(chaosThresh * 100).toFixed(2)}% | ` +
+              `deploy dikurangi: ${formatIDR(deploymentIDR)} → ${formatIDR(reduced)}`
+            );
+            deploymentIDR = Math.max(reduced, config.minDeploymentIDR || 50000);
+          }
+        }
+      }
+
+      if (bal.idr - deploymentIDR < config.minBalanceReserve) {
+        return `DITOLAK: Saldo tidak cukup. IDR: ${formatIDR(bal.idr)}, dibutuhkan: ${formatIDR(deploymentIDR + config.minBalanceReserve)}`;
       }
 
       // Lock pair sebelum eksekusi
@@ -209,7 +296,7 @@ async function executeTool(name, args, role) {
       try {
         order = await exchange.placeBuyOrder({
           pair: args.pair,
-          amountIDR: args.amount_idr,
+          amountIDR: deploymentIDR,
           orderType,
           limitPrice,
         });
@@ -247,7 +334,7 @@ async function executeTool(name, args, role) {
       // Tanpa fee-adjustment, fallback overstate coin ~0.2% karena fee belum dipotong.
       const amountCoin = (order.amountCoin && order.amountCoin > 0)
         ? order.amountCoin
-        : (args.amount_idr * (1 - (RATES.buy[buyFeeType] ?? RATES.buy.taker))) / entryPrice;
+        : (deploymentIDR * (1 - (RATES.buy[buyFeeType] ?? RATES.buy.taker))) / entryPrice;
 
       if (!(order.amountCoin > 0) && !order.dryRun) {
         logger.warn(`[executor] amountCoin fallback ke kalkulasi untuk ${args.pair} (exchange tidak return receive_coin) | estimasi: ${amountCoin.toFixed(8)}`);
@@ -302,9 +389,12 @@ async function executeTool(name, args, role) {
 
       // ── ATR dynamic SL/TP ────────────────────────────────────────────────
       // Gunakan ATR dari 1H indicators jika atrDynamicSlTp aktif di config.
+      // Pakai per-category resolved config agar atrTpMin/atrSlMax per profil berlaku.
+      // entryPrice dari fill aktual → akurasi terbaik untuk SL/TP.
       // calcAtrSlTp fallback ke flat config jika ATR tidak tersedia.
+      const exitCfgForAtr = resolveExitConfig(args.pair, config);
       let { stopLoss: dynSl, takeProfit: dynTp, method: slTpMethod } =
-        calcAtrSlTp(entryPrice, ind?.atr ?? null, config);
+        calcAtrSlTp(entryPrice, ind?.atr ?? null, exitCfgForAtr);
       if (slTpMethod !== 'flat') {
         logger.info(`[executor] ATR SL/TP ${args.pair}: SL=${(dynSl * 100).toFixed(2)}% TP=${(dynTp * 100).toFixed(2)}% (${slTpMethod})`);
       }
@@ -325,7 +415,7 @@ async function executeTool(name, args, role) {
           strategy: args.strategy || 'RULE_ENGINE',
           entryPrice,
           amountCoin,
-          amountIDR: args.amount_idr,
+          amountIDR: deploymentIDR,
           stopLoss:   dynSl,
           takeProfit: dynTp,
           orderId: order.orderId,
@@ -416,7 +506,7 @@ async function executeTool(name, args, role) {
         dryRun  : !!order.dryRun,
         details : {
           price    : entryPrice,
-          modal    : args.amount_idr,
+          modal    : deploymentIDR,
           sl       : pos.stopLoss,
           tp       : pos.takeProfit,
           slTpMethod,
@@ -463,7 +553,7 @@ async function executeTool(name, args, role) {
       // Blank line ('') antar grup biar baca lebih lega.
       const tgLines = [
         `🟢 BUY *${args.pair}*${dryTag}`,
-        `💰 ${formatIDR(entryPrice)} | Modal ${formatIDR(args.amount_idr)}`,
+        `💰 ${formatIDR(entryPrice)} | Modal ${formatIDR(deploymentIDR)}`,
         `🎯 SL: ${formatPercent(pos.stopLoss)} | TP: ${formatPercent(pos.takeProfit)}${slTpTag}`,
       ];
       if (categoryLine) {
@@ -481,7 +571,7 @@ async function executeTool(name, args, role) {
       // ── CLI return (juga dipakai agent log internal) ──────────────────────────
       const retLines = [
         `Order beli berhasil${dryTag}!`,
-        `Pair: ${args.pair} | Harga: ${formatIDR(entryPrice)} | Modal: ${formatIDR(args.amount_idr)}`,
+        `Pair: ${args.pair} | Harga: ${formatIDR(entryPrice)} | Modal: ${formatIDR(deploymentIDR)}`,
         `SL: ${formatPercent(pos.stopLoss)} | TP: ${formatPercent(pos.takeProfit)}${slTpTag}`,
       ];
       if (categoryLine)           retLines.push(categoryLine.replace(/^🏷\s*/, 'Kategori: '));

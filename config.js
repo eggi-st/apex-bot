@@ -8,7 +8,8 @@ const USER_CONFIG_PATH = path.join(__dirname, 'user-config.json');
 const defaults = {
   // Risk Management
   maxPositions: 3,
-  maxDeploymentIDR: 100000,
+  maxDeploymentIDR: 750000,   // Starter ~Rp2jt equity (equity × 1% / SL -4% ≈ 500rb, cap 750rb)
+                               // Medium ~Rp4.5jt: set 1500000 | High ~Rp8jt: set 2500000
   minBalanceReserve: 50000,
 
   // Exit Conditions
@@ -64,11 +65,19 @@ const defaults = {
   maxIterations: 15,
 
   // Safety circuit breakers
-  // Default 50.000 IDR | aktif out of the box, bukan 0 (off).
-  // Override via .env: DAILY_LOSS_LIMIT_IDR=200000
+  // dailyLossLimitPct | DIREKOMENDASIKAN — otomatis skala sesuai modal user.
+  //   0.05 = bot berhenti entry baru jika loss hari ini ≥ 5% equity.
+  //   Contoh: equity Rp2jt → limit Rp100rb | equity Rp5jt → limit Rp250rb.
+  //   0 = gunakan dailyLossLimitIDR flat (atau disabled jika IDR juga 0).
+  // Prioritas: pct > IDR. Jika pct > 0, nilai IDR di bawah diabaikan.
+  dailyLossLimitPct: 0.05,
+
+  // dailyLossLimitIDR | FALLBACK saat pct = 0, atau saat equity belum tercatat
+  //   (startup pertama kali sebelum ada equity peak).
+  //   Override via .env: DAILY_LOSS_LIMIT_IDR=200000
   dailyLossLimitIDR: (() => {
     const v = parseFloat(process.env.DAILY_LOSS_LIMIT_IDR);
-    return isNaN(v) ? 50000 : v;
+    return isNaN(v) ? 100000 : v;  // default naik 50rb → 100rb (lebih masuk akal untuk starter)
   })(),
 
   // Equity curve protection | default 20% drawdown dari peak → blokir entry baru.
@@ -185,6 +194,9 @@ const defaults = {
         { roi: 0.04, fraction: 0.30 },
         { roi: 0.06, fraction: 0.40 },
       ],
+      // ATR overrides: large_cap pair (BTC/ETH) ATR tipis → SL lebih ketat, TP floor di atas tier terakhir
+      atrSlMax: -0.02,   // ceiling: minimal -2% (BTC wick jarang >2% per 1H)
+      atrTpMin:  0.08,   // floor TP: 8% (> last tpLadder tier 6%) — harmonisasi terjaga
     },
     mid_cap: {
       // Dekat dengan default global | minim override
@@ -199,6 +211,9 @@ const defaults = {
         { roi: 0.06, fraction: 0.30 },
         { roi: 0.10, fraction: 0.40 },
       ],
+      // ATR overrides: mid_cap ATR moderat → floor TP di atas tier terakhir
+      atrSlMax: -0.025,  // ceiling: minimal -2.5%
+      atrTpMin:  0.12,   // floor TP: 12% (> last tpLadder tier 10%)
     },
     small_cap: {
       stopLoss: -0.05,
@@ -212,6 +227,9 @@ const defaults = {
         { roi: 0.08, fraction: 0.30 },
         { roi: 0.14, fraction: 0.40 },
       ],
+      // ATR overrides: small_cap lebih volatile
+      atrSlMax: -0.03,   // ceiling: minimal -3%
+      atrTpMin:  0.16,   // floor TP: 16% (> last tpLadder tier 14%)
     },
     memecoin: {
       stopLoss: -0.06,
@@ -225,6 +243,9 @@ const defaults = {
         { roi: 0.12, fraction: 0.35 },
         { roi: 0.20, fraction: 0.40 },
       ],
+      // ATR overrides: memecoin sangat volatile → SL lebih lebar, TP floor tinggi
+      atrSlMax: -0.04,   // ceiling: minimal -4% (memecoin wick normal bisa 3–4%)
+      atrTpMin:  0.22,   // floor TP: 22% (> last tpLadder tier 20%)
     },
   },
 
@@ -272,19 +293,57 @@ const defaults = {
     { roi: 0.10, fraction: 0.40 },  // Tier 3 | sisa diserahkan ke trailing
   ],
 
-  // ── ATR Dynamic SL/TP (Bulan depan) ──────────────────────────────────────
-  // Gunakan ATR(14) dari OHLCV 1H untuk hitung SL/TP yang proporsional
-  // terhadap volatilitas pair | pair volatile dapat SL lebih lebar, pair quiet lebih ketat.
+  // ── ATR Dynamic SL/TP ────────────────────────────────────────────────────
+  // Gunakan ATR(14) dari OHLCV 1H untuk hitung SL/TP proporsional terhadap
+  // volatilitas pair. Pair volatile → SL lebih lebar, pair quiet → lebih ketat.
   // false = pakai stopLoss/takeProfit flat dari config (perilaku lama).
-  // true  = SL = -(atrSlMultiplier × ATR / entryPrice), TP = atrTpMultiplier × ATR / entryPrice.
-  // Selalu dibatasi di antara atrSlMin/atrSlMax dan atrTpMin/atrTpMax.
-  atrDynamicSlTp: false,
-  atrSlMultiplier: 2.5,   // SL = 2.5× ATR di bawah entry
-  atrTpMultiplier: 3.5,   // TP = 3.5× ATR di atas entry (risk-reward ~1.4×)
-  atrSlMin: -0.15,        // floor: SL tidak lebih dari -15%
-  atrSlMax: -0.03,        // ceiling: SL minimal -3% (lindungi dari spread noise)
-  atrTpMin:  0.03,        // floor: TP minimal 3%
-  atrTpMax:  0.25,        // ceiling: TP tidak lebih dari 25%
+  // true  = SL = -(atrSlMultiplier × ATR / entryPrice), dibatasi atrSlMin/atrSlMax.
+  //         TP = atrTpMultiplier × ATR / entryPrice, dibatasi atrTpMin/atrTpMax.
+  //
+  // RR target: atrTpMultiplier / atrSlMultiplier = 5.0/1.5 ≈ 3.3× (sehat)
+  //
+  // PENTING — harmonisasi dengan tpLadder:
+  //   atrTpMin HARUS > tpLadder tier terakhir (default 0.10)
+  //   agar flat-TP tidak menutup posisi sebelum tier akhir ladder sempat fire.
+  //   Per-category: tiap strategyProfile dapat override atrTpMin sendiri.
+  atrDynamicSlTp:  true,
+  atrSlMultiplier: 1.5,   // SL = 1.5× ATR — cukup untuk hindari noise, tidak terlalu lebar
+  atrTpMultiplier: 5.0,   // TP = 5× ATR — RR ~3.3× secara konsisten
+  atrSlMin: -0.12,        // floor SL: tidak lebih dari -12% (protect dari spike ekstrem)
+  atrSlMax: -0.025,       // ceiling SL: minimal -2.5% (cover fee + spread)
+  atrTpMin:  0.12,        // floor TP: minimal 12% (harus > tpLadder tier terakhir 10%)
+  atrTpMax:  0.35,        // ceiling TP: tidak lebih dari 35%
+
+  // ── Equity-Based Position Sizing ──────────────────────────────────────────
+  // false = pakai amount_idr langsung dari AI (perilaku lama).
+  // true  = hitung deployment dari: equity × riskPerTradePct / abs(SL_dynamic).
+  //         Pair volatile → SL lebih lebar → deployment lebih kecil otomatis.
+  //         Pair smooth   → SL lebih ketat → deployment lebih besar otomatis.
+  //
+  // Contoh: equity Rp5jt, risk 1%, SL -5% → deploy = 50rb/0.05 = Rp1jt
+  //         equity Rp5jt, risk 1%, SL -10% → deploy = 50rb/0.10 = Rp500k
+  //
+  // Hasil di-clamp ke [minDeploymentIDR, maxDeploymentIDR] sebagai safety net.
+  equityBasedSizing: false,
+  riskPerTradePct:   0.01,   // 1% equity per trade (standar profesional 0.5–2%)
+
+  // ── Max Portfolio Exposure ────────────────────────────────────────────────
+  // Batasi total modal yang deployed serentak sebagai % dari total equity.
+  // 0 = disabled. 0.30 = maks 30% equity boleh terbuka sekaligus.
+  //
+  // Penting saat altcoin highly correlated: 6 posisi long semua = 1 bet besar.
+  // Circuit breaker ini mencegah overexposure di market chaos.
+  maxPortfolioExposurePct: 0,
+
+  // ── ATR Chaos Filter ─────────────────────────────────────────────────────
+  // Jika ATR pair > atrChaosMultiplier × rata-rata ATR normal (estimasi dari
+  // atrSlMin/Max midpoint), deployment dikurangi ke atrChaosDeployPct dari
+  // nilai equity-sized (atau flat maxDeploymentIDR jika equity sizing off).
+  //
+  // Tujuan: lindungi dari spread melebar + slippage tinggi saat panic market.
+  // 0 = disabled. 2.5 = chaos jika ATR > 2.5× batas normal.
+  atrChaosMultiplier: 2.5,
+  atrChaosDeployPct:  0.5,   // kurangi deployment 50% saat chaos terdeteksi
 
   // ── Limit Order Entry (Minggu ini) ────────────────────────────────────────
   // Gunakan limit order saat entry untuk mencegah slippage di order book tipis.
@@ -326,6 +385,7 @@ const PROFILES = {
     autoBlacklistMinTrades:     4,
     autoBlacklistMaxWinRate:    0.30,
     temperature:                0.2,
+    dailyLossLimitPct:          0.03,  // konservatif: stop setelah 3% equity hilang dalam sehari
   },
 
   // dryrun: maksimalkan frekuensi trade simulasi agar bot cepat belajar.
@@ -334,9 +394,11 @@ const PROFILES = {
   // CATATAN: profile ini TIDAK otomatis aktifkan DRY_RUN. Set DRY_RUN=true
   //   di .env untuk benar-benar blokir order nyata ke Indodax.
   dryrun: {
+    maxPositions:               5,    // lebih banyak posisi simultan → data belajar lebih cepat
     minEntryScore:              4,    // lebih rendah → lebih banyak entry → lebih banyak data belajar
     cooldownAfterSlMinutes:     5,    // cooldown sangat pendek → bot cepat coba lagi
     cooldownAfterTpMinutes:     5,
+    dailyLossLimitPct:          0,    // nonaktif → pct 0 = skip override, pakai IDR di bawah
     dailyLossLimitIDR:          0,    // nonaktif → tidak ada yg menghentikan simulasi
     stoplossGuardMaxHits:       0,    // nonaktif → biarkan bot terus belajar walau banyak SL
     equityCurveDrawdownLimit:   0,    // nonaktif → tidak ada equity protection saat simulasi
@@ -353,6 +415,7 @@ const PROFILES = {
     cooldownAfterSlMinutes:     90,       // re-entry lebih cepat setelah SL
     cooldownAfterTpMinutes:     10,       // kejar peluang berikutnya lebih cepat
     temperature:                0.35,     // LLM sedikit lebih berani ambil peluang
+    dailyLossLimitPct:          0.08,     // agresif: toleransi lebih tinggi, stop setelah 8% equity
   },
 };
 
@@ -389,6 +452,23 @@ function getConfig() {
   }
   const merged        = { ...defaults, ...profileValues, ...userConfig };
   delete merged.activeProfile; // meta-key, bukan setting trading
+
+  // ── Dynamic daily loss limit ──────────────────────────────────────────────
+  // Jika dailyLossLimitPct > 0, override dailyLossLimitIDR dengan equity × pct.
+  // Semua kode downstream (executor, startup, API, CLI) tetap pakai
+  // config.dailyLossLimitIDR tanpa perlu diubah — nilainya sudah dihitung di sini.
+  if (merged.dailyLossLimitPct > 0) {
+    try {
+      // lazy require — hindari circular dep saat module pertama kali di-load
+      const { getEquityPeak } = require('./state');
+      const peak = getEquityPeak();
+      if (peak > 0) {
+        merged.dailyLossLimitIDR = Math.round(peak * merged.dailyLossLimitPct);
+      }
+      // peak = 0 → equity belum pernah tercatat (startup fresh) → pakai IDR fallback
+    } catch { /* state belum siap → pakai dailyLossLimitIDR fallback */ }
+  }
+
   _configCache   = merged;
   _configCacheAt = Date.now();
   return _configCache;

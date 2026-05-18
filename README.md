@@ -9,9 +9,14 @@ Bot trading otomatis berbasis AI untuk exchange Indodax (IDR). Menggunakan LLM v
 - **AI Agent (Screener & Manager)** — LLM menjalankan agentic loop untuk screening kandidat entry dan monitoring exit posisi aktif
 - **Market Health Scoring** — Skor 0–100 dari 4 komponen pasar; otomatis pause entry saat pasar buruk
 - **Adaptive Learning** — Bobot 13 sinyal teknikal dievaluasi ulang setiap trade (Darwinian weighting)
-- **Exit Management Real-time** — Trailing TP, breakeven, partial TP ladder, max hold duration via price stream
-- **Circuit Breaker Berlapis** — Daily loss limit, equity curve drawdown, SL guard, market pause
-- **TP Ladder (N-tier)** — Partial sell bertahap di beberapa level profit
+- **Exit Management Real-time** — Trailing TP, breakeven, TP ladder N-tier, max hold duration via price stream
+- **ATR Dynamic SL/TP** — SL/TP dihitung otomatis dari volatilitas pair (ATR 1H); pair volatile → SL lebih lebar, pair tenang → lebih ketat
+- **Equity-Based Sizing** — Deploy modal proporsional terhadap equity & risiko: `equity × 1% / abs(SL)`; pair volatile otomatis dapat alokasi lebih kecil
+- **Per-Category Exit** — Profil SL/TP/Ladder berbeda untuk large_cap, mid_cap, small_cap, memecoin
+- **ATR Chaos Filter** — Kurangi deployment 50% saat volatilitas pair melonjak (panic market)
+- **Max Portfolio Exposure** — Batasi total modal terbuka sekaligus (default 30% equity)
+- **Circuit Breaker Berlapis** — Daily loss limit dinamis (% equity), equity curve drawdown, SL guard, market pause
+- **TP Ladder (N-tier)** — Partial sell bertahap di beberapa level profit; aktif by default
 - **Web Dashboard** — Real-time via WebSocket, auth password, mobile-friendly
 - **Telegram** — Monitoring & kontrol penuh via command
 - **CLI** — Trading manual, analytics, backtest, screener, config
@@ -111,7 +116,7 @@ npm run web:bot:dry
 | `TELEGRAM_BOT_TOKEN` | Tidak | Token bot Telegram (dari @BotFather) |
 | `TELEGRAM_CHAT_ID` | Tidak | Chat ID untuk notifikasi |
 | `DRY_RUN` | Tidak | `true` = simulasi, `false` = live (default: `true`) |
-| `DAILY_LOSS_LIMIT_IDR` | Tidak | Batas kerugian harian dalam Rupiah (0 = nonaktif) |
+| `DAILY_LOSS_LIMIT_IDR` | Tidak | Fallback batas kerugian harian (IDR). Diabaikan jika `dailyLossLimitPct > 0` di config |
 | `WEB_PASSWORD` | Tidak | Password dashboard web (wajib diisi sebelum live) |
 | `HOST` | Tidak | Bind address (default: `127.0.0.1`) |
 | `PORT` | Tidak | Port dashboard (default: `3000`) |
@@ -120,33 +125,83 @@ npm run web:bot:dry
 
 ### `user-config.json` — Parameter Utama
 
+#### Risk Management
+
 | Key | Default | Keterangan |
 |---|---|---|
-| `model` | `openai/gpt-oss-120b:free` | Model LLM (OpenRouter model ID) |
-| `maxPositions` | `6` | Jumlah posisi aktif maksimum |
-| `stopLoss` | `-0.04` | Stop loss (-4%) |
-| `takeProfit` | `0.15` | Take profit (+15%) |
+| `maxPositions` | `3` | Jumlah posisi aktif maksimum |
+| `maxDeploymentIDR` | `750000` | Modal maksimum per posisi (Rp 750rb untuk starter ~Rp2jt equity) |
+| `minDeploymentIDR` | `50000` | Modal minimum per posisi |
+| `minBalanceReserve` | `50000` | Saldo IDR minimum yang selalu dijaga |
+| `equityBasedSizing` | `false` | Sizing otomatis: `equity × riskPerTradePct / abs(SL)` |
+| `riskPerTradePct` | `0.01` | Risiko per trade sebagai % equity (1% = standar profesional) |
+| `maxPortfolioExposurePct` | `0` | Maks total modal terbuka sekaligus (0.30 = 30% equity) |
+| `dailyLossLimitPct` | `0.05` | **Rekomendasi** — circuit breaker: stop jika loss >= X% equity hari ini. Otomatis skala dengan modal |
+| `dailyLossLimitIDR` | `100000` | Fallback IDR saat pct = 0 atau equity belum tercatat |
+
+#### Exit Conditions
+
+| Key | Default | Keterangan |
+|---|---|---|
+| `stopLoss` | `-0.04` | Stop loss flat (-4%) — dipakai saat ATR Dynamic SL/TP nonaktif |
+| `takeProfit` | `0.15` | Take profit flat (+15%) — safety net di atas TP Ladder |
 | `trailingTpTrigger` | `0.08` | Trailing TP aktif setelah profit +8% |
 | `trailingTpRetracement` | `0.025` | Close saat retrace -2.5% dari puncak |
 | `breakevenTrigger` | `0.025` | Geser SL ke breakeven saat profit +2.5% |
-| `maxHoldDurationHours` | `24` | Max durasi hold posisi (jam) |
-| `minVolume24hIDR` | `874503125` | Min volume 24 jam (Rp 874.5 juta) |
-| `minEntryScore` | `5` | Min rule engine score untuk entry |
+| `maxHoldDurationHours` | `48` | Max durasi hold posisi (jam) |
+| `exitStrategyMode` | `global` | `global` = satu profil semua pair; `per_category` = beda profil per kategori |
+
+#### ATR Dynamic SL/TP
+
+| Key | Default | Keterangan |
+|---|---|---|
+| `atrDynamicSlTp` | `true` | SL/TP dihitung dari ATR(14) 1H; otomatis menyesuaikan volatilitas pair |
+| `atrSlMultiplier` | `1.5` | SL = 1.5× ATR di bawah entry |
+| `atrTpMultiplier` | `5.0` | TP = 5× ATR di atas entry (RR ~3.3×) |
+| `atrSlMin` | `-0.12` | Floor SL: tidak lebih dari -12% |
+| `atrSlMax` | `-0.025` | Ceiling SL: minimal -2.5% (cover fee + spread) |
+| `atrTpMin` | `0.12` | Floor TP: minimal 12% (harus > tier terakhir TP Ladder) |
+| `atrTpMax` | `0.35` | Ceiling TP: tidak lebih dari 35% |
+| `atrChaosMultiplier` | `2.5` | Deteksi chaos: ATR > 2.5× normal → kurangi deployment |
+| `atrChaosDeployPct` | `0.5` | Kurangi deployment menjadi 50% saat chaos |
+
+#### TP Ladder
+
+| Key | Default | Keterangan |
+|---|---|---|
+| `tpLadder` | `[{roi:0.03,fraction:0.3},{roi:0.06,fraction:0.3},{roi:0.10,fraction:0.4}]` | Partial sell bertahap. `[]` = nonaktif |
+
+#### Screening & Filter
+
+| Key | Default | Keterangan |
+|---|---|---|
+| `minVolume24hIDR` | `500000000` | Min volume 24 jam (Rp 500 juta) |
+| `minEntryScore` | `5` | Min rule engine score (0–15) untuk entry |
 | `maxSpread` | `0.005` | Max bid-ask spread (0.5%) |
-| `screenerIntervalMinutes` | `15` | Interval screener cycle |
-| `managerIntervalMinutes` | `2` | Interval manager cycle |
-| `limitOrderEntry` | `false` | Gunakan limit order saat entry |
-| `tpLadder` | `[]` | Ladder partial sell — contoh: `[{"trigger":0.05,"fraction":0.3},{"trigger":0.10,"fraction":0.5}]` |
 | `noEntryHoursWIB` | `[]` | Jam (0–23 WIB) tanpa entry baru |
 | `whitelistPairs` | `[]` | Pair yang boleh di-trade (kosong = semua) |
 | `blacklistPairs` | `[]` | Pair yang diblokir |
-| `activeProfile` | `dryrun` | Profil aktif: `balanced`/`stabil`/`agresif`/`dryrun` |
-| `dailyLossLimitIDR` | `0` | Batas kerugian harian (override .env) |
-| `equityCurveDrawdownLimit` | `0.20` | Max drawdown dari equity peak (20%) |
-| `stoplossGuardMaxHits` | `3` | Max SL dalam window waktu tertentu |
-| `cooldownAfterSlMinutes` | `60` | Cooldown pair setelah kena SL |
-| `cooldownAfterTpMinutes` | `30` | Cooldown pair setelah TP |
 | `autoBlacklistMaxWinRate` | `0.25` | Auto-blacklist pair dengan WR < 25% |
+
+#### Jadwal & Model
+
+| Key | Default | Keterangan |
+|---|---|---|
+| `screenerIntervalMinutes` | `30` | Interval screener cycle |
+| `managerIntervalMinutes` | `1` | Interval manager cycle |
+| `model` | `anthropic/claude-haiku-4-5-20251001` | Model LLM utama (OpenRouter model ID) |
+| `fallbackModel` | `mistralai/mistral-7b-instruct:free` | Model fallback jika utama error |
+| `limitOrderEntry` | `true` | Gunakan limit order saat entry (cegah slippage) |
+| `activeProfile` | `balanced` | Profil aktif: `balanced`/`stabil`/`agresif`/`dryrun` |
+
+#### Circuit Breaker
+
+| Key | Default | Keterangan |
+|---|---|---|
+| `equityCurveDrawdownLimit` | `0.20` | Max drawdown dari equity peak (20%) |
+| `stoplossGuardMaxHits` | `3` | Max SL dalam 1 jam sebelum entry diblokir sementara |
+| `cooldownAfterSlMinutes` | `120` | Cooldown pair setelah kena SL |
+| `cooldownAfterTpMinutes` | `15` | Cooldown pair setelah TP |
 
 ---
 
@@ -252,7 +307,7 @@ Bot berhenti membuka posisi baru jika salah satu kondisi berikut terpenuhi:
 
 | Circuit Breaker | Kondisi | Reset |
 |---|---|---|
-| **Daily Loss Limit** | Kerugian hari ini >= `dailyLossLimitIDR` | Otomatis tengah malam |
+| **Daily Loss Limit** | Kerugian hari ini >= `dailyLossLimitPct` × equity (atau `dailyLossLimitIDR` jika pct=0) | Otomatis tengah malam |
 | **Equity Curve** | Drawdown >= `equityCurveDrawdownLimit` dari peak | Manual (`apex equity reset`) |
 | **SL Guard** | Kena SL >= `stoplossGuardMaxHits` dalam window jam | Otomatis setelah window berlalu |
 | **Market Pause** | Market Health score < 40 | Otomatis saat score kembali >= 40 |
@@ -288,6 +343,7 @@ npm run web:bot:dry    # Web + bot scheduler (simulasi)
 npm run setup          # Setup wizard interaktif
 npm run backtest       # Backtesting
 npm run backup         # Backup manual
+npm run fresh-start    # Reset data trading (preserve lessons & signal weights)
 npm run migrate        # Migrasi database
 npm run test           # Unit test
 ```
@@ -320,6 +376,12 @@ apex-bot/
 │   ├── index.html        # Dashboard UI
 │   ├── app.js            # Frontend logic
 │   └── style.css         # Styling
+├── utils/
+│   ├── resolveExitConfig.js  # Merge per-category exit profile
+│   └── ...
+├── scripts/
+│   ├── fresh-start.js    # Reset data trading (preserve lessons & weights)
+│   └── backup.js         # Backup & restore
 ├── data/                 # Runtime data (state, lessons, db)
 ├── backups/              # Auto backup harian
 ├── logs/                 # Log files (rotasi otomatis, max 15 MB)

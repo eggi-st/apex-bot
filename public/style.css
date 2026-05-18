@@ -1468,6 +1468,17 @@ select.config-input option { background: #1e293b; color: #e2e8f0; }
   line-height: 1.5;
 }
 
+.cfg-harmony-banner {
+  background: #052e16;
+  border: 1px solid #166534;
+  color: #86efac;
+  border-radius: 6px;
+  padding: 10px 14px;
+  font-size: 12px;
+  margin-bottom: 12px;
+  line-height: 1.5;
+}
+
 /* ─── PnL Calendar ─────────────────────────────────────────────────────────── */
 #page-pnlcal { display: none; }
 #page-pnlcal:not(.hidden) { display: flex !important; flex-direction: column; }
