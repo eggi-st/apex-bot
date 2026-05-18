@@ -925,6 +925,19 @@ async function executeTool(name, args, role) {
           executionId         : partialExecutionId,
           tpLevel             : args.tp_level ?? null,
         });
+      } catch (err) {
+        if (err instanceof state.FatalStateError) {
+          const ctx = err.context || {};
+          Promise.resolve(telegramNotify?.(
+            `🚨 *STATE CORRUPTION*\n` +
+            `Pair: *${args.pair}*\n` +
+            `${err.message}\n` +
+            `amountCoin: ${ctx.amountCoin} | fraction: ${ctx.fraction}\n` +
+            `executionId: ${partialExecutionId} | tpLevel: ${ctx.tpLevel ?? '-'}\n` +
+            `⚠️ Cek posisi manual di Indodax.`
+          )).catch(() => {});
+        }
+        throw err;
       } finally {
         // Selalu unlock | pastikan pair tidak stuck locked meski partialClosePosition throw
         state.unlockPair(args.pair, { executionId: partialExecutionId });
