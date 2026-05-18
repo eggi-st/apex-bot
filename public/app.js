@@ -1383,6 +1383,13 @@ function renderIndicators(ind, pair) {
          :             { t: 'TENGAH',       c: 'sig-yellow' };
   })();
 
+  // Candle age signal
+  const ageMin = ind.candleAgeMs > 0 ? Math.round(ind.candleAgeMs / 60000) : null;
+  const ageSig = ageMin == null    ? { t: '|',      c: 'sig-gray'   }
+               : ageMin < 90      ? { t: 'FRESH',   c: 'sig-green'  }
+               : ageMin < 180     ? { t: 'AGING',   c: 'sig-yellow' }
+               :                    { t: 'STALE',   c: 'sig-red'    };
+
   const rows = [
     { icon: '◑', label: 'RSI (14)',        value: sf(ind.rsi, 1),                          sig: rsiSig },
     { icon: '⟋', label: 'Moving Average',  value: `MA20 ${formatIDR(ind.ma20)}`,            sig: maSig },
@@ -1391,6 +1398,7 @@ function renderIndicators(ind, pair) {
     { icon: '▲', label: 'Volume',          value: `${sf(volRatio, 1)}× rata-rata`,          sig: volSig },
     ...(bbSig ? [{ icon: '⊟', label: 'Bollinger Bands', value: `${formatIDR(ind.bb?.lower)} ~ ${formatIDR(ind.bb?.upper)}`, sig: bbSig }] : []),
     { icon: '≋', label: 'ATR Volatilitas', value: formatIDR(ind.atr),                       sig: { t: 'INFO', c: 'sig-blue' } },
+    { icon: '⏱', label: 'Candle Age',      value: ageMin != null ? `${ageMin} menit lalu` : '|', sig: ageSig },
   ];
 
   const el = document.getElementById('indicators-result');

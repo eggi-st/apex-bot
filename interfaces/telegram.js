@@ -28,6 +28,7 @@ const SETCFG_SAFE_KEYS = new Set([
   'minEntryScore', 'minVolume24hIDR', 'dailyLossLimitIDR', 'equityCurveDrawdownLimit',
   'screenerIntervalMinutes', 'managerIntervalMinutes',
   'activeProfile',
+  'maxPortfolioExposurePct',
 ]);
 
 function parseConfigValue(str) {

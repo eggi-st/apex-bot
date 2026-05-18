@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { getConfig, getDefaults, updateConfig, isDryRun, PROFILES, VALID_PROFILES, getActiveProfile } = require('../config');
-const { getPositions, getPosition, clearSessionLocks, getDailyLoss, isDailyLossLimitHit } = require('../state');
+const { getPositions, getPosition, clearSessionLocks, getDailyLoss, isDailyLossLimitHit, getActiveLocks } = require('../state');
 const { getCategoryWithMeta } = require('../utils/category');
 
 // Attach category info ke position/trade object | supaya frontend tidak perlu
@@ -681,6 +681,18 @@ router.post('/profiles/activate', (req, res) => {
   } catch (err) {
     res.json({ ok: false, error: err.message });
   }
+});
+
+router.get('/locks', (req, res) => {
+  const locks = getActiveLocks();
+  const now = Date.now();
+  res.json({
+    ok: true,
+    data: locks.map((l) => ({
+      ...l,
+      ageMs: l.lockedAt ? now - l.lockedAt : -1,
+    })),
+  });
 });
 
 router.post('/pause', (req, res) => {
