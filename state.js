@@ -374,23 +374,40 @@ function isInCooldown(pair) {
 // dan SEMUA upaya sell berikutnya di-DITOLAK selamanya sampai server di-restart
 // dan state.json diedit manual.
 
-const _pairExecutionLocks = new Set(); // in-memory only
+// Map: pair → { lockedAt, type, triggerSource, executionId }
+const _pairExecutionLocks = new Map(); // in-memory only
 
-function lockPair(pair) {
-  // Sell/execution locks → in-memory Set (tidak disimpan ke disk)
-  // BUG-FIX | return true kalau acquired, false kalau sudah dikunci.
-  // Sebelumnya return undefined | caller tidak bisa detect race condition.
+function lockPair(pair, meta = {}) {
+  // Sell/execution locks → in-memory Map (tidak disimpan ke disk)
+  // Return true kalau acquired, false kalau sudah dikunci.
   if (_pairExecutionLocks.has(pair)) return false;
-  _pairExecutionLocks.add(pair);
+  const lockedAt = Date.now();
+  _pairExecutionLocks.set(pair, { lockedAt, ...meta });
+  logger.debug(
+    `[state] PAIR_LOCK_ACQUIRED pair=${pair} executionId=${meta.executionId || '-'} type=${meta.type || '-'} src=${meta.triggerSource || '-'}`
+  );
   return true;
 }
 
-function unlockPair(pair) {
+function unlockPair(pair, meta = {}) {
+  if (!_pairExecutionLocks.has(pair)) {
+    logger.warn(`[state] unlockPair pair=${pair} sudah tidak terkunci (double-unlock atau lock tidak pernah acquired)`);
+    return;
+  }
+  const lockData = _pairExecutionLocks.get(pair);
+  const durationMs = lockData?.lockedAt ? Date.now() - lockData.lockedAt : -1;
   _pairExecutionLocks.delete(pair);
+  logger.debug(
+    `[state] PAIR_LOCK_RELEASED pair=${pair} executionId=${meta.executionId || lockData?.executionId || '-'} durationMs=${durationMs} outcome=${meta.outcome || '-'}`
+  );
 }
 
 function isLocked(pair) {
   return _pairExecutionLocks.has(pair);
+}
+
+function getActiveLocks() {
+  return Array.from(_pairExecutionLocks.entries()).map(([pair, meta]) => ({ pair, ...meta }));
 }
 
 // Screener session locks | disimpan ke disk agar tidak beli pair yang sama
@@ -557,6 +574,7 @@ module.exports = {
   lockPair,
   unlockPair,
   isLocked,
+  getActiveLocks,
   addSessionLock,
   isSessionLocked,
   clearSessionLocks,

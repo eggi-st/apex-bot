@@ -289,8 +289,9 @@ async function executeTool(name, args, role) {
         return `DITOLAK: Saldo tidak cukup. IDR: ${formatIDR(bal.idr)}, dibutuhkan: ${formatIDR(deploymentIDR + config.minBalanceReserve)}`;
       }
 
-      // Lock pair sebelum eksekusi
-      state.lockPair(args.pair);
+      // Lock pair sebelum eksekusi | sertakan metadata untuk watchdog dan lifecycle log
+      const executionId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      state.lockPair(args.pair, { type: 'BUY', triggerSource: role, executionId });
 
       let order;
       try {
@@ -301,7 +302,7 @@ async function executeTool(name, args, role) {
           limitPrice,
         });
       } catch (err) {
-        state.unlockPair(args.pair);
+        state.unlockPair(args.pair, { executionId, outcome: 'ERROR' });
         telegramNotify?.(`❌ BUY GAGAL: *${args.pair}*\nError: ${err.message}`);
         throw err;
       }
@@ -324,7 +325,7 @@ async function executeTool(name, args, role) {
       }
       if (!entryPrice || entryPrice <= 0) {
         // Semua sumber harga gagal | jangan simpan posisi dengan harga 0 (SL/TP tidak bisa dihitung)
-        state.unlockPair(args.pair);
+        state.unlockPair(args.pair, { executionId, outcome: 'ERROR' });
         logger.error(`[executor] Tidak bisa dapatkan harga untuk order ${order.orderId} | posisi tidak disimpan. Cek Indodax manual.`);
         return `PERINGATAN: Order ${order.orderId} tereksekusi di exchange tapi harga tidak bisa diverifikasi. Cek posisi manual di Indodax.`;
       }
@@ -341,7 +342,7 @@ async function executeTool(name, args, role) {
       }
 
       if (!isFinite(amountCoin) || amountCoin <= 0) {
-        state.unlockPair(args.pair);
+        state.unlockPair(args.pair, { executionId, outcome: 'ERROR' });
         logger.error(`[executor] amountCoin tidak valid: order.amountCoin=${order.amountCoin}, fallback=${args.amount_idr / entryPrice}`);
         return `GAGAL: Jumlah coin yang diterima dari exchange tidak valid (${amountCoin}). Cek posisi manual di Indodax.`;
       }
@@ -424,9 +425,15 @@ async function executeTool(name, args, role) {
           indicatorSnapshot,
         });
       } catch (err) {
-        state.unlockPair(args.pair);
+        state.unlockPair(args.pair, { executionId, outcome: 'ERROR' });
         throw err;
       }
+
+      // EX1 FIX: sisi efek non-kritis (signal recording, decision log) dibungkus try-finally
+      // agar lock SELALU dilepas meski terjadi exception tak terduga di antara langkah ini.
+      // _lockOutcome diset ke 'SUCCESS' hanya jika semua langkah selesai normal.
+      let _lockOutcome = 'ERROR';
+      try {
 
       // Record active signals for Darwinian weighting.
       // Dideklarasikan di luar try agar bisa dipakai di notifikasi di bawah.
@@ -524,8 +531,11 @@ async function executeTool(name, args, role) {
         },
       });
 
-      // Lepaskan execution lock agar exit poller bisa menjual posisi ini nanti
-      state.unlockPair(args.pair);
+        _lockOutcome = 'SUCCESS';
+      } finally {
+        // Lepaskan execution lock agar exit poller bisa menjual posisi ini nanti
+        state.unlockPair(args.pair, { executionId, outcome: _lockOutcome });
+      }
       // Tandai pair ini sebagai sudah dibeli dalam siklus screener ini
       state.addSessionLock(args.pair);
 
@@ -593,7 +603,8 @@ async function executeTool(name, args, role) {
       if (state.isLocked(args.pair)) {
         return `DITOLAK: ${args.pair} sedang diproses (locked)`;
       }
-      state.lockPair(args.pair);
+      const sellExecutionId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      state.lockPair(args.pair, { type: 'SELL', triggerSource: role, executionId: sellExecutionId });
 
       // Semua kode setelah lockPair dibungkus dalam try-finally agar lock SELALU
       // dilepas, bahkan jika ada exception tak terduga di antara langkah-langkah di bawah.
@@ -662,7 +673,7 @@ async function executeTool(name, args, role) {
         closed = state.closePosition(args.pair, fillPrice, order.orderId);
       } finally {
         // Lepaskan lock SELALU | termasuk saat exception tak terduga
-        state.unlockPair(args.pair);
+        state.unlockPair(args.pair, { executionId: sellExecutionId });
       }
 
       if (!closed) {
@@ -833,7 +844,8 @@ async function executeTool(name, args, role) {
       }
 
       if (state.isLocked(args.pair)) return `DITOLAK: ${args.pair} sedang diproses (locked)`;
-      state.lockPair(args.pair);
+      const partialExecutionId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      state.lockPair(args.pair, { type: 'PARTIAL_SELL', triggerSource: role, executionId: partialExecutionId });
 
       // Untuk PARTIAL_TP legacy (non-ladder), fraction-nya harus dari resolved config
       // supaya per-kategori partialTpFraction terhormat.
@@ -842,7 +854,7 @@ async function executeTool(name, args, role) {
         ? (args.fraction ?? 0.5)
         : (resolvedCfg.partialTpFraction ?? 0.5);
       if (fraction <= 0 || fraction >= 1) {
-        state.unlockPair(args.pair);
+        state.unlockPair(args.pair, { executionId: partialExecutionId, outcome: 'REJECTED' });
         return `DITOLAK: fraction harus antara 0 dan 1 (exclusive), nilai: ${fraction}`;
       }
       const coinToSell = pos.amountCoin * fraction;
@@ -860,7 +872,7 @@ async function executeTool(name, args, role) {
           orderType: 'market',
         });
       } catch (err) {
-        state.unlockPair(args.pair);
+        state.unlockPair(args.pair, { executionId: partialExecutionId, outcome: 'ERROR' });
         telegramNotify?.(`❌ PARTIAL SELL GAGAL: *${args.pair}*\nError: ${err.message}`);
         throw err;
       }
@@ -874,7 +886,7 @@ async function executeTool(name, args, role) {
       }
       if (!partialFill) partialFill = pos.currentPrice;
       if (!partialFill || partialFill <= 0) {
-        state.unlockPair(args.pair);
+        state.unlockPair(args.pair, { executionId: partialExecutionId, outcome: 'ERROR' });
         throw new Error(`Tidak bisa menentukan harga fill untuk partial sell ${args.pair}`);
       }
 
@@ -891,7 +903,7 @@ async function executeTool(name, args, role) {
         });
       } finally {
         // Selalu unlock | pastikan pair tidak stuck locked meski partialClosePosition throw
-        state.unlockPair(args.pair);
+        state.unlockPair(args.pair, { executionId: partialExecutionId });
       }
 
       if (!updatedPos) {

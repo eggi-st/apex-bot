@@ -31,7 +31,7 @@ const { runAgent }                      = require('../agent');
 const {
   getPositions, updatePositionPrice, checkExitConditions,
   activateTrailingTp, activateBreakeven, clearSessionLocks,
-  markLadderTierHit,
+  markLadderTierHit, getActiveLocks,
 } = require('../state');
 const { executeTool }                   = require('../tools/executor');
 const { getTicker }                     = require('../tools/exchange');
@@ -565,6 +565,37 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
     syncPriceSubscriptions(); // langsung sync posisi yang sudah ada
     logger.info('[scheduler] Price stream sync aktif: setiap 10 detik');
 
+    // Lock watchdog: deteksi pair yang stuck locked (cek setiap 30 detik)
+    // Threshold: >10s = WARN, >30s = HIGH WARN, >120s = STUCK + Telegram alert
+    const LOCK_WARN_MS       = 10_000;
+    const LOCK_HIGH_WARN_MS  = 30_000;
+    const LOCK_STUCK_MS      = 120_000;
+    appState.lockWatchdogInterval = setInterval(() => {
+      const now = Date.now();
+      for (const lock of getActiveLocks()) {
+        const ageMs = now - (lock.lockedAt || now);
+        if (ageMs >= LOCK_STUCK_MS) {
+          logger.error(
+            `[watchdog] PAIR_LOCK_STUCK pair=${lock.pair} executionId=${lock.executionId || '-'} type=${lock.type || '-'} ageMs=${ageMs}`
+          );
+          if (notify) {
+            Promise.resolve(notify(
+              `⚠️ Lock Stuck: *${lock.pair}*\nTipe: ${lock.type || '-'} | Sumber: ${lock.triggerSource || '-'}\nDurasi: ${Math.round(ageMs / 1000)}s\nExecution ID: ${lock.executionId || '-'}\nPair tidak bisa dieksekusi sampai bot di-restart atau lock hilang.`
+            )).catch(() => {});
+          }
+        } else if (ageMs >= LOCK_HIGH_WARN_MS) {
+          logger.warn(
+            `[watchdog] PAIR_LOCK_SLOW pair=${lock.pair} executionId=${lock.executionId || '-'} type=${lock.type || '-'} ageMs=${ageMs} (>30s)`
+          );
+        } else if (ageMs >= LOCK_WARN_MS) {
+          logger.warn(
+            `[watchdog] PAIR_LOCK_SLOW pair=${lock.pair} executionId=${lock.executionId || '-'} type=${lock.type || '-'} ageMs=${ageMs} (>10s)`
+          );
+        }
+      }
+    }, 30_000);
+    logger.info('[scheduler] Lock watchdog aktif: cek setiap 30 detik (warn >10s, high-warn >30s, stuck >120s)');
+
     // Manager cycle
     _cronTasks.push(cron.schedule(`*/${managerMin} * * * *`, runManagerCycle));
     logger.info(`[scheduler] Manager cycle: setiap ${managerMin} menit`);
@@ -697,6 +728,7 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
    */
   function stop() {
     if (appState.syncInterval) clearInterval(appState.syncInterval);
+    if (appState.lockWatchdogInterval) clearInterval(appState.lockWatchdogInterval);
     // BUG-L3 FIX: cancel pending squeeze setTimeout agar tidak fire setelah scheduler mati
     if (_squeezeTimer) { clearTimeout(_squeezeTimer); _squeezeTimer = null; }
     priceStream.stopAll();
