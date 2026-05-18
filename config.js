@@ -329,11 +329,12 @@ const defaults = {
 
   // ── Max Portfolio Exposure ────────────────────────────────────────────────
   // Batasi total modal yang deployed serentak sebagai % dari total equity.
-  // 0 = disabled. 0.30 = maks 30% equity boleh terbuka sekaligus.
+  // 0 = disabled. 0.75 = maks 75% equity boleh terbuka sekaligus (default).
   //
   // Penting saat altcoin highly correlated: 6 posisi long semua = 1 bet besar.
   // Circuit breaker ini mencegah overexposure di market chaos.
-  maxPortfolioExposurePct: 0,
+  // Range: conservative=0.50 | balanced=0.75 | aggressive=0.90
+  maxPortfolioExposurePct: 0.75,
 
   // ── ATR Chaos Filter ─────────────────────────────────────────────────────
   // Jika ATR pair > atrChaosMultiplier × rata-rata ATR normal (estimasi dari
@@ -428,6 +429,7 @@ const VALID_PROFILES = Object.keys(PROFILES);
 let _configCache    = null;
 let _configCacheAt  = 0;
 const CONFIG_CACHE_TTL = 5000; // 5 detik
+let _safetyWarned   = false;   // flag untuk satu kali log warning safeguard disabled
 
 function loadUserConfig() {
   try {
@@ -471,6 +473,15 @@ function getConfig() {
 
   _configCache   = merged;
   _configCacheAt = Date.now();
+
+  // Warning satu kali saat startup untuk safeguard yang nonaktif
+  if (!_safetyWarned) {
+    _safetyWarned = true;
+    if (!(merged.maxPortfolioExposurePct > 0)) {
+      console.warn('[config] WARNING: maxPortfolioExposurePct disabled (0). Portfolio exposure protection tidak aktif — overallocation tidak terlindungi.');
+    }
+  }
+
   return _configCache;
 }
 
