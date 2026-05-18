@@ -17,6 +17,24 @@ if (fs.existsSync(testDbPath)) {
   catch { /* skip jika terkunci */ }
 }
 
+// Simpan snapshot production files sebelum test — restore di akhir agar test data tidak bocor ke dashboard
+const _decisionsPath = path.join(dataDir, 'decisions.json');
+const _lessonsPath   = path.join(dataDir, 'lessons.json');
+const _statePath     = path.join(dataDir, 'state.json');
+const _snapshotDecisions = fs.existsSync(_decisionsPath) ? fs.readFileSync(_decisionsPath) : null;
+const _snapshotLessons   = fs.existsSync(_lessonsPath)   ? fs.readFileSync(_lessonsPath)   : null;
+const _snapshotState     = fs.existsSync(_statePath)     ? fs.readFileSync(_statePath)     : null;
+
+function _restoreProductionFiles() {
+  try {
+    if (_snapshotDecisions) fs.writeFileSync(_decisionsPath, _snapshotDecisions);
+    else fs.writeFileSync(_decisionsPath, '[]');
+    if (_snapshotLessons) fs.writeFileSync(_lessonsPath, _snapshotLessons);
+    else fs.writeFileSync(_lessonsPath, JSON.stringify({ lessons: [], tradeHistory: [] }, null, 2));
+    if (_snapshotState) fs.writeFileSync(_statePath, _snapshotState);
+  } catch { /* best-effort */ }
+}
+
 let passed = 0;
 let failed = 0;
 
@@ -223,5 +241,8 @@ console.log(`  Passed : ${passed}`);
 console.log(`  Failed : ${failed}`);
 console.log(`  Total  : ${passed + failed}`);
 console.log('─'.repeat(40));
+
+// Restore production files — hapus semua test artifact dari dashboard
+_restoreProductionFiles();
 
 if (failed > 0) process.exit(1);
