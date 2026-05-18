@@ -4,6 +4,7 @@ const http = require('http');
 const WebSocket = require('ws');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const readline = require('readline');
 const { router: apiRouter, setBroadcast } = require('./routes/api');
 const { setTelegramNotify } = require('./tools/executor');
@@ -77,7 +78,17 @@ function printCliShortcuts() {
 const wss = new WebSocket.Server({ server });
 const clients = new Set();
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
+  // Validasi token WS (dari query string ?token=)
+  if (AUTH_TOKEN) {
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    const token = url.searchParams.get('token');
+    if (token !== AUTH_TOKEN) {
+      ws.close(1008, 'Unauthorized');
+      return;
+    }
+  }
+
   clients.add(ws);
   logger.info('[ws] Client terhubung');
 
@@ -165,33 +176,43 @@ if (rateLimit) {
   logger.warn('[server] express-rate-limit belum diinstall | jalankan: npm install express-rate-limit');
 }
 
-// Basic auth | aktif kalau WEB_PASSWORD diset di .env
+// ─── Token Auth | menggantikan Basic Auth ─────────────────────────────────────
 const WEB_PASSWORD = process.env.WEB_PASSWORD;
-if (WEB_PASSWORD && WEB_PASSWORD !== 'ganti_password_ini') {
-  app.use((req, res, next) => {
-    const auth = req.headers['authorization'];
-    if (!auth || !auth.startsWith('Basic ')) {
-      res.set('WWW-Authenticate', 'Basic realm="APEX Bot"');
-      return res.status(401).send('Authentication required');
-    }
-    // BUG-S1 FIX: Buffer.from dengan base64 malformed bisa throw di Node versi lama.
-    let password = '';
-    try {
-      const decoded = Buffer.from(auth.slice(6), 'base64').toString();
-      password = decoded.split(':').slice(1).join(':'); // support password with colons
-    } catch {
-      return res.status(401).send('Invalid authorization header');
-    }
-    if (password !== WEB_PASSWORD) {
-      res.set('WWW-Authenticate', 'Basic realm="APEX Bot"');
-      return res.status(401).send('Invalid password');
-    }
-    next();
-  });
-  // Status auth tampil di banner box | log hanya untuk no-password warning
-} else {
+const WEAK_PASSWORDS = new Set([
+  '123456','password','admin','12345678','qwerty','111111','123456789',
+  '1234567890','abc123','iloveyou','1234567','sunshine','princess','welcome',
+  'shadow','master','654321','000000','pass','letmein','monkey','dragon',
+]);
+
+const AUTH_TOKEN = (WEB_PASSWORD && WEB_PASSWORD !== 'ganti_password_ini')
+  ? crypto.createHash('sha256').update(WEB_PASSWORD + 'apex').digest('hex').slice(0, 32)
+  : null;
+
+// Warning saat tidak ada password
+if (!AUTH_TOKEN) {
   logger.warn('[server] [!] WEB_PASSWORD tidak diset | web UI dapat diakses tanpa autentikasi');
+} else if (WEAK_PASSWORDS.has(WEB_PASSWORD.toLowerCase())) {
+  logger.warn(`[server] [!] WEB_PASSWORD terlalu lemah ("${WEB_PASSWORD}") | ganti dengan password yang lebih kuat`);
 }
+
+// POST /api/auth — validasi password, return token
+app.post('/api/auth', (req, res) => {
+  if (!AUTH_TOKEN) return res.json({ ok: true, token: null });
+  if (req.body && req.body.password === WEB_PASSWORD) {
+    return res.json({ ok: true, token: AUTH_TOKEN });
+  }
+  return res.status(401).json({ ok: false, error: 'Password salah' });
+});
+
+// Auth middleware — cek x-auth-token header atau ?token= query
+function authMiddleware(req, res, next) {
+  if (!AUTH_TOKEN) return next(); // tidak ada password → terbuka
+  const token = req.headers['x-auth-token'] || req.query.token;
+  if (token === AUTH_TOKEN) return next();
+  return res.status(401).json({ ok: false, error: 'Unauthorized' });
+}
+
+app.use('/api', authMiddleware);
 
 // app.js dan style.css: no-cache agar perubahan langsung terlihat tanpa hard refresh
 app.use('/app.js',    (req, res) => res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, 'public', 'app.js')));
@@ -284,7 +305,7 @@ server.listen(PORT, HOST, async () => {
   try {
     const isDryRun = process.env.DRY_RUN === 'true';
     const hasBot   = process.env.BOT_SCHEDULER === 'true';
-    const hasAuth  = !!(WEB_PASSWORD && WEB_PASSWORD !== 'ganti_password_ini');
+    const hasAuth  = !!AUTH_TOKEN;
     const pubUrl   = HOST === '0.0.0.0' ? `http://<IP_VPS>:${PORT}` : `http://${HOST}:${PORT}`;
 
     const tgOk = await initTelegramOptional();

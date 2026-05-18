@@ -108,14 +108,22 @@
     </div>
 
     <!-- Login overlay -->
-    <div id="login-overlay" class="hidden fixed inset-0 z-[100] bg-gray-950/95 flex items-center justify-center">
-      <div class="card w-full max-w-xs text-center space-y-4">
-        <div class="text-blue-400 font-bold text-2xl tracking-widest">APEX</div>
-        <div class="text-gray-400 text-sm">Masukkan password untuk akses dashboard</div>
-        <input id="login-password" type="password" placeholder="Password" class="input w-full text-center" onkeydown="if(event.key==='Enter') submitLogin()" autofocus />
+    <div id="login-overlay" class="hidden fixed inset-0 z-[100] bg-gray-950 flex items-center justify-center">
+      <div class="card w-full max-w-sm text-center space-y-4">
+        <div class="flex items-center justify-center gap-3 mb-1">
+          <img src="/icon-512.png" alt="APEX" class="w-10 h-10 rounded-xl" />
+          <div class="text-white font-bold text-2xl tracking-widest">APEX Bot</div>
+        </div>
+        <div class="text-gray-500 text-sm">Masukkan password untuk akses dashboard</div>
+        <input id="login-password" type="password" placeholder="Password"
+          class="input w-full text-center"
+          onkeydown="if(event.key==='Enter') submitLogin()" autofocus />
         <div id="login-error" class="hidden text-red-400 text-xs">Password salah</div>
-        <button onclick="submitLogin()" class="action-btn bg-blue-900 hover:bg-blue-800 text-blue-200 w-full justify-center">Masuk</button>
-        <div class="text-gray-600 text-xs pt-2">created by <span class="text-gray-500">Gereggi</span></div>
+        <button id="login-submit-btn" onclick="submitLogin()"
+          class="action-btn bg-blue-900 hover:bg-blue-800 text-blue-200 w-full justify-center">
+          Masuk
+        </button>
+        <div class="text-gray-700 text-xs pt-1">created by <span class="text-gray-600">Gereggi</span></div>
       </div>
     </div>
 

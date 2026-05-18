@@ -1,44 +1,70 @@
 // ─── Auth ─────────────────────────────────────────────────────────────────────
-function getAuthHeader() {
+const AUTH_STORAGE_KEY = 'apex_auth_token';
+
+function getAuthToken() {
+  try { return localStorage.getItem(AUTH_STORAGE_KEY) || null; } catch { return null; }
+}
+
+function setAuthToken(token) {
   try {
-    const stored = sessionStorage.getItem('apex_auth');
-    return stored ? 'Basic ' + stored : null;
-  } catch { return null; }
+    if (token) localStorage.setItem(AUTH_STORAGE_KEY, token);
+    else localStorage.removeItem(AUTH_STORAGE_KEY);
+  } catch { /* private browsing */ }
 }
 
 async function submitLogin() {
   const pw = document.getElementById('login-password').value;
   if (!pw) return;
-  const auth = btoa('admin:' + pw);
-  let res;
+  const errEl = document.getElementById('login-error');
+  const btn   = document.getElementById('login-submit-btn');
+  errEl.classList.add('hidden');
+  if (btn) { btn.disabled = true; btn.textContent = 'Memverifikasi...'; }
   try {
-    res = await fetch('/api/status', { headers: { 'Authorization': 'Basic ' + auth } });
+    const res  = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) {
+      setAuthToken(data.token); // null = server terbuka (no password)
+      document.getElementById('login-overlay').classList.add('hidden');
+      loadDashboard();
+    } else {
+      errEl.textContent = data.error || 'Password salah';
+      errEl.classList.remove('hidden');
+      document.getElementById('login-password').select();
+    }
   } catch {
-    document.getElementById('login-error').textContent = 'Server tidak terjangkau';
-    document.getElementById('login-error').classList.remove('hidden');
-    return;
+    errEl.textContent = 'Server tidak terjangkau';
+    errEl.classList.remove('hidden');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Masuk'; }
   }
-  if (res.status === 401) {
-    document.getElementById('login-error').textContent = 'Password salah';
-    document.getElementById('login-error').classList.remove('hidden');
-    return;
-  }
-  setAuthStorage(auth);
-  document.getElementById('login-overlay').classList.add('hidden');
-  loadDashboard();
 }
 
 async function checkAuth() {
-  if (sessionStorage.getItem('apex_auth')) return; // sudah ada
-  // Coba tanpa auth dulu (server mungkin tidak pakai password)
+  // Coba token tersimpan dulu
+  const saved = getAuthToken();
+  if (saved) {
+    const ok = await _verifyToken(saved);
+    if (ok) return; // token masih valid
+    setAuthToken(null); // token expired/invalid → hapus
+  }
+  // Coba tanpa token (server mungkin tidak pakai password)
   const res = await fetch('/api/status').catch(() => ({ status: 0 }));
-  if (res.status === 0) return; // server tidak terjangkau | jangan paksa login
-  if (res.status !== 401) return; // tidak perlu login
+  if (res.status === 0) return;   // server tidak terjangkau
+  if (res.status !== 401) return; // server terbuka
+  // Perlu login
   document.getElementById('login-overlay').classList.remove('hidden');
+  document.getElementById('login-password').focus();
 }
 
-function setAuthStorage(auth) {
-  try { sessionStorage.setItem('apex_auth', auth); } catch { /* private browsing */ }
+async function _verifyToken(token) {
+  try {
+    const res = await fetch('/api/status', { headers: { 'x-auth-token': token } });
+    return res.status !== 401;
+  } catch { return false; }
 }
 
 // ─── State ────────────────────────────────────────────────────────────────────
@@ -146,7 +172,9 @@ let _wsReconnectDelay = 3000;
 
 function connectWebSocket() {
   const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
-  state.ws = new WebSocket(`${protocol}://${location.host}`);
+  const token = getAuthToken();
+  const wsUrl = `${protocol}://${location.host}${token ? '/?token=' + token : ''}`;
+  state.ws = new WebSocket(wsUrl);
 
   state.ws.onopen = () => {
     state.wsReady = true;
@@ -2928,8 +2956,8 @@ function closeDayDetail() {
 async function api(endpoint, method = 'GET', body = null) {
   try {
     const opts = { method, headers: { 'Content-Type': 'application/json' } };
-    const auth = getAuthHeader();
-    if (auth) opts.headers['Authorization'] = auth;
+    const token = getAuthToken();
+    if (token) opts.headers['x-auth-token'] = token;
     if (body) opts.body = JSON.stringify(body);
     const res = await fetch(`/api${endpoint}`, opts);
     if (res.status === 401) return { ok: false, error: 'unauthorized' };
