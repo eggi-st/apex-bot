@@ -87,4 +87,8 @@ function formatForContext(count = 5) {
     .join('\n');
 }
 
-module.exports = { record, getRecent, getTotalCount, formatForContext };
+function invalidateCache() {
+  _cache = null;
+}
+
+module.exports = { record, getRecent, getTotalCount, formatForContext, invalidateCache };

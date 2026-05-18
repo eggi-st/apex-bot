@@ -18,7 +18,7 @@ function enrichWithCategory(item) {
 function enrichManyWithCategory(items) {
   return Array.isArray(items) ? items.map(enrichWithCategory) : items;
 }
-const { getRecent: getRecentDecisions, getTotalCount: getDecisionsCount } = require('../decision-log');
+const { getRecent: getRecentDecisions, getTotalCount: getDecisionsCount, invalidateCache: invalidateDecisionCache } = require('../decision-log');
 const { getStats, getTradeHistory, getTradeHistoryCount } = require('../lessons');
 const { getActiveGrids, getGridSummary, closeGrid } = require('../tools/grid');
 const { runAgent, runCommandDirect } = require('../agent');
@@ -681,6 +681,11 @@ router.post('/profiles/activate', (req, res) => {
   } catch (err) {
     res.json({ ok: false, error: err.message });
   }
+});
+
+router.post('/decisions/clear-cache', (req, res) => {
+  invalidateDecisionCache();
+  res.json({ ok: true, message: 'Decision log cache di-invalidate. Next read akan baca dari disk.' });
 });
 
 router.get('/locks', (req, res) => {
