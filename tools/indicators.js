@@ -14,6 +14,9 @@ async function getIndicators(pair, timeframe = '1h') {
   const volumes = candles.map((c) => toFloat(c.volume));
 
   const lastClose = closes[closes.length - 1];
+  // Timestamp candle terbaru (bisa candle yang sedang berjalan / belum closed)
+  const lastCandleTime = candles[candles.length - 1]?.time || 0;
+  const candleAgeMs    = lastCandleTime > 0 ? Date.now() - lastCandleTime : -1;
 
   // RSI
   const rsiValues = ti.RSI.calculate({ values: closes, period: 14 });
@@ -112,6 +115,8 @@ async function getIndicators(pair, timeframe = '1h') {
     pair,
     timeframe,
     lastClose,
+    lastCandleTime,
+    candleAgeMs,
     rsi: rsi != null ? toFloat(rsi) : null,
     rsiSignal,
     rsiSlope3: rsiSlope3 != null ? toFloat(rsiSlope3) : null,

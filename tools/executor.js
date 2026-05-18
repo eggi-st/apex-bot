@@ -361,6 +361,27 @@ async function executeTool(name, args, role) {
         fgVal = fg.status   === 'fulfilled'                          ? fg.value     : null;
       } catch { /* non-fatal | lanjut tanpa snapshot */ }
 
+      // ── Market data freshness check (EX4 observability) ─────────────────
+      // Threshold: 2× timeframe. Soft warn saja — belum hard block.
+      // Tujuan: kumpulkan data distribusi candle age di production sebelum
+      // menentukan threshold rejection yang tepat.
+      const STALE_1H_MS = 120 * 60 * 1000; // 120 menit
+      const STALE_4H_MS = 480 * 60 * 1000; // 480 menit
+      if (ind?.candleAgeMs > 0 && ind.candleAgeMs > STALE_1H_MS) {
+        logger.warn(
+          `[executor] CANDLE_STALE pair=${args.pair} tf=1h ageMin=${Math.round(ind.candleAgeMs / 60000)} executionId=${executionId}`
+        );
+      } else if (ind?.candleAgeMs > 0) {
+        logger.debug(
+          `[executor] candle_age pair=${args.pair} tf=1h ageMin=${Math.round(ind.candleAgeMs / 60000)} executionId=${executionId}`
+        );
+      }
+      if (ind4?.candleAgeMs > 0 && ind4.candleAgeMs > STALE_4H_MS) {
+        logger.warn(
+          `[executor] CANDLE_STALE pair=${args.pair} tf=4h ageMin=${Math.round(ind4.candleAgeMs / 60000)} executionId=${executionId}`
+        );
+      }
+
       // ── Build indicator snapshot ──────────────────────────────────────────
       // Disimpan ke posisi dan ke tradeHistory agar bisa dianalisis nanti:
       // "pair mana yang profit saat RSI < 40?", "jam berapa win rate tertinggi?", dll.
@@ -383,9 +404,10 @@ async function executeTool(name, args, role) {
         fear_greed:         fgVal?.value  ?? null,
         fear_greed_signal:  fgVal?.signal ?? null,
         // Entry context
-        hour_wib:     hourWIB,
-        order_type:   orderType,
-        spread_entry: ticker ? parseFloat(((ticker.sell - ticker.buy) / ticker.sell).toFixed(5)) : null,
+        hour_wib:        hourWIB,
+        order_type:      orderType,
+        spread_entry:    ticker ? parseFloat(((ticker.sell - ticker.buy) / ticker.sell).toFixed(5)) : null,
+        candle_age_1h_min: ind?.candleAgeMs > 0 ? Math.round(ind.candleAgeMs / 60000) : null,
       };
 
       // ── ATR dynamic SL/TP ────────────────────────────────────────────────
