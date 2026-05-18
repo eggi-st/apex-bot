@@ -7,6 +7,14 @@ const logger = require('./utils/logger');
 // Breakeven threshold: biaya beli + jual market order (taker+taker)
 const BREAKEVEN_FEE_BUFFER = RATES.buy.taker + RATES.sell.taker;
 
+class FatalStateError extends Error {
+  constructor(message, context = {}) {
+    super(message);
+    this.name = 'FatalStateError';
+    this.context = context;
+  }
+}
+
 const STATE_PATH = path.join(__dirname, 'data', 'state.json');
 
 // ─── In-memory state cache (BUG-M6 fix) ──────────────────────────────────────
@@ -183,13 +191,27 @@ function closePosition(pair, exitPrice, exitOrderId) {
  *   saveState yang SAMA dengan partial close. Sebelumnya dilakukan via markLadderTierHit() terpisah
  *   → jika crash di antara dua saveState, tier tidak tercatat → tier yang sama bisa fire dua kali.
  */
-function partialClosePosition(pair, fraction, exitPrice, exitOrderId, { activateTrailing = true, markPartialHit = true, incrementTpLadderHit = false } = {}) {
+function partialClosePosition(pair, fraction, exitPrice, exitOrderId, { activateTrailing = true, markPartialHit = true, incrementTpLadderHit = false, executionId = null, tpLevel = null } = {}) {
   const state = loadState();
   const pos = (state.positions || []).find((p) => p.pair === pair && p.status === 'active');
   if (!pos) return null;
 
+  // EX3: invariant — amountCoin must be positive before any partial close
+  if (!(pos.amountCoin > 0)) {
+    const ctx = { pair, amountCoin: pos.amountCoin, fraction, exitPrice, executionId, tpLevel, entryTime: pos.entryTime };
+    logger.error(`[state] INVARIANT_VIOLATION amountCoin=${pos.amountCoin} pair=${pair} executionId=${executionId} tpLevel=${tpLevel}`);
+    throw new FatalStateError(`partialClosePosition: amountCoin tidak valid (${pos.amountCoin}) untuk ${pair}`, ctx);
+  }
+
   const soldCoin = pos.amountCoin * fraction;
   const soldIDR  = pos.amountIDR  * fraction;
+
+  // EX3: post-computation guard — result must not go negative (fraction validated in executor, but defense-in-depth)
+  if (pos.amountCoin - soldCoin < 0) {
+    const ctx = { pair, amountCoin: pos.amountCoin, soldCoin, fraction, exitPrice, executionId, tpLevel, entryTime: pos.entryTime };
+    logger.error(`[state] INVARIANT_VIOLATION amountCoin_result=${pos.amountCoin - soldCoin} pair=${pair} executionId=${executionId}`);
+    throw new FatalStateError(`partialClosePosition: hasil amountCoin negatif (${pos.amountCoin - soldCoin}) untuk ${pair}`, ctx);
+  }
 
   pos.amountCoin         = pos.amountCoin - soldCoin;
   pos.amountIDR          = pos.amountIDR  - soldIDR;
@@ -591,4 +613,5 @@ module.exports = {
   getEquityCurveStatus,
   getTotalEquity,
   invalidateStateCache,
+  FatalStateError,
 };

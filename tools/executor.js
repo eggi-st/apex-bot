@@ -922,6 +922,8 @@ async function executeTool(name, args, role) {
           // (atomic). Sebelumnya: markLadderTierHit() dipanggil terpisah → dua saveState → crash
           // di antara keduanya bisa buat tier yang sama fire dua kali di restart berikutnya.
           incrementTpLadderHit: isLadder,
+          executionId         : partialExecutionId,
+          tpLevel             : args.tp_level ?? null,
         });
       } finally {
         // Selalu unlock | pastikan pair tidak stuck locked meski partialClosePosition throw
