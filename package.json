@@ -23,6 +23,7 @@
     "test": "node scripts/test.js",
     "backtest": "node scripts/backtest.js",
     "reset": "node scripts/reset-dryrun.js",
+    "fresh-start": "node scripts/fresh-start.js",
     "cli": "node cli.js"
   },
   "dependencies": {
