@@ -6,9 +6,16 @@ const path = require('path');
 const dataDir = path.join(__dirname, '..', 'data');
 if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir);
 
-// Reset persistent artefak agar tiap run deterministik
-const apexDbPath = path.join(dataDir, 'apex.db');
-if (fs.existsSync(apexDbPath)) fs.unlinkSync(apexDbPath);
+// Pakai DB terpisah agar test tidak menyentuh production apex.db (yang bisa sedang dikunci bot)
+const testDbPath = path.join(dataDir, 'apex-test.db');
+process.env.APEX_DB_PATH = testDbPath;
+// Harus di-set SEBELUM require('../lessons') karena db.js membaca env var saat module load.
+
+// Reset DB test agar tiap run deterministik
+if (fs.existsSync(testDbPath)) {
+  try { fs.unlinkSync(testDbPath); }
+  catch { /* skip jika terkunci */ }
+}
 
 let passed = 0;
 let failed = 0;

@@ -16,7 +16,7 @@
 const path   = require('path');
 const logger = require('./logger');
 
-const DB_PATH = path.join(__dirname, '..', 'data', 'apex.db');
+const DB_PATH = process.env.APEX_DB_PATH || path.join(__dirname, '..', 'data', 'apex.db');
 
 let _db = null;
 
