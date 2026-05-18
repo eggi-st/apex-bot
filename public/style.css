@@ -600,6 +600,7 @@ body {
   display: flex;
   align-items: center;
   gap: 14px;
+  flex-wrap: wrap;
   padding: 8px 14px;
   margin-bottom: 8px;
   background: #0d1117;
@@ -806,6 +807,8 @@ body {
   width: 100%;
   max-width: 420px;
   margin: 16px;
+  max-height: 85vh;
+  overflow-y: auto;
 }
 
 /* ─── Toast ────────────────────────────────────────────────────────────────── */
@@ -1058,6 +1061,7 @@ body.tips-hidden .config-group-desc { display: none !important; }
   flex: 1;
   min-width: 0;
   padding-right: 4px;
+  overflow-wrap: break-word;
 }
 
 /* ── Input column: semua input terikat di sisi kanan, lebar konsisten ── */
@@ -2056,6 +2060,8 @@ select.config-input option { background: #1e293b; color: #e2e8f0; }
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
   background: #0d1117;
   border: 1px solid #374151;
   border-radius: 8px;
@@ -2302,9 +2308,14 @@ select.config-input option { background: #1e293b; color: #e2e8f0; }
 
 /* ── Tablet: 641px – 1024px ─────────────────────────────────────────────── */
 @media (max-width: 1024px) {
-  .pos-info-grid { grid-template-columns: repeat(2, 1fr); }
-  .mk-sig-value  { display: none; }
-  .pnlcal-sidebar { width: 180px; }
+  .pos-info-grid  { grid-template-columns: repeat(2, 1fr); }
+  .mk-sig-value   { display: none; }
+  /* BUG-P2: 180px terlalu sempit untuk angka IDR panjang */
+  .pnlcal-sidebar { width: 200px; }
+  /* BUG-P4: kurangi padding cell di tablet */
+  .pnlcal-cell    { padding: 7px 8px; min-height: 65px; }
+  /* BUG-D1: Tailwind md:flex hanya aktif ≥768px; override agar visible 641–1024px */
+  #mh-components  { display: flex !important; flex-wrap: wrap !important; }
 }
 
 /* ── Mobile: ≤ 640px ─────────────────────────────────────────────────────── */
@@ -2325,11 +2336,14 @@ select.config-input option { background: #1e293b; color: #e2e8f0; }
   }
   /* Sembunyikan logo dan status dot | hanya tampil nav icon */
   #sidebar > div { display: none !important; }
+  /* Logout button: direct child aside (bukan div), tidak ikut tersembunyi */
+  #btn-logout { margin: 0 !important; padding: 6px 8px !important; }
   #sidebar > nav {
     flex-direction: row !important;
     gap: 0 !important;
     padding: 0 !important;
-    width: 100% !important;
+    flex: 1 !important;           /* ambil sisa ruang, sisakan untuk btn-logout */
+    width: auto !important;
     justify-content: space-around !important;
   }
   .nav-btn {
@@ -2429,4 +2443,48 @@ select.config-input option { background: #1e293b; color: #e2e8f0; }
   .bt-best-card  { gap: 12px !important; }
   .bt-best-left  { min-width: 0 !important; }
   .bt-best-pair  { font-size: 16px !important; }
+
+  /* ── BUG-P1 (CRITICAL): pnlcal inline style="overflow:hidden;height:calc(100vh-57px)"
+     dikunci di HTML; override agar konten yang di-stack tidak terpotong ────── */
+  #page-pnlcal { overflow: visible !important; height: auto !important; }
+
+  /* ── BUG-G1: page-title dipersempit agar header tidak overflow ────────────── */
+  #page-title { max-width: 90px !important; }
+
+  /* ── BUG-G4: tooltip tidak melewati tepi viewport ────────────────────────── */
+  .info-icon::after {
+    width: min(190px, calc(100vw - 1.5rem)) !important;
+    max-width: min(190px, calc(100vw - 1.5rem)) !important;
+  }
+
+  /* ── BUG-D1: sembunyikan lagi mh-components di mobile (rule tablet di atas
+     membuatnya visible 641-1024px; di ≤640px terlalu padat) ────────────────── */
+  #mh-components { display: none !important; }
+
+  /* ── BUG-D3: kurangi gap closed-summary saat wrap di mobile ─────────────── */
+  .closed-summary { gap: 8px !important; }
+
+  /* ── BUG-L2: log container jangan ambil 60vh + header + bottom nav ──────── */
+  #log-container { height: 45vh !important; }
+
+  /* ── BUG-P3: pnlcal topbar wrap di mobile ───────────────────────────────── */
+  .pnlcal-topbar {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    padding: 10px 12px !important;
+  }
+
+  /* ── BUG-C4: cfg-action-bar sticky bottom harus di atas bottom nav (56px) ─ */
+  .cfg-action-bar { bottom: 76px !important; }
+
+  /* ── BUG-B2: backtest trade rows meluap horizontal → scroll ─────────────── */
+  .bt-trade-section { overflow-x: auto !important; }
+  .bt-trade-list    { min-width: 480px; overflow-x: visible; }
+
+  /* ── BUG-MOD3: modal-overlay — geser sedikit ke atas agar Confirm tidak
+     tertutup bottom nav (padding-bottom menggeser alignment-center ke atas) ── */
+  .modal-overlay { padding-bottom: 56px !important; }
+
+  /* ── BUG-P5: day detail modal — tambah margin bawah agar tidak overlap nav ─ */
+  #day-detail-modal { padding-bottom: 64px !important; }
 }

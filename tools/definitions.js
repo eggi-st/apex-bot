@@ -19,7 +19,7 @@ const tools = [
         pair: { type: 'string', description: 'Trading pair' },
         timeframe: { type: 'string', enum: ['15m', '1h', '4h', '1d'], description: 'Timeframe analisis' },
       },
-      required: ['pair'],
+      required: ['pair', 'timeframe'],  // BUG-7: timeframe wajib, tanpanya tool tidak tahu TF mana
     },
   },
   {
@@ -68,7 +68,7 @@ const tools = [
         pair: { type: 'string', description: 'Trading pair, contoh: SOL/IDR' },
         amount_idr: { type: 'number', description: 'Jumlah IDR yang akan dibelikan' },
         strategy: { type: 'string', description: 'Nama strategi (opsional, default: RULE_ENGINE). Nilai: DCA_INTELLIGENT, GRID, TREND_FOLLOWING, MEAN_REVERSION, RULE_ENGINE' },
-        stop_loss_percent: { type: 'number', description: 'Stop loss dalam persen negatif, contoh: -0.10 untuk -10%' },
+        stop_loss_percent: { type: 'number', minimum: -0.5, maximum: -0.01, description: 'Stop loss dalam persen negatif, contoh: -0.10 untuk -10%. Harus antara -0.01 (-1%) dan -0.50 (-50%)' },  // BUG-6: tambah range guard
         take_profit_percent: { type: 'number', description: 'Take profit dalam persen positif, contoh: 0.10 untuk +10%' },
         order_type: { type: 'string', enum: ['market', 'limit'], description: 'Tipe order (default: market)' },
         limit_price: { type: 'number', description: 'Harga limit (wajib jika order_type = limit)' },

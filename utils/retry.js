@@ -23,7 +23,8 @@ async function withRetry(fn, options = {}) {
       if (retryAfter) {
         if (isLast) throw err;
         const retryAfterSec = parseInt(retryAfter, 10);
-        const waitMs = isNaN(retryAfterSec) ? 5000 : Math.min(retryAfterSec * 1000, 30000);
+        // BUG-06: Retry-After: 0 → waitMs=0 → burst request langsung ke API yang rate-limit
+        const waitMs = isNaN(retryAfterSec) ? 5000 : Math.max(1000, Math.min(retryAfterSec * 1000, 30000));
         logger.warn(`[retry] ${label} rate-limited, waiting ${Math.round(waitMs / 1000)}s`);
         await sleep(waitMs);
         continue;

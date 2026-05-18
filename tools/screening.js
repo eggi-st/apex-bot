@@ -111,11 +111,13 @@ async function getVolumeQuality(pair) {
     // Skip pair dengan avgVol 0 (data koin baru list) supaya tidak random pass
     if (avgVol <= 0) return null;
 
+    if (today.volume == null) return null;  // BUG-S4: exchange return candle tanpa volume → skip
     const volumeSpike = today.volume / avgVol;
     const priceChange24h = today.open > 0 ? (today.close - today.open) / today.open : null;
 
     return { volumeSpike, priceChange24h };
-  } catch {
+  } catch (err) {
+    logger.debug(`[screening] getVolumeQuality error: ${err.message}`);
     return null;
   }
 }

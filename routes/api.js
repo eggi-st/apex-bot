@@ -346,6 +346,8 @@ router.post('/screen', async (req, res) => {
   }
   res.json({ ok: true, message: 'Screener dimulai' });
   _screenRunning = true;
+  const appState = req.app.locals.appState;
+  if (appState) appState.isRunning = true;  // BUG-SC5: cegah cron overlap selama API screen berjalan
   clearSessionLocks();
   try {
     broadcast({ type: 'agent_start', role: 'SCREENER' });
@@ -355,6 +357,7 @@ router.post('/screen', async (req, res) => {
     broadcast({ type: 'agent_error', role: 'SCREENER', error: err.message });
   } finally {
     _screenRunning = false;
+    if (appState) appState.isRunning = false;
   }
 });
 
@@ -395,6 +398,7 @@ router.post('/ask', async (req, res) => {
 // ─── Trading ──────────────────────────────────────────────────────────────────
 
 router.post('/buy', async (req, res) => {
+  if (!req.body || typeof req.body !== 'object') return res.status(400).json({ ok: false, error: 'Body request kosong atau invalid JSON' });
   const { pair, amount_idr, reasoning, stop_loss_percent, take_profit_percent } = req.body;
   if (!pair || !amount_idr || !reasoning) {
     return res.json({ ok: false, error: 'pair, amount_idr, dan reasoning wajib diisi' });
@@ -422,6 +426,7 @@ router.post('/buy', async (req, res) => {
 });
 
 router.post('/sell', async (req, res) => {
+  if (!req.body || typeof req.body !== 'object') return res.status(400).json({ ok: false, error: 'Body request kosong atau invalid JSON' });
   const { pair, reason } = req.body;
   if (!pair) return res.json({ ok: false, error: 'pair wajib diisi' });
   try {
@@ -517,7 +522,7 @@ router.post('/backtest', async (req, res) => {
 });
 
 router.post('/backtest/learn', async (req, res) => {
-  const { trades, stats, pair } = req.body;
+  const { trades, stats, pair } = req.body || {};
   if (!trades || !trades.length) return res.json({ ok: false, error: 'Tidak ada trade untuk dipelajari' });
   try {
     const { learnFromBacktest } = require('../lessons');
@@ -547,7 +552,7 @@ router.post('/backtest/auto', async (req, res) => {
     const slValues    = (sl_values    || [5, 7, 10]).map(Number).filter(n => n > 0 && n < 100).slice(0, 8);
     const tpValues    = (tp_values    || [10, 12, 15]).map(Number).filter(n => n > 0 && n < 100).slice(0, 8);
     const scoreValues = (score_values || [3, 4]).map(Number).filter(n => n >= 1 && n <= 10).slice(0, 5);
-    const safePairs   = pairs.slice(0, 20); // maks 20 pair per run
+    const safePairs   = pairs.filter((p) => typeof p === 'string' && p.length > 0).slice(0, 20);
     if (!slValues.length || !tpValues.length || !scoreValues.length)
       return res.json({ ok: false, error: 'Nilai SL/TP/skor tidak valid' });
     logger.info(`[backtest/auto] ${safePairs.length} pairs × ${slValues.length} SL × ${tpValues.length} TP × ${scoreValues.length} score = ${safePairs.length * slValues.length * tpValues.length * scoreValues.length} kombinasi`);

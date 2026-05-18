@@ -146,6 +146,11 @@ function closePosition(pair, exitPrice, exitOrderId) {
   const pos = (state.positions || []).find((p) => p.pair === pair && p.status === 'active');
   if (!pos) return null;
 
+  // BUG-01: guard exitPrice <= 0 | closePosition dengan harga 0 menghasilkan PnL -100% tersimpan ke disk
+  if (!exitPrice || exitPrice <= 0) {
+    logger.error(`[state] closePosition ${pair}: exitPrice tidak valid (${exitPrice}) | fallback ke entryPrice`);
+    exitPrice = pos.entryPrice; // cegah PnL corrupt, akurasi mungkin berkurang tapi lebih baik dari NaN
+  }
   pos.status = 'closed';
   pos.exitPrice = exitPrice;
   pos.exitOrderId = exitOrderId;
@@ -246,7 +251,8 @@ function checkExitConditions(pos, config) {
   //   - Artinya: exit jika pnlPercent <= -0.1%, bukan tepat di 0%.
   //     Selisih kecil ini jauh lebih baik dari BUG sebelumnya yang pakai
   //     -BREAKEVEN_FEE_BUFFER*0.5 = -0.316% (terlalu lebar).
-  const slThreshold = pos.stopLoss ?? config.stopLoss;
+  // BUG-03: undefined ?? undefined = undefined | pnlPercent <= undefined selalu false → SL tidak pernah terpicu
+  const slThreshold = pos.stopLoss ?? config.stopLoss ?? -Infinity;
   const slEffective = pos.breakevenActive
     ? slThreshold - 0.001   // -0.1% noise buffer | mencegah false trigger di tepat 0%
     : slThreshold;
@@ -311,13 +317,15 @@ function checkExitConditions(pos, config) {
   }
 
   // Take Profit flat (hanya jika ROI table tidak berlaku)
-  const tpThreshold = pos.takeProfit ?? config.takeProfit;
+  // BUG-02: undefined ?? undefined = undefined | pnlPercent >= undefined selalu false → TP tidak pernah terpicu
+  const tpThreshold = pos.takeProfit ?? config.takeProfit ?? Infinity;
   if (!pos.trailingTpActive && !reasons.find((r) => r.trigger === 'ROI_TABLE') && pos.pnlPercent >= tpThreshold) {
     reasons.push({ trigger: 'TAKE_PROFIT', reason: `PnL ${(pos.pnlPercent * 100).toFixed(2)}% mencapai TP ${(tpThreshold * 100).toFixed(2)}%` });
   }
 
   // Trailing TP
-  if (pos.trailingTpActive && pos.trailingTpPeak > 0 && pos.currentPrice != null) {
+  // BUG-04: NaN disimpan di trailingTpPeak (dari state corrupt) | NaN > 0 = false → OK, tapi isFinite lebih eksplisit
+  if (pos.trailingTpActive && pos.trailingTpPeak > 0 && isFinite(pos.trailingTpPeak) && pos.currentPrice != null) {
     const dropFromPeak = (pos.currentPrice - pos.trailingTpPeak) / pos.trailingTpPeak;
     if (dropFromPeak <= -(config.trailingTpRetracement ?? 0.025)) {
       reasons.push({ trigger: 'TRAILING_TP', reason: `Trailing TP: turun ${(Math.abs(dropFromPeak) * 100).toFixed(2)}% dari peak` });

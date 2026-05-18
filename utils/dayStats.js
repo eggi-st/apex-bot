@@ -39,9 +39,10 @@ function computeTodayStats(history = []) {
 
   if (trades.length === 0) return null;
 
-  const pcts = trades.map((t) => t.pnlPercent || 0);
-  const idrs = trades.map((t) => t.pnlIDR || 0);
-  const wins = trades.filter((t) => (t.pnlPercent || 0) > 0).length;
+  // BUG-06: `|| 0` mengubah string/non-number menjadi 0 tanpa type check, bisa mask data korup
+  const pcts = trades.map((t) => typeof t.pnlPercent === 'number' ? t.pnlPercent : 0);
+  const idrs = trades.map((t) => typeof t.pnlIDR     === 'number' ? t.pnlIDR     : 0);
+  const wins = trades.filter((t) => (typeof t.pnlPercent === 'number' ? t.pnlPercent : 0) > 0).length;
   const losses = trades.length - wins;
   const totalIDR = idrs.reduce((a, b) => a + b, 0);
   const avgPct = pcts.reduce((a, b) => a + b, 0) / pcts.length;

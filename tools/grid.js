@@ -49,6 +49,11 @@ async function setupGrid({ pair, totalCapitalIDR, gridCount = 5, manualLower, ma
   const ticker = await getTicker(pair);
   const currentPrice = ticker.last;
 
+  // BUG-01: currentPrice invalid (0/NaN) menyebabkan range kalkulasi salah atau grid zombie
+  if (!currentPrice || currentPrice <= 0 || !isFinite(currentPrice)) {
+    throw new Error(`Harga tidak valid untuk ${pair}: ${currentPrice}`);
+  }
+
   let lower, upper;
 
   if (manualLower && manualUpper) {
@@ -56,8 +61,16 @@ async function setupGrid({ pair, totalCapitalIDR, gridCount = 5, manualLower, ma
     upper = manualUpper;
   } else {
     // Auto-range berdasarkan ATR × 3 ke bawah dan ke atas
-    const ind = await getIndicators(pair, '4h');
-    const atr = ind.atr || currentPrice * 0.03;
+    // BUG-08: getIndicators tidak di-guard → error tidak informatif, atr undefined tidak dicek
+    let atr;
+    try {
+      const ind = await getIndicators(pair, '4h');
+      atr = (ind && !ind.error && ind.atr > 0) ? ind.atr : null;
+    } catch (err) {
+      logger.warn(`[grid] getIndicators gagal untuk ${pair}: ${err.message} | fallback ATR 3%`);
+      atr = null;
+    }
+    atr = atr || currentPrice * 0.03;
     lower = roundPrice(currentPrice - atr * 3);
     upper = roundPrice(currentPrice + atr * 3);
   }
@@ -206,6 +219,12 @@ async function monitorGrids({ notify = null } = {}) {
 async function monitorGrid(grid, grids, notify = null) {
   const ticker = await getTicker(grid.pair);
   const currentPrice = ticker.last;
+
+  // BUG-01: currentPrice invalid → SL check 0 < gridStopLoss bisa trigger penutupan grid salah
+  if (!currentPrice || currentPrice <= 0 || !isFinite(currentPrice)) {
+    logger.warn(`[grid] ${grid.pair}: harga tidak valid (${currentPrice}) | skip monitor tick ini`);
+    return;
+  }
 
   grid.currentPrice = currentPrice;
 

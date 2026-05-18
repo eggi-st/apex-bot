@@ -47,6 +47,8 @@ const OVERRIDABLE_KEYS = [
  *                     Tambah field `_resolvedCategory` & `_resolvedSource` untuk logging.
  */
 function resolveExitConfig(pair, config, opts = {}) {
+  const safeOpts = opts ?? {}; // BUG-7: default param tidak berlaku kalau caller pass null eksplisit
+  opts = safeOpts;
   if (!config || config.exitStrategyMode !== 'per_category') return config;
   const profiles = config.strategyProfiles;
   if (!profiles || typeof profiles !== 'object') return config;

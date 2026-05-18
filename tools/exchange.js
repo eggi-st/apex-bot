@@ -37,6 +37,8 @@ async function getTickerAll() {
     tickerAllFetching = null;
     return res;
   }).catch((err) => {
+    // BUG-05: error di-swallow tanpa log → rate limit melonjak silent saat ticker_all down
+    logger.warn(`[exchange] getTickerAll gagal: ${err.message} | fallback ke individual endpoint`);
     tickerAllFetching = null;
     throw err;
   });
@@ -359,6 +361,8 @@ async function placeSellOrder({ pair, amountCoin, orderType = 'market', limitPri
     };
   }
 
+  // BUG-06: pair tanpa '/' menyebabkan coinSymbol = seluruh string → params API salah
+  if (!pair || !pair.includes('/')) throw new Error(`Format pair tidak valid di placeSellOrder: "${pair}"`);
   const symbol     = normalizePairPrivate(pair);
   const coinSymbol = pair.split('/')[0].toLowerCase();
 

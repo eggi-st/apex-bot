@@ -43,7 +43,11 @@ async function _poll() {
     await publicLimiter.consume(); // rate limit | 1 token per call
     const res = await axios.get(`${PUBLIC_BASE}/ticker_all`, { timeout: 10000 });
     const tickers = res.data?.tickers;
-    if (!tickers) return;
+    if (!tickers) {
+      // return di dalam try tetap eksekusi finally (_polling di-reset) — stream aman
+      logger.warn('[priceStream] ticker_all: field tickers tidak ada dalam response');
+      return;
+    }
 
     for (const [pair, cbSet] of subscribers.entries()) {
       const key = pair.toLowerCase().replace('/', '_');
@@ -61,10 +65,11 @@ async function _poll() {
       for (const cb of cbSet) {
         try {
           Promise.resolve(cb(price, pair)).catch((err) => {
-            logger.warn(`[priceStream] Callback error ${pair}: ${err.message}`);
+            // BUG-02: err bisa non-Error (string/null) → err.message crash atau undefined
+            logger.warn(`[priceStream] Callback error ${pair}: ${String(err?.message ?? err)}`);
           });
         } catch (err) {
-          logger.warn(`[priceStream] Callback sync error ${pair}: ${err.message}`);
+          logger.warn(`[priceStream] Callback sync error ${pair}: ${String(err?.message ?? err)}`);
         }
       }
 

@@ -54,7 +54,7 @@ async function runStartupChecks({ notify = null } = {}) {
   if (active.length > 0) {
     const pairList = active
       .map((p) => {
-        const pnl = p.pnlPercent;
+        const pnl = p.pnlPercent ?? 0;  // BUG-8: undefined → NaN% tanpa guard ini
         return `${p.pair} (${pnl >= 0 ? '+' : ''}${(pnl * 100).toFixed(1)}%)`;
       })
       .join(', ');

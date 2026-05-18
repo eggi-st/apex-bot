@@ -61,7 +61,9 @@ function calcFeeAdjustedPnl(entryPrice, exitPrice, amountCoin, amountIDR, buyTyp
   const totalCost = amountIDR;
   if (!totalCost) return { pnlIDR: 0, pnlPercent: 0 };
   // Hasil jual bersih setelah potong biaya jual
-  const netProceeds = exitPrice * amountCoin * (1 - RATES.sell[sellType]);
+  // BUG-01: sellType invalid (undefined/'market'/dll) → RATES.sell[sellType] = undefined → NaN propagate ke PnL
+  const sellFeeRate = RATES.sell[sellType] ?? RATES.sell.taker;
+  const netProceeds = exitPrice * amountCoin * (1 - sellFeeRate);
   const pnlIDR = netProceeds - totalCost;
   const pnlPercent = pnlIDR / totalCost;
   return { pnlIDR, pnlPercent };

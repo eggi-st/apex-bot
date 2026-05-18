@@ -26,27 +26,31 @@ if (!isVerbose) {
 }
 
 const COMMANDS = {
-  status:   'Lihat posisi aktif dan ringkasan portfolio',
-  balance:  'Lihat saldo exchange',
-  screen:   'Jalankan screener sekali (cari pair terbaik)',
-  manage:   'Jalankan manager sekali (cek semua posisi)',
-  ask:      'Kirim perintah bebas ke GENERAL agent',
-  history:  'Lihat decision log terakhir',
-  stats:    'Statistik trading (win rate, P&L, dll)',
-  insights: 'Analisis pola entry dari histori | jam terbaik, RSI optimal, dll',
-  lessons:  'Lihat semua lessons tersimpan',
-  config:   'Lihat atau ubah konfigurasi',
-  pairs:    'Scan pasangan trading yang tersedia',
-  ticker:   'Lihat harga dan market summary pair tertentu',
-  chart:    'Lihat indikator teknikal pair tertentu',
-  squeeze:  'BB Squeeze scan | kandidat breakout (tf: 15m/1h/4h/1d, thr: 0.03)',
-  buy:      'Beli manual (dengan konfirmasi)',
-  sell:     'Jual posisi manual (dengan konfirmasi)',
-  category: 'Manage pair categories (list/add/remove/auto/discover/unmapped/digest)',
-  equity:   'Inspect/reset Equity Curve Protection (status|reset)',
-  market:   'Market Health status + pause history',
-  run:      'Jalankan bot dalam mode interactive (CTRL+C untuk stop)',
-  help:     'Tampilkan bantuan ini',
+  status:    'Lihat posisi aktif dan ringkasan portfolio',
+  balance:   'Lihat saldo exchange',
+  screen:    'Jalankan screener sekali (cari pair terbaik)',
+  manage:    'Jalankan manager sekali (cek semua posisi)',
+  ask:       'Kirim perintah bebas ke GENERAL agent',
+  history:   'Lihat decision log terakhir',
+  stats:     'Statistik trading (win rate, P&L, dll)',
+  insights:  'Analisis pola entry dari histori | jam terbaik, RSI optimal, dll',
+  today:     'Summary P&L hari ini (WIB)',
+  lessons:   'Lihat / tambah lessons | lessons [filter] | lessons add <teks>',
+  config:    'Lihat atau ubah konfigurasi',
+  pairs:     'Scan pasangan trading yang tersedia',
+  ticker:    'Lihat harga dan market summary pair tertentu',
+  chart:     'Lihat indikator teknikal pair tertentu',
+  squeeze:   'BB Squeeze scan | kandidat breakout (tf: 15m/1h/4h/1d, thr: 0.03)',
+  buy:       'Beli manual (dengan konfirmasi)',
+  sell:      'Jual posisi manual (dengan konfirmasi)',
+  circuit:   'Status semua circuit breaker (daily loss, SL guard, equity, market)',
+  cooldown:  'Pair yang masih dalam cooldown',
+  blacklist: 'Pair yang masuk auto-blacklist (win rate rendah)',
+  category:  'Manage pair categories (list/add/remove/auto/discover/unmapped/digest)',
+  equity:    'Inspect/reset Equity Curve Protection (status|reset)',
+  market:    'Market Health status + pause history',
+  run:       'Jalankan bot dalam mode interactive (CTRL+C untuk stop)',
+  help:      'Tampilkan bantuan ini',
 };
 
 async function main() {
@@ -65,18 +69,22 @@ async function main() {
     case 'screen':   return cmdScreen();
     case 'manage':   return cmdManage();
     case 'ask':      return cmdAsk(params.join(' '));
-    case 'history':  return cmdHistory(params[0]);
-    case 'stats':    return cmdStats();
-    case 'insights': return cmdInsights();
-    case 'lessons':  return cmdLessons(params[0]);
-    case 'config':   return cmdConfig(params[0], params[1]);
+    case 'history':   return cmdHistory(params[0]);
+    case 'stats':     return cmdStats();
+    case 'insights':  return cmdInsights();
+    case 'today':     return cmdToday();
+    case 'lessons':   return cmdLessons(params[0], params.slice(1).join(' '));
+    case 'config':    return cmdConfig(params[0], params[1]);
     case 'pairs':    return cmdPairs(params[0]);
     case 'ticker':   return cmdTicker(params[0]);
     case 'chart':    return cmdChart(params[0], params[1]);
     case 'buy':      return cmdBuy(params[0], params[1]);
-    case 'sell':     return cmdSell(params[0]);
-    case 'run':      return cmdRun();
-    case 'category': return cmdCategory(params[0], params[1], params[2]);
+    case 'sell':      return cmdSell(params[0]);
+    case 'circuit':   return cmdCircuit();
+    case 'cooldown':  return cmdCooldown();
+    case 'blacklist': return cmdBlacklist();
+    case 'run':       return cmdRun();
+    case 'category':  return cmdCategory(params[0], params[1], params[2]);
     case 'equity':   return cmdEquity(params[0]);
     case 'market':   return cmdMarket();
     case 'squeeze':  return cmdSqueeze(params[0], params[1]);
@@ -325,6 +333,68 @@ async function cmdStats() {
   print(`\n${C.dim}Jalankan ${C.reset}${C.white}apex insights${C.reset}${C.dim} untuk analisis pola entry${C.reset}`);
 }
 
+async function cmdToday() {
+  printHeader('P&L HARI INI (WIB)');
+  const { getTradeHistory } = require('./lessons');
+
+  try {
+    const todayWib = new Date().toLocaleDateString('id-ID', {
+      timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
+    });
+    const history = getTradeHistory(200);
+    const todayTrades = history.filter((t) => {
+      if (!t.closedAt) return false;                           // BUG-10: skip trade aktif (belum closed)
+      if (isNaN(new Date(t.closedAt).getTime())) return false; // BUG-2: skip closedAt invalid
+      const wib = new Date(t.closedAt).toLocaleDateString('id-ID', {
+        timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
+      });
+      return wib === todayWib;
+    });
+
+    if (!todayTrades.length) {
+      print(`${C.dim}Belum ada trade selesai hari ini (${todayWib} WIB).${C.reset}`);
+      return;
+    }
+
+    const wins     = todayTrades.filter((t) => (t.pnlPercent || 0) > 0);
+    const losses   = todayTrades.filter((t) => (t.pnlPercent || 0) <= 0);
+    const totalPnl = todayTrades.reduce((s, t) => s + (t.pnlIDR || 0), 0);
+    const best     = todayTrades.reduce((b, t) => (t.pnlPercent || 0) > (b.pnlPercent || 0) ? t : b, todayTrades[0]);
+    const worst    = todayTrades.reduce((b, t) => (t.pnlPercent || 0) < (b.pnlPercent || 0) ? t : b, todayTrades[0]);
+    const wr       = Math.round((wins.length / todayTrades.length) * 100);
+    const pnlClr   = totalPnl >= 0 ? C.green : C.red;
+    const pnlSign  = totalPnl >= 0 ? '+' : '';
+
+    print(`  Tanggal      ${C.white}${todayWib} WIB${C.reset}`);
+    print(`  Trades       ${C.white}${todayTrades.length}${C.reset}${C.dim} (${wins.length}W / ${losses.length}L)${C.reset}`);
+    print(`  Win Rate     ${C.white}${wr}%${C.reset}`);
+    print(`  Total P&L    ${pnlClr}${pnlSign}${formatIDR(totalPnl)}${C.reset}`);
+    print('');
+
+    if (best) {
+      const bSign = (best.pnlPercent || 0) >= 0 ? '+' : '';
+      print(`  ${C.green}Best${C.reset}   ${C.white}${best.pair}${C.reset}  ${C.green}${bSign}${formatPercent(best.pnlPercent || 0)}${C.reset}  ${C.dim}(${bSign}${formatIDR(best.pnlIDR || 0)})${C.reset}`);
+    }
+    if (worst && worst !== best) {
+      const wSign = (worst.pnlPercent || 0) >= 0 ? '+' : '';
+      const wClr  = (worst.pnlPercent || 0) >= 0 ? C.green : C.red;
+      print(`  ${C.red}Worst${C.reset}  ${C.white}${worst.pair}${C.reset}  ${wClr}${wSign}${formatPercent(worst.pnlPercent || 0)}${C.reset}  ${C.dim}(${wSign}${formatIDR(worst.pnlIDR || 0)})${C.reset}`);
+    }
+
+    print('');
+    print(`  ${C.dim}Detail per trade:${C.reset}`);
+    for (const t of todayTrades) {
+      const sign = (t.pnlPercent || 0) >= 0 ? '+' : '';
+      const clr  = (t.pnlPercent || 0) >= 0 ? C.green : C.red;
+      const time = (t.closedAt || t.entryTime || '').slice(11, 16);
+      print(`    ${C.dim}${time}${C.reset}  ${C.white}${(t.pair || '').padEnd(12)}${C.reset}  ${clr}${sign}${formatPercent(t.pnlPercent || 0)}${C.reset}  ${C.dim}(${sign}${formatIDR(t.pnlIDR || 0)})${C.reset}`);
+    }
+    print('');
+  } catch (err) {
+    print(`[ERR] Gagal ambil histori: ${err.message}`);
+  }
+}
+
 async function cmdInsights() {
   printHeader('ENTRY PATTERN INSIGHTS');
 
@@ -395,12 +465,30 @@ async function cmdInsights() {
   print('');
 }
 
-async function cmdLessons(filter) {
+async function cmdLessons(sub, rest) {
+  // apex lessons add <teks> | apex lessons [filter]
+  if (sub === 'add') {
+    const content = rest ? rest.trim() : '';
+    if (!content || content.length < 5) {
+      print('[ERR] Lesson terlalu pendek. Contoh: apex lessons add "Jangan beli saat volume spike 3x"');
+      return;
+    }
+    try {
+      addLesson({ content, role: 'ALL', pinned: false });
+      print(`${C.green}✓${C.reset} Lesson ditambahkan: ${C.dim}${content}${C.reset}`);
+    } catch (err) {
+      print(`[ERR] Gagal tambah lesson: ${err.message}`);
+    }
+    return;
+  }
+
   printHeader('LESSONS TERSIMPAN');
   const { load } = getLessonsRaw();
   const data = load();
   let lessons = data.lessons || [];
 
+  // sub → used as filter if it's not a known subcommand
+  const filter = sub && sub !== 'list' ? sub : undefined;
   if (filter) {
     const f = filter.toLowerCase();
     lessons = lessons.filter((l) =>
@@ -410,14 +498,19 @@ async function cmdLessons(filter) {
     print(`Filter: "${filter}" | ${lessons.length} hasil\n`);
   }
 
-  if (!lessons.length) { print('Belum ada lessons.'); return; }
+  if (!lessons.length) {
+    print('Belum ada lessons.');
+    print(`\n${C.dim}Tambah: ${C.reset}${C.white}apex lessons add "<teks>"${C.reset}`);
+    return;
+  }
 
   for (const l of lessons) {
     const pin = l.pinned ? `${C.yellow}*${C.reset} ` : '  ';
-    print(`${pin} [${l.role.padEnd(8)}] ${l.content}`);
+    print(`${pin} [${(l.role || 'ALL').padEnd(8)}] ${l.content}`);
     print(`      Dibuat: ${(l.createdAt || '').slice(0, 10) || '|'} | Dipakai: ${l.useCount || 0}x`);
     print('');
   }
+  print(`${C.dim}Tambah lesson baru: ${C.reset}${C.white}apex lessons add "<teks>"${C.reset}`);
 }
 
 function getLessonsRaw() {
@@ -782,19 +875,23 @@ async function cmdRun() {
   const runCmd = async (cmd, rest, full) => {
     try {
       switch (cmd) {
-        case 'status':  await cmdStatus(); break;
-        case 'balance': await cmdBalance(); break;
-        case 'screen':  await cmdScreen(); break;
-        case 'manage':  await cmdManage(); break;
-        case 'history': await cmdHistory(rest[0]); break;
-        case 'stats':    await cmdStats(); break;
-        case 'insights': await cmdInsights(); break;
-        case 'ticker':  await cmdTicker(rest[0]); break;
+        case 'status': case 'st':        await cmdStatus(); break;
+        case 'balance': case 'bal':      await cmdBalance(); break;
+        case 'screen': case 'sc':        await cmdScreen(); break;
+        case 'manage': case 'mg':        await cmdManage(); break;
+        case 'history': case 'h':        await cmdHistory(rest[0]); break;
+        case 'stats': case 'ss':         await cmdStats(); break;
+        case 'insights': case 'ins':     await cmdInsights(); break;
+        case 'today': case 't':          await cmdToday(); break;
+        case 'circuit': case 'cb':       await cmdCircuit(); break;
+        case 'cooldown': case 'cd':      await cmdCooldown(); break;
+        case 'blacklist': case 'bl':     await cmdBlacklist(); break;
+        case 'ticker':    await cmdTicker(rest[0]); break;
         case 'chart':   await cmdChart(rest[0], rest[1]); break;
         case 'config':  await cmdConfig(rest[0], rest[1]); break;
         case 'pairs':    await cmdPairs(rest[0]); break;
-        case 'lessons':  await cmdLessons(rest[0]); break;
-        case 'buy':      await cmdBuy(rest[0], rest[1]); break;
+        case 'lessons':   await cmdLessons(rest[0], rest.slice(1).join(' ')); break;
+        case 'buy':       await cmdBuy(rest[0], rest[1]); break;
         case 'sell':     await cmdSell(rest[0]); break;
         case 'category': await cmdCategory(rest[0], rest[1], rest[2]); break;
         case 'equity':   await cmdEquity(rest[0]); break;
@@ -877,7 +974,11 @@ function printRunHelp() {
     ['history [n]',       'Decision log (default: 10 terakhir)'],
     ['stats',             'Win rate, total P&L, lessons tersimpan'],
     ['insights',          'Analisis pola entry | RSI, jam, MA, Fear&Greed'],
-    ['lessons [filter]',  'Semua lessons yang tersimpan'],
+    ['today',             'P&L hari ini (WIB)'],
+    ['lessons [filter]',  'Semua lessons | lessons add <teks> untuk tambah'],
+    ['circuit',           'Status circuit breaker (daily loss, SL guard, equity)'],
+    ['cooldown',          'Pair yang masih dalam cooldown'],
+    ['blacklist',         'Pair dengan win rate rendah (auto-blacklist)'],
     ['config [key] [v]',  'Lihat atau ubah konfigurasi'],
     ['category <sub>',    'Manage pair categories (list/add/auto/discover/...)'],
     ['equity [status|reset]', 'Inspect/reset equity curve protection'],
@@ -960,11 +1061,13 @@ function printHelp() {
     {
       title: 'Informasi',
       items: [
-        ['status',           'Posisi aktif dan ringkasan portfolio'],
-        ['balance',          'Saldo IDR dan koin di Indodax'],
-        ['stats',            'Win rate, total P&L, lessons tersimpan'],
-        ['history [n]',      'Decision log (default: 10 terakhir)'],
-        ['lessons [filter]', 'Semua lessons yang tersimpan'],
+        ['status',                'Posisi aktif dan ringkasan portfolio'],
+        ['balance',               'Saldo IDR dan koin di Indodax'],
+        ['stats',                 'Win rate, total P&L, lessons tersimpan'],
+        ['today',                 'Summary P&L hari ini (WIB)'],
+        ['history [n]',           'Decision log (default: 10 terakhir)'],
+        ['lessons [filter]',      'Semua lessons tersimpan'],
+        ['lessons add <teks>',    'Tambah lesson baru dari CLI'],
       ],
     },
     {
@@ -994,11 +1097,19 @@ function printHelp() {
       ],
     },
     {
+      title: 'Proteksi',
+      items: [
+        ['circuit',          'Circuit breaker status (daily loss, SL guard, equity, market)'],
+        ['cooldown',         'Pair yang masih dalam cooldown'],
+        ['blacklist',        'Auto-blacklist | pair dengan win rate rendah'],
+        ['equity [sub]',     'Equity Curve Protection | status (default), reset'],
+        ['market',           'Market Health status + pause history'],
+      ],
+    },
+    {
       title: 'Manajemen',
       items: [
         ['category <sub>',   'Pair categories | list, add, remove, auto, discover, unmapped, digest'],
-        ['equity [sub]',     'Equity Curve Protection | status (default), reset'],
-        ['market',           'Market Health status + pause history'],
       ],
     },
     {
@@ -1030,11 +1141,16 @@ function printHelp() {
     ['apex ticker BTC/IDR',            'Harga BTC saat ini'],
     ['apex buy SOL/IDR 100000',        'Beli SOL senilai Rp 100.000'],
     ['apex sell SOL/IDR',              'Jual posisi SOL'],
-    ['apex config stopLoss -0.08',     'Set stop loss ke -8%'],
-    ['apex config maxPositions 5',     'Izinkan 5 posisi sekaligus'],
-    ['apex screen --verbose',          'Scan pasar + tampilkan log'],
-    ['apex ask "pair terbaik hari ini"','Tanya langsung ke AI agent'],
-    ['apex run',                       'Mode bot interaktif'],
+    ['apex config stopLoss -0.08',          'Set stop loss ke -8%'],
+    ['apex config maxPositions 5',          'Izinkan 5 posisi sekaligus'],
+    ['apex today',                          'P&L hari ini'],
+    ['apex circuit',                        'Cek semua circuit breaker'],
+    ['apex cooldown',                       'Pair yang masih cooldown'],
+    ['apex blacklist',                      'Auto-blacklist berdasar win rate'],
+    ['apex lessons add "teks lesson"',      'Tambah lesson baru'],
+    ['apex screen --verbose',               'Scan pasar + tampilkan log'],
+    ['apex ask "pair terbaik hari ini"',    'Tanya langsung ke AI agent'],
+    ['apex run',                            'Mode bot interaktif'],
   ];
   for (const [cmd, desc] of quick) {
     print(`    ${C.gray}$${C.reset} ${C.white}${cmd.padEnd(36)}${C.reset}${C.dim}${desc}${C.reset}`);
@@ -1045,18 +1161,164 @@ function printHelp() {
   print(`  ${C.bold}${C.cyan}>> Shortcut dalam apex run${C.reset}`);
   print(`  ${C.dim}${'─'.repeat(52)}${C.reset}`);
   const shortcuts = [
-    ['status',    'Ringkasan portfolio'],
-    ['balance',   'Cek saldo'],
-    ['screen',    'Jalankan screener sekarang'],
-    ['manage',    'Jalankan manager sekarang'],
-    ['ticker X',  'Harga pair X'],
-    ['history',   'Log keputusan terakhir'],
-    ['stats',     'Statistik trading'],
-    ['quit',      'Keluar dari mode run'],
+    ['status  / st',        'Ringkasan portfolio'],
+    ['balance / bal',       'Cek saldo'],
+    ['today   / t',         'P&L hari ini (WIB)'],
+    ['screen  / sc',        'Jalankan screener sekarang'],
+    ['manage  / mg',        'Jalankan manager sekarang'],
+    ['ticker X',            'Harga pair X'],
+    ['history / h',         'Log keputusan terakhir'],
+    ['stats   / ss',        'Statistik trading'],
+    ['insights / ins',      'Analisis pola entry'],
+    ['circuit / cb',        'Status semua circuit breaker'],
+    ['cooldown / cd',       'Pair yang masih cooldown'],
+    ['blacklist / bl',      'Auto-blacklist'],
+    ['lessons add <teks>',  'Tambah lesson baru'],
+    ['help',                'Daftar perintah ini'],
+    ['quit',                'Keluar dari mode run'],
   ];
   for (const [key, desc] of shortcuts) {
     print(`    ${C.cyan}${key.padEnd(14)}${C.reset}${C.dim}${desc}${C.reset}`);
   }
+  print('');
+}
+
+// ─── Circuit / Cooldown / Blacklist commands ──────────────────────────────────
+
+async function cmdCircuit() {
+  printHeader('CIRCUIT BREAKER STATUS');
+  const config = getConfig();
+
+  // Daily loss
+  const { getDailyLoss, isDailyLossLimitHit, getStoplossGuardStatus, isEquityCurveDown, getEquityCurveStatus, getTotalEquity } = require('./state');
+  const dailyLoss  = getDailyLoss();
+  const dailyLimit = config.dailyLossLimitIDR || 0;
+  const dailyHit   = isDailyLossLimitHit(dailyLimit);
+  const dailySign  = dailyLoss >= 0 ? '+' : '';
+  const dailyClr   = dailyHit ? C.red : C.green;
+  const dailyIcon  = dailyHit ? `${C.red}✕${C.reset}` : `${C.green}✓${C.reset}`;
+  print(`  ${dailyIcon} ${C.bold}Daily Loss${C.reset}   ${dailyClr}${dailySign}${formatIDR(dailyLoss)}${C.reset} ${C.dim}/ limit ${formatIDR(dailyLimit)}${dailyLimit <= 0 ? ' (disabled)' : ''}${C.reset}`);
+
+  // Stoploss guard
+  const sg     = getStoplossGuardStatus(config.stoplossGuardMaxHits ?? 3, config.stoplossGuardWindowHours || 1);
+  const sgClr  = sg.active ? C.red : C.green;
+  const sgIcon = sg.active ? `${C.red}✕${C.reset}` : `${C.green}✓${C.reset}`;
+  print(`  ${sgIcon} ${C.bold}SL Guard${C.reset}     ${sgClr}${sg.hits}/${sg.maxHits}${C.reset} ${C.dim}SL dalam ${sg.windowHours}j terakhir${C.reset}`);
+
+  // Equity curve
+  const ecLimit = config.equityCurveDrawdownLimit || 0;
+  if (ecLimit > 0) {
+    try {
+      const { getBalance } = require('./tools/exchange');
+      const bal   = await getBalance();
+      const peak  = getEquityCurveStatus().peak || 0;
+      const eq    = getTotalEquity(bal.idr);
+      const dd    = peak > 0 ? ((peak - eq) / peak * 100).toFixed(1) : '0.0';
+      const ecHit = isEquityCurveDown(bal.idr, ecLimit);
+      const ecClr = ecHit ? C.red : C.green;
+      const ecIcon = ecHit ? `${C.red}✕${C.reset}` : `${C.green}✓${C.reset}`;
+      print(`  ${ecIcon} ${C.bold}Equity Curve${C.reset} ${ecClr}drawdown ${dd}%${C.reset} ${C.dim}/ limit ${(ecLimit * 100).toFixed(0)}% (peak ${formatIDR(peak)})${C.reset}`);
+    } catch { print(`  ${C.yellow}?${C.reset} ${C.bold}Equity Curve${C.reset} ${C.dim}gagal cek saldo${C.reset}`); }
+  } else {
+    print(`  ${C.dim}⬜ Equity Curve  disabled${C.reset}`);
+  }
+
+  // Market Health pause
+  try {
+    const hpPath = path.join(__dirname, 'data', 'market-health-pauses.json');
+    if (fs.existsSync(hpPath)) {
+      const hp = JSON.parse(fs.readFileSync(hpPath, 'utf8'));
+      if (hp.current) {
+        const dur = Math.round((Date.now() - new Date(hp.current.startedAt).getTime()) / 60000);
+        const h = Math.floor(dur / 60);
+        const m = dur % 60;
+        const durStr = h > 0 ? `${h}j ${m}m` : `${m}m`;
+        print(`  ${C.red}✕${C.reset} ${C.bold}Market Health${C.reset} ${C.red}pause aktif ${durStr}${C.reset}`);
+      } else {
+        print(`  ${C.green}✓${C.reset} ${C.bold}Market Health${C.reset} ${C.dim}normal${C.reset}`);
+      }
+    }
+  } catch { /* non-fatal */ }
+
+  print('');
+  print(`  ${C.dim}Cooldown config: SL ${config.cooldownAfterSlMinutes}m | TP ${config.cooldownAfterTpMinutes}m${C.reset}`);
+  print(`  ${C.dim}Untuk detail: ${C.reset}${C.white}apex cooldown${C.reset}${C.dim} | ${C.reset}${C.white}apex market${C.reset}${C.dim} | ${C.reset}${C.white}apex equity${C.reset}`);
+  print('');
+}
+
+async function cmdCooldown() {
+  printHeader('PAIR COOLDOWN');
+  try {
+    const statePath = path.join(__dirname, 'data', 'state.json');
+    if (!fs.existsSync(statePath)) { print(`${C.dim}Tidak ada data state.${C.reset}`); return; }
+    const raw       = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    const cooldowns = raw.cooldowns || {};
+    const now       = Date.now();
+
+    const active = Object.entries(cooldowns)
+      .filter(([, until]) => new Date(until).getTime() > now)
+      .sort(([, a], [, b]) => new Date(a).getTime() - new Date(b).getTime());
+
+    if (!active.length) {
+      print(`${C.green}✓${C.reset} Tidak ada pair dalam cooldown saat ini.`);
+      return;
+    }
+
+    print(`  ${C.yellow}${active.length} pair masih dalam cooldown:${C.reset}\n`);
+    for (const [pair, until] of active) {
+      const remMs  = new Date(until).getTime() - now;
+      const remMin = Math.ceil(remMs / 60000);
+      const h = Math.floor(remMin / 60);
+      const m = remMin % 60;
+      const durStr = h > 0 ? `${h}j ${m}m` : `${m}m`;
+      const untilStr = new Date(until).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
+      print(`  ${C.white}${pair.padEnd(14)}${C.reset}  ${C.yellow}${durStr} lagi${C.reset}  ${C.dim}s/d ${untilStr} WIB${C.reset}`);
+    }
+    print('');
+  } catch (err) {
+    print(`[ERR] Gagal baca cooldown: ${err.message}`);
+  }
+}
+
+async function cmdBlacklist() {
+  printHeader('AUTO-BLACKLIST');
+  const config = getConfig();
+  const { getAutoBlacklist, getPairStats } = require('./lessons');
+
+  const minTrades = config.autoBlacklistMinTrades ?? 5;
+  const maxWr     = config.autoBlacklistMaxWinRate ?? 0.25;
+
+  let blacklisted, allStats;
+  try {
+    blacklisted = getAutoBlacklist(minTrades, maxWr);
+    allStats    = getPairStats();
+  } catch (err) {
+    print(`[ERR] Gagal baca statistik pair: ${err.message}`);
+    return;
+  }
+  const statsMap = Object.fromEntries((allStats || []).map((s) => [s.pair, s]));
+
+  print(`  ${C.dim}Kriteria: ≥ ${minTrades} trade AND win rate ≤ ${(maxWr * 100).toFixed(0)}%${C.reset}\n`);
+
+  if (!blacklisted.length) {
+    print(`${C.green}✓${C.reset} Tidak ada pair yang masuk auto-blacklist saat ini.`);
+    print('');
+    return;
+  }
+
+  print(`  ${C.red}${blacklisted.length} pair di-blacklist otomatis:${C.reset}\n`);
+  for (const pair of blacklisted) {
+    const s = statsMap[pair];
+    if (s) {
+      const wrStr = `${(s.winRate * 100).toFixed(0)}%`;
+      print(`  ${C.red}✕${C.reset} ${C.white}${pair.padEnd(14)}${C.reset}  ${C.red}WR ${wrStr}${C.reset}  ${C.dim}${s.wins}W/${s.losses}L dari ${s.total} trade${C.reset}`);
+    } else {
+      print(`  ${C.red}✕${C.reset} ${C.white}${pair}${C.reset}`);
+    }
+  }
+  print('');
+  print(`  ${C.dim}Untuk hapus dari blacklist: ${C.reset}${C.white}apex config blacklistPairs <nilai>${C.reset}`);
+  print(`  ${C.dim}Auto-blacklist bersifat dinamis (re-evaluasi setiap screener).${C.reset}`);
   print('');
 }
 

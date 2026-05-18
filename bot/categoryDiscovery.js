@@ -123,18 +123,16 @@ async function discoverAndClassify() {
   const { writeAutoCategories: _w, ...rest } = require('../utils/category');
   // load existing auto entries
   const existingAutoMap = {};
-  for (const p of listAutoCategorizedPairs()) {
-    try {
-      // Kita tidak punya direct getter untuk entry detail, jadi reload file
-      const fs = require('fs');
-      const path = require('path');
-      const AUTO_PATH = path.join(__dirname, '..', 'data', 'pair-categories-auto.json');
-      if (fs.existsSync(AUTO_PATH)) {
-        const data = JSON.parse(fs.readFileSync(AUTO_PATH, 'utf8'));
-        Object.assign(existingAutoMap, data);
-        break; // satu kali load saja
-      }
-    } catch {}
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const AUTO_PATH = path.join(__dirname, '..', 'data', 'pair-categories-auto.json');
+    if (fs.existsSync(AUTO_PATH)) {
+      const data = JSON.parse(fs.readFileSync(AUTO_PATH, 'utf8'));
+      Object.assign(existingAutoMap, data);
+    }
+  } catch (err) {
+    logger.warn(`[categoryDiscovery] Gagal load auto map: ${err.message}`);
   }
 
   const candidates = allPairs.filter((pair) => {

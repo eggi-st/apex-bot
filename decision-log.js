@@ -45,7 +45,7 @@ function record({ actor, action, pair, reasoning, outcome, alternatives = [], dr
   const entries = load();
 
   const entry = {
-    id: `dec_${Date.now()}`,
+    id: `dec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,  // BUG-05: ms-collision pada burst order
     timestamp: new Date().toISOString(),
     actor,          // SCREENER | MANAGER | GENERAL
     action,         // buy | sell | hold | skip

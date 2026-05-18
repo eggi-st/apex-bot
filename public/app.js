@@ -13,12 +13,15 @@ function setAuthToken(token) {
 }
 
 async function submitLogin() {
-  const pw = document.getElementById('login-password').value;
+  const pwInput = document.getElementById('login-password');
+  const pw      = pwInput ? pwInput.value : '';
   if (!pw) return;
   const errEl = document.getElementById('login-error');
   const btn   = document.getElementById('login-submit-btn');
   errEl.classList.add('hidden');
-  if (btn) { btn.disabled = true; btn.textContent = 'Memverifikasi...'; }
+  if (btn)     { btn.disabled = true; btn.textContent = 'Memverifikasi...'; }
+  if (pwInput) { pwInput.disabled = true; }
+  let selectAfter = false;
   try {
     const res  = await fetch('/api/auth', {
       method: 'POST',
@@ -29,18 +32,39 @@ async function submitLogin() {
     if (res.ok && data.ok) {
       setAuthToken(data.token); // null = server terbuka (no password)
       document.getElementById('login-overlay').classList.add('hidden');
+      _setLogoutVisible(!!data.token);
+      // Reconnect WS langsung dengan token baru, reset backoff
+      _wsReconnectDelay = 3000;
+      if (state.ws) { try { state.ws.onclose = null; state.ws.close(); } catch {} state.ws = null; }
+      connectWebSocket();
       loadDashboard();
     } else {
       errEl.textContent = data.error || 'Password salah';
       errEl.classList.remove('hidden');
-      document.getElementById('login-password').select();
+      if (res.status !== 429) selectAfter = true;
     }
   } catch {
     errEl.textContent = 'Server tidak terjangkau';
     errEl.classList.remove('hidden');
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'Masuk'; }
+    if (btn)     { btn.disabled = false; btn.textContent = 'Masuk'; }
+    if (pwInput) { pwInput.disabled = false; if (selectAfter) pwInput.select(); }
   }
+}
+
+function logout() {
+  setAuthToken(null);
+  _setLogoutVisible(false);
+  // Null-kan onclose dulu agar tidak trigger reconnect loop setelah logout
+  if (state.ws) { try { state.ws.onclose = null; state.ws.close(); } catch {} state.ws = null; state.wsReady = false; }
+  document.getElementById('login-overlay').classList.remove('hidden');
+  const pw = document.getElementById('login-password');
+  if (pw) { pw.value = ''; pw.focus(); }
+}
+
+function _setLogoutVisible(show) {
+  const btn = document.getElementById('btn-logout');
+  if (btn) btn.classList.toggle('hidden', !show);
 }
 
 async function checkAuth() {
@@ -48,13 +72,16 @@ async function checkAuth() {
   const saved = getAuthToken();
   if (saved) {
     const ok = await _verifyToken(saved);
-    if (ok) return; // token masih valid
+    if (ok) {
+      _setLogoutVisible(true); // token valid → tampilkan logout
+      return;
+    }
     setAuthToken(null); // token expired/invalid → hapus
   }
   // Coba tanpa token (server mungkin tidak pakai password)
   const res = await fetch('/api/status').catch(() => ({ status: 0 }));
   if (res.status === 0) return;   // server tidak terjangkau
-  if (res.status !== 401) return; // server terbuka
+  if (res.status !== 401) return; // server terbuka (no password)
   // Perlu login
   document.getElementById('login-overlay').classList.remove('hidden');
   document.getElementById('login-password').focus();
@@ -100,8 +127,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   await checkAuth();
   connectWebSocket();
-  showPage('dashboard');
-  loadDashboard();
+  showPage('dashboard'); // showPage sudah memanggil loadDashboard() — tidak perlu panggil lagi (BUG-5)
   refreshMarketHealth();
   updateBotStatus('idle');
   setInterval(refreshPositionPrices, 15000);
@@ -553,6 +579,7 @@ async function loadDashboard() {
   }
 
   renderDecisionSection();
+  startHoldTimers(); // BUG-4: timer hold duration berjalan setiap 1 detik setelah render selesai
   } catch (err) {
     console.error('[dashboard] loadDashboard error:', err);
     logLine('error', `Dashboard error: ${err.message}`);
@@ -1264,7 +1291,7 @@ async function loadTicker() {
   if (tickerRes.ok) {
     const t = tickerRes.data;
     const spreadPct = t.spread != null ? (t.spread * 100).toFixed(3) : null;
-    const spreadCls = t.spread < 0.002 ? 'text-green-400' : t.spread < 0.005 ? 'text-yellow-400' : 'text-red-400';
+    const spreadCls = t.spread == null ? 'text-gray-500' : t.spread < 0.002 ? 'text-green-400' : t.spread < 0.005 ? 'text-yellow-400' : 'text-red-400';
     tickerEl.className = 'mk-ticker-grid';
     tickerEl.innerHTML = [
       { label: 'Harga',     value: formatIDR(t.last),              cls: 'text-white',      big: true },
@@ -1319,8 +1346,9 @@ function renderIndicators(ind, pair) {
   const sent = calcSentiment(ind);
   const sentPct = Math.round(sent.score * 100);
 
-  // RSI signal
-  const rsiSig = ind.rsi < 30  ? { t: 'OVERSOLD',   c: 'sig-green' }
+  // RSI signal — BUG-3: guard null agar tidak tampil misleading saat data tidak ada
+  const rsiSig = ind.rsi == null ? { t: '|',         c: 'sig-gray' }
+               : ind.rsi < 30  ? { t: 'OVERSOLD',   c: 'sig-green' }
                : ind.rsi > 70  ? { t: 'OVERBOUGHT', c: 'sig-red' }
                : ind.rsi < 50  ? { t: 'RENDAH',      c: 'sig-yellow' }
                :                 { t: 'TINGGI',       c: 'sig-orange' };
@@ -1348,7 +1376,7 @@ function renderIndicators(ind, pair) {
     if (!ind.bb) return null;
     const { upper, lower } = ind.bb;
     const cur = ind.currentPrice || ind.ma20;
-    if (!cur) return null;
+    if (!cur || upper == null || lower == null || upper === lower) return null; // BUG-8: div/zero kalau pair sangat flat
     const pos = (cur - lower) / (upper - lower);
     return pos > 0.8 ? { t: 'DEKAT UPPER', c: 'sig-red' }
          : pos < 0.2 ? { t: 'DEKAT LOWER', c: 'sig-green' }
@@ -1415,7 +1443,7 @@ function renderCandidateCard(p) {
   const spikeCls = p.volumeSpike > 3 ? 'text-yellow-400' : '';
   const mcapTxt = p.mcap != null ? `$${(p.mcap / 1000000).toFixed(0)}M` : '|';
   const volTxt  = p.ticker?.volume != null ? `${(p.ticker.volume / 1000000).toFixed(0)}M` : '|';
-  const spreadTxt = `${(p.spread * 100).toFixed(2)}%`;
+  const spreadTxt = p.spread != null ? `${(p.spread * 100).toFixed(2)}%` : '|'; // BUG-1: spread null → crash
 
   return `
     <div class="mk-cand-card" onclick="document.getElementById('ticker-input').value='${p.pair}'; document.getElementById('ticker-input').scrollIntoView({behavior:'smooth'}); loadTicker();" title="Klik untuk lihat analisa ${p.pair}">
@@ -2400,7 +2428,7 @@ async function togglePause() {
 function updatePauseButton() {
   const btn = document.getElementById('btn-pause');
   const statusEl = document.getElementById('bot-status-label');
-  if (!btn) return;
+  if (!btn || !statusEl) return; // BUG-12: statusEl bisa null kalau HTML belum siap
   if (state.paused) {
     btn.textContent = 'Resume';
     btn.className = 'text-xs px-3 py-1 rounded bg-yellow-900 hover:bg-yellow-800 text-yellow-300 transition';
@@ -2549,8 +2577,70 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  // ── Escape: tutup modal & day-detail (aktif di mana saja, termasuk saat mengetik) ──
   if (e.key === 'Escape') {
     document.querySelectorAll('.modal-overlay:not(.hidden)').forEach((m) => m.classList.add('hidden'));
+    const ddm = document.getElementById('day-detail-modal');
+    if (ddm && !ddm.classList.contains('hidden')) closeDayDetail();
+    return;
+  }
+
+  // ── Jangan trigger shortcut saat mengetik di input / textarea / select ──────
+  const t = e.target;
+  if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable) return;
+
+  // ── Jangan trigger jika login overlay aktif ───────────────────────────────
+  const lo = document.getElementById('login-overlay');
+  if (lo && !lo.classList.contains('hidden')) return;
+
+  // ── Jangan trigger jika ada modal overlay terbuka ────────────────────────
+  if (document.querySelector('.modal-overlay:not(.hidden)')) return;
+
+  // ── Ctrl / Cmd + key ─────────────────────────────────────────────────────
+  if (e.ctrlKey || e.metaKey) {
+    switch (e.key.toLowerCase()) {
+      case 'b':                          // Ctrl+B → Buy modal
+        e.preventDefault();
+        showBuyModal();
+        break;
+      case 's': {                        // Ctrl+S → Simpan config (hanya di halaman config)
+        const cfg = document.getElementById('page-config');
+        if (cfg && !cfg.classList.contains('hidden')) {
+          e.preventDefault();
+          saveConfig();
+        }
+        break;
+      }
+    }
+    return;
+  }
+
+  // ── Single-key shortcuts (tanpa modifier) ────────────────────────────────
+  if (e.altKey) return;
+
+  switch (e.key) {
+    // Navigasi halaman (angka 1-8)
+    case '1': showPage('dashboard'); break;
+    case '2': showPage('market');    break;
+    case '3': showPage('grids');     break;
+    case '4': showPage('log');       break;
+    case '5': showPage('pnlcal');    break;
+    case '6': showPage('lessons');   break;
+    case '7': showPage('backtest');  break;
+    case '8': showPage('config');    break;
+
+    // Aksi cepat (huruf kecil / besar)
+    case 'r': case 'R': loadDashboard(); break;          // Refresh dashboard
+    case 'p': case 'P': togglePause();   break;          // Pause / Resume bot
+    case 's': case 'S': runScreener();   break;          // Jalankan Screener
+    case 'm': case 'M': runManager();    break;          // Jalankan Manager
+
+    // Fokus ask-agent (buka halaman Log jika perlu)
+    case '/':
+      e.preventDefault();
+      if (document.getElementById('page-log').classList.contains('hidden')) showPage('log');
+      setTimeout(() => document.getElementById('ask-input')?.focus(), 50);
+      break;
   }
 });
 
@@ -2705,22 +2795,27 @@ async function submitGrid() {
   }
 
   errEl.classList.add('hidden');
-  const res = await api('/grids', 'POST', {
-    pair,
-    total_capital_idr: capital,
-    grid_count: count,
-    lower_price: lower,
-    upper_price: upper,
-    reasoning: reason,
-  });
-
-  if (res.ok) {
-    closeModal('modal-grid');
-    showToast(`Grid ${pair} berhasil di-setup`, 'success');
-    loadGrids();
-  } else {
-    errEl.textContent = res.error || 'Gagal setup grid';
-    errEl.classList.remove('hidden');
+  const submitBtn = document.querySelector('#modal-grid .btn-confirm');
+  if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Memproses...'; } // BUG-10: prevent duplicate submit
+  try {
+    const res = await api('/grids', 'POST', {
+      pair,
+      total_capital_idr: capital,
+      grid_count: count,
+      lower_price: lower,
+      upper_price: upper,
+      reasoning: reason,
+    });
+    if (res.ok) {
+      closeModal('modal-grid');
+      showToast(`Grid ${pair} berhasil di-setup`, 'success');
+      loadGrids();
+    } else {
+      errEl.textContent = res.error || 'Gagal setup grid';
+      errEl.classList.remove('hidden');
+    }
+  } finally {
+    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Setup Grid'; }
   }
 }
 
@@ -2746,7 +2841,7 @@ const pnlCalState = {
 async function loadPnlCalendar() {
   // BUG-F21 FIX: limit default 20 tidak cukup untuk day-detail modal.
   // Minta lebih banyak agar semua hari di kalender punya data lengkap.
-  const [res, histRes] = await Promise.all([api('/pnl-calendar'), api('/trade-history?limit=500')]);
+  const [res, histRes] = await Promise.all([api('/pnl-calendar'), api('/trade-history?limit=2000')]); // BUG-9: 500 bisa miss data hari lama
   if (!res.ok) return;
 
   pnlCalState.data = {};

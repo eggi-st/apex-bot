@@ -169,9 +169,19 @@ function _ensureColumns(db, table, columns) {
   const cacheKey = `${table}:${columns.map((c) => c.name).join(',')}`;
   if (_ensuredColumnsCache.has(cacheKey)) return;
 
+  // BUG-03: table & name diinterpolasi ke SQL tanpa sanitasi → injection jika data dinamis
+  const SAFE_IDENT = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
   try {
+    if (!SAFE_IDENT.test(table)) {
+      logger.warn(`[db] _ensureColumns: table identifier tidak valid: "${table}" | skip`);
+      return;
+    }
     const existing = db.pragma(`table_info(${table})`).map((c) => c.name);
     for (const { name, def } of columns) {
+      if (!SAFE_IDENT.test(name)) {
+        logger.warn(`[db] _ensureColumns: column identifier tidak valid: "${name}" | skip`);
+        continue;
+      }
       if (!existing.includes(name)) {
         db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`);
         logger.info(`[db] Kolom ditambahkan: ${table}.${name}`);

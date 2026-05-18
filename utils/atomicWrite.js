@@ -1,10 +1,15 @@
-const fs = require('fs');
+const fs   = require('fs');
+const path = require('path');
 
 // Tulis JSON ke file secara atomic: write ke .tmp dulu, lalu rename.
 // Di Windows, rename-over-existing bisa throw EPERM jika file target dibuka proses lain.
 // Fallback: hapus target dulu lalu rename, atau copyFileSync jika rename tetap gagal.
 function atomicWriteJSON(filePath, data) {
-  const tmp = filePath + '.tmp';
+  // BUG-1: Pastikan direktori ada (penting saat fresh install atau path nested)
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  // BUG-2: Unique tmp name (pid + timestamp) agar concurrent write ke file yang sama
+  //        tidak saling overwrite .tmp dan menyebabkan data corruption.
+  const tmp = filePath + '.' + process.pid + '.' + Date.now() + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
   try {
     fs.renameSync(tmp, filePath);

@@ -777,7 +777,10 @@ async function executeTool(name, args, role) {
 
       let partialFill = partialOrder.price || 0;
       if (!partialFill) {
-        try { partialFill = (await exchange.getTicker(args.pair)).last; } catch {}
+        // BUG-09: empty catch menelan error getTicker | debug produksi jadi buta
+        try { partialFill = (await exchange.getTicker(args.pair)).last; } catch (e) {
+          logger.warn(`[executor] getTicker gagal untuk partial fill ${args.pair}: ${e.message}`);
+        }
       }
       if (!partialFill) partialFill = pos.currentPrice;
       if (!partialFill || partialFill <= 0) {
@@ -912,7 +915,10 @@ async function executeTool(name, args, role) {
       if (!args.pair) return 'DITOLAK: pair wajib diisi';
       const capital = parseFloat(args.total_capital_idr);
       if (!isFinite(capital) || capital <= 0) return 'DITOLAK: total_capital_idr harus berupa angka positif';
-      if (args.lower_price && args.upper_price && args.lower_price >= args.upper_price) {
+      // BUG-11: AI bisa pass string → string comparison "1000" >= "200" = true (wrong)
+      const _lp = parseFloat(args.lower_price);
+      const _up = parseFloat(args.upper_price);
+      if (_lp && _up && _lp >= _up) {
         return `DITOLAK: lower_price (${args.lower_price}) harus lebih kecil dari upper_price (${args.upper_price})`;
       }
       const gridCount = args.grid_count || 5;

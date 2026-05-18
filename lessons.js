@@ -10,6 +10,7 @@ const LESSONS_PATH = path.join(__dirname, 'data', 'lessons.json');
 
 /** Flag agar auto-migration hanya jalan sekali per proses */
 let _migrationDone = false;
+let _useCountSaveTimer = null; // BUG-P4: debounce disk write untuk useCount increment
 
 function load() {
   try {
@@ -101,15 +102,18 @@ function getLessonsForContext(role, maxTotal = 15) {
 
   const selected = [...pinned, ...roleMatched, ...recent];
 
-  // Increment use count
+  // Increment use count — write di-debounce 5s agar tidak spike disk I/O setiap buildSystemPrompt
   const selectedIds = new Set(selected.map((l) => l.id));
   data.lessons = data.lessons.map((l) =>
     selectedIds.has(l.id) ? { ...l, useCount: (l.useCount || 0) + 1 } : l
   );
-  save(data);
+  if (_useCountSaveTimer) clearTimeout(_useCountSaveTimer);
+  _useCountSaveTimer = setTimeout(() => { try { save(data); } catch { /* non-fatal */ } _useCountSaveTimer = null; }, 5000);
 
   if (!selected.length) return '';
-  return selected.map((l, i) => `${i + 1}. [${l.role}] ${l.content}`).join('\n');
+  // BUG-P1: sanitize content sebelum inject ke system prompt — cegah prompt injection via newline
+  const sanitize = (s) => String(s || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 250);
+  return selected.map((l, i) => `${i + 1}. [${l.role}] ${sanitize(l.content)}`).join('\n');
 }
 
 // ─── Trade Outcome Recording ──────────────────────────────────────────────────

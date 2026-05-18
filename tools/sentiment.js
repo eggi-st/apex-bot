@@ -13,53 +13,60 @@ async function getFearGreedIndex() {
     return fearGreedCache;
   }
 
-  return withRetry(async () => {
-    const res = await axios.get('https://api.alternative.me/fng/?limit=2', { timeout: 8000 });
-    if (!res.data?.data || res.data.data.length < 2) {
-      throw new Error(`Format respons Fear & Greed tidak valid: ${JSON.stringify(res.data).slice(0, 100)}`);
-    }
-    const current = res.data.data[0];
-    const previous = res.data.data[1];
+  // BUG-4: Jika semua retry gagal, kembalikan cache lama (stale) daripada lempar error.
+  // Cache lama lebih baik dari null saat caller membutuhkan data sentimen.
+  try {
+    return await withRetry(async () => {
+      const res = await axios.get('https://api.alternative.me/fng/?limit=2', { timeout: 8000 });
+      if (!res.data?.data || res.data.data.length < 2) {
+        throw new Error(`Format respons Fear & Greed tidak valid: ${JSON.stringify(res.data).slice(0, 100)}`);
+      }
+      const current = res.data.data[0];
+      const previous = res.data.data[1];
 
-    const value = parseInt(current.value, 10);
-    const prevValue = parseInt(previous.value, 10);
-    if (isNaN(value) || isNaN(prevValue)) {
-      throw new Error(`Nilai Fear & Greed tidak valid: current=${current.value}, previous=${previous.value}`);
-    }
-    const trend = value > prevValue ? 'naik' : value < prevValue ? 'turun' : 'stabil';
+      const value = parseInt(current.value, 10);
+      const prevValue = parseInt(previous.value, 10);
+      if (isNaN(value) || isNaN(prevValue)) {
+        throw new Error(`Nilai Fear & Greed tidak valid: current=${current.value}, previous=${previous.value}`);
+      }
+      const trend = value > prevValue ? 'naik' : value < prevValue ? 'turun' : 'stabil';
 
-    let signal, advice;
-    if (value <= 25) {
-      signal = 'EXTREME_FEAR';
-      advice = 'Peluang beli bagus | market panik berlebihan';
-    } else if (value <= 45) {
-      signal = 'FEAR';
-      advice = 'Kondisi bearish, entry hati-hati dengan konfirmasi kuat';
-    } else if (value <= 55) {
-      signal = 'NEUTRAL';
-      advice = 'Kondisi netral, ikuti sinyal teknikal';
-    } else if (value <= 75) {
-      signal = 'GREED';
-      advice = 'Market mulai greedy, perketat take profit';
-    } else {
-      signal = 'EXTREME_GREED';
-      advice = 'Hindari entry baru | pasar overbought secara sentimen';
-    }
+      let signal, advice;
+      if (value <= 25) {
+        signal = 'EXTREME_FEAR';
+        advice = 'Peluang beli bagus | market panik berlebihan';
+      } else if (value <= 45) {
+        signal = 'FEAR';
+        advice = 'Kondisi bearish, entry hati-hati dengan konfirmasi kuat';
+      } else if (value <= 55) {
+        signal = 'NEUTRAL';
+        advice = 'Kondisi netral, ikuti sinyal teknikal';
+      } else if (value <= 75) {
+        signal = 'GREED';
+        advice = 'Market mulai greedy, perketat take profit';
+      } else {
+        signal = 'EXTREME_GREED';
+        advice = 'Hindari entry baru | pasar overbought secara sentimen';
+      }
 
-    const result = {
-      value,
-      classification: current.value_classification,
-      signal,
-      advice,
-      trend,
-      prevValue,
-      updatedAt: (() => { const ts = parseInt(current.timestamp, 10); return isNaN(ts) ? new Date().toISOString() : new Date(ts * 1000).toISOString(); })(),
-    };
+      const result = {
+        value,
+        classification: current.value_classification,
+        signal,
+        advice,
+        trend,
+        prevValue,
+        updatedAt: (() => { const ts = parseInt(current.timestamp, 10); return isNaN(ts) ? new Date().toISOString() : new Date(ts * 1000).toISOString(); })(),
+      };
 
-    fearGreedCache = result;
-    fearGreedCachedAt = Date.now();
-    return result;
-  }, { label: 'getFearGreedIndex', retries: 2 });
+      fearGreedCache = result;
+      fearGreedCachedAt = Date.now();
+      return result;
+    }, { label: 'getFearGreedIndex', retries: 2 });
+  } catch (err) {
+    logger.warn(`[sentiment] getFearGreedIndex gagal (semua retry): ${err.message}`);
+    return fearGreedCache || null;  // pakai cache lama kalau ada, daripada throw
+  }
 }
 
 // Cache 30 menit per pair

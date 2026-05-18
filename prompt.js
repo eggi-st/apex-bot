@@ -122,7 +122,8 @@ ${extraContext}`;
     const posDetail = positions.map((p) => {
       const entryMs = p.entryTime ? new Date(p.entryTime).getTime() : Date.now();
       const holdHours = ((Date.now() - (isNaN(entryMs) ? Date.now() : entryMs)) / 3600000).toFixed(1);
-      return `  ${p.pair}: P&L ${(p.pnlPercent * 100).toFixed(2)}% | Hold ${holdHours}h | SL ${formatPercent(p.stopLoss)} | TP ${formatPercent(p.takeProfit)}`;
+      // BUG-04: p.pnlPercent bisa undefined (posisi lama/schema lama) → NaN% di MANAGER prompt
+      return `  ${p.pair}: P&L ${formatPercent(p.pnlPercent)} | Hold ${holdHours}h | SL ${formatPercent(p.stopLoss)} | TP ${formatPercent(p.takeProfit)}`;
     }).join('\n') || '  Tidak ada posisi.';
 
     return basePrompt + `

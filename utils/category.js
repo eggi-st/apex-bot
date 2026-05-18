@@ -294,7 +294,9 @@ function clearUnmapped(pair) {
   const data = _loadUnmapped();
   if (data[pair]) {
     delete data[pair];
-    try { atomicWriteJSON(UNMAPPED_PATH, data); } catch {}
+    try { atomicWriteJSON(UNMAPPED_PATH, data); } catch (err) {
+      logger.warn(`[category] clearUnmapped gagal write: ${err.message}`);  // BUG-05: empty catch
+    }
   }
 }
 

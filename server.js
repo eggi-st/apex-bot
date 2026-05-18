@@ -130,7 +130,10 @@ function safeLogBroadcast(level, msg) {
   _isInLogger = true;
   try {
     broadcast({ type: 'log', level, message: typeof msg === 'string' ? msg : JSON.stringify(msg) });
-  } catch { /* swallow | never let broadcast crash logger */ }
+  } catch (e) {
+    // Jangan pakai logger.error (rekursi) — tulis langsung ke stderr
+    try { process.stderr.write(`[ws-broadcast] error: ${e?.message}\n`); } catch {}
+  }
   _isInLogger = false;
 }
 
@@ -192,16 +195,49 @@ const AUTH_TOKEN = (WEB_PASSWORD && WEB_PASSWORD !== 'ganti_password_ini')
 if (!AUTH_TOKEN) {
   logger.warn('[server] [!] WEB_PASSWORD tidak diset | web UI dapat diakses tanpa autentikasi');
 } else if (WEAK_PASSWORDS.has(WEB_PASSWORD.toLowerCase())) {
-  logger.warn(`[server] [!] WEB_PASSWORD terlalu lemah ("${WEB_PASSWORD}") | ganti dengan password yang lebih kuat`);
+  logger.warn('[server] [!] WEB_PASSWORD terlalu lemah | ganti dengan password yang lebih kuat');
+}
+
+// Brute force protection — max percobaan login per IP
+const LOGIN_ATTEMPTS = new Map(); // ip → { count, lockUntil }
+const MAX_LOGIN_ATTEMPTS  = 5;
+const LOGIN_LOCK_DURATION = 15 * 60 * 1000; // 15 menit
+
+function getLoginState(ip) {
+  let s = LOGIN_ATTEMPTS.get(ip);
+  if (!s) { s = { count: 0, lockUntil: 0 }; LOGIN_ATTEMPTS.set(ip, s); }
+  return s;
 }
 
 // POST /api/auth — validasi password, return token
 app.post('/api/auth', (req, res) => {
   if (!AUTH_TOKEN) return res.json({ ok: true, token: null });
+
+  const ip    = req.ip || req.socket.remoteAddress || 'unknown';
+  const state = getLoginState(ip);
+
+  // IP sedang dikunci?
+  if (state.lockUntil > Date.now()) {
+    const menit = Math.ceil((state.lockUntil - Date.now()) / 60000);
+    return res.status(429).json({ ok: false, error: `Terlalu banyak percobaan. Coba lagi dalam ${menit} menit.` });
+  }
+
   if (req.body && req.body.password === WEB_PASSWORD) {
+    LOGIN_ATTEMPTS.delete(ip); // reset setelah berhasil
     return res.json({ ok: true, token: AUTH_TOKEN });
   }
-  return res.status(401).json({ ok: false, error: 'Password salah' });
+
+  // Gagal → increment
+  state.count++;
+  if (state.count >= MAX_LOGIN_ATTEMPTS) {
+    state.lockUntil = Date.now() + LOGIN_LOCK_DURATION;
+    state.count     = 0;
+    logger.warn(`[server] [!] Brute force dari ${ip} | IP dikunci 15 menit`);
+    return res.status(429).json({ ok: false, error: 'Terlalu banyak percobaan. IP dikunci 15 menit.' });
+  }
+
+  const sisa = MAX_LOGIN_ATTEMPTS - state.count;
+  return res.status(401).json({ ok: false, error: `Password salah (${sisa} percobaan tersisa)` });
 });
 
 // Auth middleware — cek x-auth-token header atau ?token= query
@@ -262,14 +298,15 @@ async function startBotScheduler() {
 
   const { isDryRun } = require('./config');
   const { createScheduler } = require('./bot/scheduler');
-  const { clearSessionLocks } = require('./state');
+  const stateForStartup = require('./state');
 
   // Bersihkan lock yang mungkin tersisa dari sesi sebelumnya (crash, restart mendadak).
   // Sebelumnya lockPair disimpan ke disk | jika server crash saat sell berlangsung,
   // lock tersimpan permanen dan SEMUA upaya sell berikutnya di-DITOLAK selamanya.
   // clearSessionLocks() membersihkan legacy sessionLocks dari state.json DAN
   // mereset in-memory _pairExecutionLocks Set.
-  clearSessionLocks();
+  stateForStartup.clearSessionLocks();
+  stateForStartup.clearExecutionLocksOnStartup(); // BUG-3: server.js sebelumnya skip ini → execution lock permanen setelah crash
   logger.info('[startup] Session locks dibersihkan');
 
   // Sinkron totalTradeCount + cleanup lessons bertentangan setiap startup
@@ -667,12 +704,14 @@ function startServerRepl() {
   doPrompt();
 }
 
-process.on('SIGINT', () => {
-  process.stdout.write(`\n${C.dim}[server]${C.reset} Web UI dihentikan.\n\n`);
+function _gracefulShutdown(signal) {
+  process.stdout.write(`\n${C.dim}[server]${C.reset} Web UI dihentikan (${signal}).\n\n`);
   appState.scheduler?.stop();   // cleanup scheduler (priceStream + cron + syncInterval)
   server.close();
   process.exit(0);
-});
+}
+process.on('SIGINT',  () => _gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => _gracefulShutdown('SIGTERM')); // BUG-4: PM2/Docker kirim SIGTERM
 
 process.on('uncaughtException', (err) => logger.error(`[server] Uncaught: ${err.message}`));
 process.on('unhandledRejection', (err) => logger.error(`[server] Unhandled: ${err?.message || err}`));

@@ -33,6 +33,10 @@ class TokenBucket {
    * @param {number} cost Default 1
    */
   async consume(cost = 1) {
+    // BUG-3: cost > burst menyebabkan deficit tidak pernah terpenuhi (tokens spiral negatif).
+    // Clamp ke burst agar always eventually satisfiable.
+    if (cost > this.burst) cost = this.burst;
+
     this._refill();
 
     if (this.tokens >= cost) {

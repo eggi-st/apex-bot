@@ -23,7 +23,8 @@ function formatIDR(amount) {
 }
 
 function formatPercent(value, decimals = 2) {
-  if (value === undefined || value === null || isNaN(value)) return '|';
+  // BUG-03: '|' masuk ke AI prompt seperti "SL | | TP |" yang membingungkan
+  if (value === undefined || value === null || isNaN(value)) return 'N/A';
   // BUG-FIX | handle Infinity
   if (!isFinite(value)) return value > 0 ? '+∞%' : '-∞%';
   return `${(value * 100).toFixed(decimals)}%`;

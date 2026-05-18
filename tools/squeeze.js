@@ -146,7 +146,7 @@ async function scanBBSqueeze({
   );
 
   const squeezed = results
-    .filter((r) => r !== null && r.bbw < bbwThreshold)
+    .filter((r) => r !== null && isFinite(r.bbw) && r.bbw < bbwThreshold)  // BUG-09: NaN/Infinity lolos tanpa isFinite guard
     .sort((a, b) => a.bbw - b.bbw)
     .slice(0, limit);
 

@@ -137,7 +137,7 @@ async function getIndicators(pair, timeframe = '1h') {
       signal: volSignal,
     },
     atr: atr != null ? toFloat(atr) : null,
-    suggestedStopLoss: lastClose > 0 && atr > 0 ? toFloat(lastClose - atr * 2) : null,
+    suggestedStopLoss: lastClose > 0 && atr > 0 && (lastClose - atr * 2) > 0 ? toFloat(lastClose - atr * 2) : null,
     vwap: vwap != null ? toFloat(vwap) : null,
     vwapSignal,
     adx,

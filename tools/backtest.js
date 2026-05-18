@@ -124,6 +124,9 @@ function candlesPerDay(tf) {
  * @returns {{ stats, trades, equityCurve }}
  */
 function _runSimulation(allCandles, { sl, tp, minScore, tf, days, pair }) {
+  if (!allCandles || allCandles.length < WARMUP + 2) {
+    throw new Error(`Candle tidak cukup untuk simulasi (butuh ≥ ${WARMUP + 2}, dapat ${allCandles?.length ?? 0})`);
+  }
   const config = getConfig();
   const maxHoldHours = config.maxHoldDurationHours || 48;
   const cpd = candlesPerDay(tf);
@@ -195,7 +198,8 @@ function _runSimulation(allCandles, { sl, tp, minScore, tf, days, pair }) {
         // Entry di open candle berikutnya (simulasi market order)
         const entryIdx = i + 1;
         if (entryIdx >= allCandles.length) break;
-        const entryPrice = toFloat(allCandles[entryIdx].open) || close;
+        const entryOpen  = toFloat(allCandles[entryIdx].open);
+        const entryPrice = entryOpen > 0 ? entryOpen : close; // BUG-2: open=0 jangan fallback ke close candle lain
 
         // Jam WIB saat entry (untuk analyzeEntryPatterns)
         const entryTs  = allCandles[entryIdx].time;
@@ -277,9 +281,8 @@ function _runSimulation(allCandles, { sl, tp, minScore, tf, days, pair }) {
     : 0;
   const avgHoldHours = +(avgHoldCandles / cpd * 24).toFixed(1);
 
-  const profitFactor = (sumLoss < 0)
-    ? +Math.abs(sumWin / sumLoss).toFixed(2)
-    : null;
+  const _pf = sumLoss < 0 ? Math.abs(sumWin / sumLoss) : null;
+  const profitFactor = (_pf != null && isFinite(_pf)) ? +_pf.toFixed(2) : null;
 
   const stats = {
     pair,
@@ -302,6 +305,12 @@ function _runSimulation(allCandles, { sl, tp, minScore, tf, days, pair }) {
     avgHoldHours,
     byReason,
   };
+
+  // BUG-11: kalau 0 trade, equityCurve hanya punya 1 titik — tambah titik akhir agar UI bisa render garis
+  if (equityCurve.length < 2 && allCandles.length > WARMUP) {
+    const lastCandle = allCandles[allCandles.length - 1];
+    equityCurve.push({ time: lastCandle.time, equity: +equity.toFixed(4) });
+  }
 
   return {
     stats,
@@ -412,8 +421,14 @@ const BACKTEST_EXCLUDE = new Set([
 const MIN_VOL_IDR = 500_000_000; // 500 juta IDR
 
 async function getTopPairsByVolume(n = 10) {
-  const tickers = await getTickerAll();
-  if (!tickers) return [];
+  let tickers;
+  try {
+    tickers = await getTickerAll();
+  } catch (err) {
+    logger.warn(`[backtest] getTopPairsByVolume gagal fetch ticker: ${err.message}`);
+    return { pairs: [], meta: { error: err.message } };
+  }
+  if (!tickers) return { pairs: [], meta: {} };
 
   const candidates = Object.entries(tickers)
     .filter(([key]) => key.endsWith('_idr'))

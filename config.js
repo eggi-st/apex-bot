@@ -496,12 +496,17 @@ function updateConfig(key, value) {
     _configCache = null;
     return;
   }
-  if (!(key in defaults)) throw new Error(`Config key tidak dikenal: ${key}`);
+  // Gunakan hasOwn (bukan `in`) untuk cegah prototype pollution via '__proto__' atau 'constructor'
+  if (!Object.prototype.hasOwnProperty.call(defaults, key)) throw new Error(`Config key tidak dikenal: ${key}`);
 
   // Validasi tipe agar array fields tidak diisi scalar (bisa menyebabkan .includes() crash)
   const defaultVal = defaults[key];
   if (Array.isArray(defaultVal) && !Array.isArray(value)) {
     throw new Error(`Config key '${key}' harus berupa array, diterima: ${typeof value}`);
+  }
+  // Validasi tipe number agar string tidak korup perbandingan numerik (mis. maxPositions >= "abc" → NaN → selalu false)
+  if (typeof defaultVal === 'number' && typeof value !== 'number') {
+    throw new Error(`Config key '${key}' harus berupa number, diterima: ${typeof value} ('${value}')`);
   }
 
   // Validasi harmonisasi untuk key yang saling terkait dengan tpLadder

@@ -301,8 +301,12 @@ TUGASMU (pilih salah satu):
     try {
       response = await callLLM({ systemPrompt, messages, tools, config });
     } catch (err) {
-      logger.error(`[screener] LLM error: ${err.message}`);
-      return `SCREENER gagal: ${err.message}`;
+      logger.error(`[screener] LLM error iterasi ${iteration}: ${err.message}`);
+      // BUG-07: transient LLM error di iterasi 1 langsung abort — tidak retry iterasi 2.
+      // Sekarang: log + sleep di iterasi 1, abort hanya jika iterasi terakhir juga gagal.
+      if (iteration >= 2) return `SCREENER gagal: ${err.message}`;
+      await sleep(2000);
+      continue;
     }
 
     const { content = [] } = response;
@@ -384,6 +388,9 @@ async function runAgent(role = 'GENERAL', userMessage = '', extraContext = '') {
   // Deduplication: catat tool+args yang sudah dipanggil agar tidak looping
   const calledToolKeys = new Map(); // key -> call count
 
+  // BUG-06: counter untuk empty response berturut | cegah loop burns seluruh maxIterations
+  let emptyResponseCount = 0;
+
   for (let iteration = 1; iteration <= config.maxIterations; iteration++) {
     logger.info(`[agent] Iterasi ${iteration}/${config.maxIterations}`);
 
@@ -398,10 +405,16 @@ async function runAgent(role = 'GENERAL', userMessage = '', extraContext = '') {
 
     const { content = [], stop_reason } = response;
     if (!response.content || content.length === 0) {
-      logger.warn(`[agent] LLM response kosong (stop_reason=${stop_reason}) | retry`);
+      emptyResponseCount++;
+      if (emptyResponseCount >= 3) {
+        logger.error(`[agent] ${role} 3x empty response berturut | abort iterasi`);
+        break;
+      }
+      logger.warn(`[agent] LLM response kosong (${emptyResponseCount}/3, stop_reason=${stop_reason}) | retry`);
       await sleep(1000);
       continue;
     }
+    emptyResponseCount = 0; // reset saat ada response valid
 
     // Kumpulkan text dan tool_use dari response
     const textBlocks = content.filter((b) => b.type === 'text');

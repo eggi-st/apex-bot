@@ -52,6 +52,11 @@ const { scanBBSqueeze, formatSqueezeForTelegram } = require('../tools/squeeze');
  * @param {number}   [opts.startDelayMs] - delay sebelum screener pertama (default 0)
  */
 function createScheduler({ appState, broadcast = null, notify = null, startDelayMs = 0 }) {
+  // BUG-SC1: pastikan semua flag mutex punya nilai awal yang pasti (caller mungkin tidak set)
+  appState.isRunning      = appState.isRunning      ?? false;
+  appState.managerBusy    = appState.managerBusy    ?? false;
+  appState.squeezeRunning = appState.squeezeRunning ?? false;
+
   const _emit = broadcast || (() => {});  // no-op jika tidak ada WebSocket
 
   // Inject notify ke category helper supaya telegram notif dikirim saat

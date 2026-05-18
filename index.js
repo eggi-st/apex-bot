@@ -92,17 +92,18 @@ async function start() {
   // Buat dan jalankan shared scheduler
   // startDelayMs=120000 | tunggu 2 menit agar koneksi stabil sebelum screener pertama
   const scheduler = createScheduler({ appState, notify: notifyFn, startDelayMs: 120000 });
-  appState.scheduler = scheduler;
-
   logger.info('[apex] Bot berjalan. Tekan Ctrl+C untuk berhenti.');
   await scheduler.start();
+  appState.scheduler = scheduler; // BUG-12: set setelah start() agar SIGINT tidak dapat ref sebelum ready
 }
 
-process.on('SIGINT', () => {
-  process.stdout.write(`\n${C.dim}[apex]${C.reset} Bot dihentikan. Sampai jumpa!\n\n`);
+function _gracefulShutdown(signal) {
+  process.stdout.write(`\n${C.dim}[apex]${C.reset} Bot dihentikan (${signal}). Sampai jumpa!\n\n`);
   appState.scheduler?.stop();
   process.exit(0);
-});
+}
+process.on('SIGINT',  () => _gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => _gracefulShutdown('SIGTERM')); // BUG-4: PM2/Docker kirim SIGTERM
 
 process.on('uncaughtException',  (err) => { logger.error(`[apex] Uncaught exception: ${err.message}`); });
 process.on('unhandledRejection', (err) => { logger.error(`[apex] Unhandled rejection: ${err?.message || err}`); });

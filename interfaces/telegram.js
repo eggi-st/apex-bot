@@ -9,7 +9,7 @@ const {
   getStoplossGuardStatus,
   isEquityCurveDown, getEquityCurveStatus, getTotalEquity,
 } = require('../state');
-const { getStats } = require('../lessons');
+const { getStats, addLesson } = require('../lessons');
 const { getBalance } = require('../tools/exchange');
 const { executeTool } = require('../tools/executor');
 const { formatIDR, formatPercent } = require('../utils/number');
@@ -18,6 +18,25 @@ const logger = require('../utils/logger');
 // BUG-T1 FIX: escape karakter Markdown v1 pada nilai dinamis (pair, strategy, dsb.)
 // agar underscore dalam nama strategi (RULE_ENGINE) tidak memicu italic secara tidak sengaja.
 function escMd(s) { return String(s || '').replace(/([_*`[])/g, '\\$1'); }
+
+// ── /setcfg: key yang boleh diubah via Telegram (exclude key kompleks & kredensial) ──
+const SETCFG_SAFE_KEYS = new Set([
+  'maxPositions', 'maxDeploymentIDR', 'minBalanceReserve',
+  'stopLoss', 'takeProfit', 'trailingTpTrigger', 'trailingTpRetracement',
+  'maxHoldDurationHours', 'breakevenTrigger',
+  'stoplossGuardMaxHits', 'stoplossGuardWindowHours',
+  'minEntryScore', 'minVolume24hIDR', 'dailyLossLimitIDR', 'equityCurveDrawdownLimit',
+  'screenerIntervalMinutes', 'managerIntervalMinutes',
+  'activeProfile',
+]);
+
+function parseConfigValue(str) {
+  if (str === 'true')  return true;
+  if (str === 'false') return false;
+  const n = Number(str);
+  if (!isNaN(n) && str.trim() !== '') return n;
+  return str;
+}
 
 let bot = null;
 let _sharedAppState = null;
@@ -104,12 +123,14 @@ async function handleCommand(chatId, text) {
         '`/status` | Posisi aktif + day stats + pause',
         '`/balance` | Saldo IDR & koin',
         '`/stats` | Win rate, P&L total',
+        '`/today` | Summary P&L hari ini',
         '`/history` | 10 trade terakhir',
         '`/market` | Market health score',
         '`/circuit` | Status circuit breaker',
         '`/cooldown` | Pair yang masih cooldown',
         '`/config` | Setting aktif + profil',
         '`/log [N]` | N baris log terakhir (default 20)',
+        '`/lessons [N]` | N pelajaran tersimpan (default 5)',
         '',
         '*Kontrol Bot:*',
         '`/pause` | Pause screener',
@@ -120,6 +141,8 @@ async function handleCommand(chatId, text) {
         '`/stop PAIR` | Jual satu posisi',
         '`/stopall` | Jual semua posisi (emergency)',
         '`/profile NAMA` | Ganti profil: balanced stabil agresif dryrun',
+        '`/setcfg KEY NILAI` | Ubah config (SL, TP, maxPositions, dll.)',
+        '`/lesson add TEKS` | Tambah pelajaran manual',
         '',
         '_Ketik pesan bebas untuk tanya ke AI._',
       ].join('\n'));
@@ -518,6 +541,102 @@ async function handleCommand(chatId, text) {
         return send(`*Log terakhir (${n} baris):*\n\`\`\`\n${tail.slice(0, 3500)}\n\`\`\``);
       } catch (err) {
         return send(`❌ Gagal baca log: ${err.message}`);
+      }
+    }
+
+    // /today | summary P&L hari ini (WIB)
+    if (text === '/today') {
+      try {
+        const { getTradeHistory } = require('../lessons');
+        const todayWib = new Date().toLocaleDateString('id-ID', {
+          timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
+        });
+        const history = getTradeHistory(200);
+        const todayTrades = history.filter((t) => {
+          if (!t.closedAt) return false;
+          if (isNaN(new Date(t.closedAt).getTime())) return false; // BUG-2: skip closedAt invalid
+          const wib = new Date(t.closedAt).toLocaleDateString('id-ID', {
+            timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
+          });
+          return wib === todayWib;
+        });
+        if (!todayTrades.length) return send('Belum ada trade selesai hari ini.');
+        const wins      = todayTrades.filter((t) => (t.pnlPercent || 0) > 0);
+        const losses    = todayTrades.filter((t) => (t.pnlPercent || 0) <= 0);
+        const totalPnl  = todayTrades.reduce((s, t) => s + (t.pnlIDR || 0), 0);
+        const best      = todayTrades.reduce((b, t) => (t.pnlPercent || 0) > (b.pnlPercent || 0) ? t : b, todayTrades[0]);
+        const worst     = todayTrades.reduce((b, t) => (t.pnlPercent || 0) < (b.pnlPercent || 0) ? t : b, todayTrades[0]);
+        const sign      = totalPnl >= 0 ? '+' : '';
+        const wr        = Math.round((wins.length / todayTrades.length) * 100);
+        return send([
+          `*📊 Summary Hari Ini*`,
+          `Total trades: *${todayTrades.length}* (${wins.length}W / ${losses.length}L)`,
+          `Win rate: *${wr}%*`,
+          `Total P&L: *${sign}${formatIDR(totalPnl)}*`,
+          ``,
+          `🟢 Best: *${escMd(best.pair)}* ${(best.pnlPercent || 0) >= 0 ? '+' : ''}${formatPercent(best.pnlPercent || 0)}`,
+          `🔴 Worst: *${escMd(worst.pair)}* ${(worst.pnlPercent || 0) >= 0 ? '+' : ''}${formatPercent(worst.pnlPercent || 0)}`,
+        ].join('\n'));
+      } catch (err) {
+        return send(`❌ Gagal ambil data hari ini: ${err.message}`);
+      }
+    }
+
+    // /lessons [N] | tampilkan N pelajaran tersimpan
+    if (text === '/lessons' || text.match(/^\/lessons\s+\d+$/)) {
+      const nArg = parseInt(text.replace('/lessons', '').trim(), 10);
+      const n    = (!isNaN(nArg) && nArg > 0) ? Math.min(nArg, 15) : 5;
+      try {
+        const lessonsPath = path.join(__dirname, '..', 'data', 'lessons.json');
+        if (!fs.existsSync(lessonsPath)) return send('Belum ada lessons tersimpan.');
+        const data    = JSON.parse(fs.readFileSync(lessonsPath, 'utf8'));
+        const lessons = (data.lessons || []).slice(-n).reverse(); // terbaru di atas
+        if (!lessons.length) return send('Belum ada lessons tersimpan.');
+        const lines = lessons.map((l, i) => {
+          const date = l.timestamp
+            ? new Date(l.timestamp).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', timeZone: 'Asia/Jakarta' })
+            : '';
+          const pin  = l.pinned ? '📌 ' : '';
+          return `${i + 1}. ${pin}_${escMd(String(l.content || '').slice(0, 180))}_${date ? ` [${date}]` : ''}`;
+        });
+        return send(`*${n} Lesson Terakhir:*\n\n${lines.join('\n\n')}`);
+      } catch (err) {
+        return send(`❌ Gagal baca lessons: ${err.message}`);
+      }
+    }
+
+    // /lesson add <teks> | tambah pelajaran manual via Telegram
+    if (text.match(/^\/lesson\s+add\s+/i)) {
+      const content = text.replace(/^\/lesson\s+add\s+/i, '').trim();
+      if (!content || content.length < 5) return send('Usage: `/lesson add <teks pelajaran>` (min 5 karakter)');
+      try {
+        addLesson({ content, role: 'ALL', pinned: false });
+        return send(`✅ Pelajaran disimpan:\n_${escMd(content.slice(0, 300))}_`);
+      } catch (err) {
+        return send(`❌ Gagal simpan lesson: ${err.message}`);
+      }
+    }
+
+    // /setcfg KEY NILAI | ubah config value dari Telegram (key aman saja)
+    if (text.startsWith('/setcfg')) {
+      const parts  = text.replace('/setcfg', '').trim().split(/\s+/);
+      const key    = parts[0] || '';
+      const rawVal = parts.slice(1).join(' ');
+      if (!key || !rawVal) {
+        const keyList = [...SETCFG_SAFE_KEYS].join(', ');
+        return send(`*Usage:* \`/setcfg <key> <nilai>\`\n\n*Key yang bisa diubah:*\n\`${keyList}\``);
+      }
+      if (!SETCFG_SAFE_KEYS.has(key)) {
+        return send(`❌ Key tidak diizinkan via Telegram: \`${escMd(key)}\`\nUbah via Web UI untuk key kompleks.`);
+      }
+      try {
+        const before = getConfig()[key];
+        const value  = parseConfigValue(rawVal);
+        updateConfig(key, value);
+        const after  = getConfig()[key];
+        return send(`✅ *${escMd(key)}* diperbarui\nSebelum: \`${before}\`\nSesudah: \`${after}\``);
+      } catch (err) {
+        return send(`❌ ${escMd(err.message)}`);
       }
     }
 
