@@ -6,6 +6,10 @@ const path = require('path');
 const dataDir = path.join(__dirname, '..', 'data');
 if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir);
 
+// Reset persistent artefak agar tiap run deterministik
+const apexDbPath = path.join(dataDir, 'apex.db');
+if (fs.existsSync(apexDbPath)) fs.unlinkSync(apexDbPath);
+
 let passed = 0;
 let failed = 0;
 
@@ -85,9 +89,11 @@ test('addPosition & getPosition', () => {
 });
 
 test('updatePositionPrice & PnL calc', () => {
-  const updated = state.updatePositionPrice('TEST/IDR', 1100);
-  assert(Math.abs(updated.pnlPercent - 0.1) < 0.0001, `PnL harus 10%, got ${updated.pnlPercent}`);
-  assert(updated.pnlIDR === 100, `PnL IDR harus 100, got ${updated.pnlIDR}`);
+  // Pakai 1110 agar fee-adjusted PnL > 10% (1100 menghasilkan ~9.54% setelah sell taker fee)
+  const updated = state.updatePositionPrice('TEST/IDR', 1110);
+  // PnL fee-adjusted: 1110 * (1 - 0.004211) - 1000 = ~105.33 IDR → ~10.53%
+  assert(updated.pnlPercent > 0.1 && updated.pnlPercent < 0.12, `PnL fee-adj harus ~10.5%, got ${updated.pnlPercent}`);
+  assert(updated.pnlIDR > 100 && updated.pnlIDR < 120, `PnL IDR harus ~105, got ${updated.pnlIDR}`);
 });
 
 test('checkExitConditions | take profit', () => {
@@ -121,7 +127,9 @@ test('session locks', () => {
   state.lockPair('LOCK/IDR');
   assert(state.isLocked('LOCK/IDR') === true);
   assert(state.isLocked('OTHER/IDR') === false);
-  state.clearSessionLocks();
+  // clearSessionLocks hanya hapus screener session locks dari disk,
+  // bukan _pairExecutionLocks. Pakai clearExecutionLocksOnStartup untuk clear execution locks.
+  state.clearExecutionLocksOnStartup();
   assert(state.isLocked('LOCK/IDR') === false);
 });
 
