@@ -135,7 +135,7 @@ npm run web:bot:dry
 | `minBalanceReserve` | `50000` | Saldo IDR minimum yang selalu dijaga |
 | `equityBasedSizing` | `false` | Sizing otomatis: `equity × riskPerTradePct / abs(SL)` |
 | `riskPerTradePct` | `0.01` | Risiko per trade sebagai % equity (1% = standar profesional) |
-| `maxPortfolioExposurePct` | `0` | Maks total modal terbuka sekaligus (0.30 = 30% equity) |
+| `maxPortfolioExposurePct` | `0.75` | Maks total modal terbuka sekaligus (0.75 = 75% equity). 0 = disabled (tidak direkomendasikan) |
 | `dailyLossLimitPct` | `0.05` | **Rekomendasi** — circuit breaker: stop jika loss >= X% equity hari ini. Otomatis skala dengan modal |
 | `dailyLossLimitIDR` | `100000` | Fallback IDR saat pct = 0 atau equity belum tercatat |
 
@@ -297,6 +297,7 @@ apex run                 # REPL interaktif
 | `/stop <PAIR>` | Jual satu posisi (misal: `/stop BTC/IDR`) |
 | `/stopall` | Jual semua posisi (emergency) |
 | `/profile <nama>` | Ganti profil: `balanced`/`stabil`/`agresif`/`dryrun` |
+| `/setcfg <key> <nilai>` | Ubah config runtime tanpa restart. Contoh: `/setcfg maxPortfolioExposurePct 0.6` |
 | (teks bebas) | Kirim ke AI agent (GENERAL mode) |
 
 ---

@@ -1,7 +1,7 @@
 # APEX | Technical Architecture & System Design
 
-**Version:** 0.3.0
-**Last updated:** 2026-05-16
+**Version:** 0.3.1
+**Last updated:** 2026-05-19
 
 ---
 
@@ -221,17 +221,18 @@ OpenRouter (primary model from config)
 Setiap `place_buy_order` melewati gate berlapis:
 
 ```
-1. Daily Loss Limit  → kalau loss hari ini ≥ DAILY_LOSS_LIMIT_IDR, REJECT
-2. Stoploss Guard    → kalau ≥3 SL hit dalam 1 jam, REJECT (pasar volatile)
-3. Equity Curve Prot → kalau total equity < peak × (1-drawdownLimit), REJECT
-4. Posisi check      → kalau pair sudah punya posisi aktif, REJECT
-5. Max positions     → kalau ≥ maxPositions, REJECT
-6. Correlation       → kalau pair se-grup sudah ada posisi, REJECT
-7. Cooldown          → kalau pair dalam cooldown, REJECT
-8. Session lock      → kalau pair sudah dieksekusi siklus ini, REJECT
-9. Amount cap        → kalau amount > maxDeploymentIDR, REJECT
-10. Balance check    → kalau saldo - amount < minBalanceReserve, REJECT
-11. TP minimum       → kalau TP < break-even fee, REJECT
+1. Daily Loss Limit       → kalau loss hari ini ≥ DAILY_LOSS_LIMIT_IDR, REJECT
+2. Stoploss Guard         → kalau ≥3 SL hit dalam 1 jam, REJECT (pasar volatile)
+3. Equity Curve Prot      → kalau total equity < peak × (1-drawdownLimit), REJECT
+4. Posisi check           → kalau pair sudah punya posisi aktif, REJECT
+5. Max positions          → kalau ≥ maxPositions, REJECT
+6. Portfolio exposure     → kalau total deployed ≥ maxPortfolioExposurePct × equity, REJECT
+7. Correlation            → kalau pair se-grup sudah ada posisi, REJECT
+8. Cooldown               → kalau pair dalam cooldown, REJECT
+9. Session lock           → kalau pair sudah dieksekusi siklus ini, REJECT
+10. Amount cap            → kalau amount > maxDeploymentIDR, REJECT
+11. Balance check         → kalau saldo - amount < minBalanceReserve, REJECT
+12. TP minimum            → kalau TP < break-even fee, REJECT
 ```
 
 Setiap `place_sell_order` melewati:
@@ -285,6 +286,7 @@ Indikator dari OHLCV (multi-timeframe 1H + 4H):
 | ATR (14) | Average True Range untuk SL/TP dinamis |
 | VWAP | Volume-weighted average price |
 | ADX (14) | Trend strength + DI direction |
+| `candleAgeMs` / `lastCandleTime` | Umur candle terakhir (ms). Dipakai executor untuk CANDLE_STALE warning dan disimpan ke `indicatorSnapshot` per-trade untuk korelasi stale data vs outcome |
 
 **ATR Dynamic SL/TP** (`calcAtrSlTp`):
 - Hitung `atr_ratio = atr / price`

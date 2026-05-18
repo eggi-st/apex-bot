@@ -1,10 +1,45 @@
 # APEX Bot | Roadmap & Backlog
 
-**Last updated:** 2026-05-16
-**Current version:** 0.3.0
+**Last updated:** 2026-05-19
+**Current version:** 0.3.1
 
 Dokumen ini melacak fitur/sprint yang sudah selesai dan yang masih pending.
 Untuk arsitektur teknis aktual, lihat [ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
+## ✅ Sudah Selesai (v0.3.1) — Survivability Audit
+
+### Execution Integrity
+- Deterministic lock release: semua buy/sell/partial_sell pakai try-finally — unlock terjadi meski side effects throw
+- Lock lifecycle observability: `_pairExecutionLocks` upgrade Set → Map dengan metadata (`lockedAt`, `executionId`, `type`, `triggerSource`)
+- Lock watchdog (setiap 30s): escalation WARN (>10s) / HIGH_WARN (>30s) / STUCK (>120s) + Telegram alert dengan cooldown 10 menit per pair
+
+### State Integrity
+- `FatalStateError` class dengan forensic context (pair, amountCoin, soldCoin, fraction, executionId, tpLevel, entryTime)
+- Pre + post invariant guard di `partialClosePosition`: throw jika amountCoin ≤ 0 atau hasil negatif
+- Telegram alert otomatis saat `FatalStateError` terdeteksi
+
+### Capital Protection
+- `maxPortfolioExposurePct` default `0 → 0.75` — exposure guard aktif by default
+- Startup warning jika guard disabled (konfigurasi berbahaya terdeteksi saat boot)
+
+### Market Data Observability
+- `candleAgeMs` + `lastCandleTime` di `getIndicators()` return
+- CANDLE_STALE warning di executor jika candle > 120 menit
+- `candle_age_1h_min` disimpan ke `indicatorSnapshot` per-trade untuk analisis distribusi
+- Candle age row di Web UI indicator panel (FRESH/AGING/STALE)
+
+### Verification Integrity
+- Test suite: 28/28 deterministik (sebelumnya 4 fail non-deterministik)
+- `APEX_DB_PATH` env var untuk isolasi SQLite test dari production
+- Snapshot & restore `decisions.json`, `lessons.json`, `state.json` setelah test — test data tidak bocor ke dashboard
+- `POST /api/decisions/clear-cache` endpoint — invalidate in-memory cache tanpa restart
+
+### UI/API/Telegram Gaps (disambungkan)
+- `GET /api/locks` — query active execution locks real-time
+- `maxPortfolioExposurePct` ditambah ke `SETCFG_SAFE_KEYS` — bisa diubah via `/setcfg`
+- `POST /api/decisions/clear-cache` — clear decision log cache via HTTP
 
 ---
 
