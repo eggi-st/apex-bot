@@ -58,8 +58,9 @@ const defaults = {
   healthCheckIntervalMinutes: 60,
 
   // LLM
-  sumopodModel   : 'gpt-4o-mini',                               // model dikirim ke SumoPod/custom provider
-  openrouterModel: 'openai/gpt-oss-120b:free',                  // model dikirim ke OpenRouter
+  sumopodModel         : 'gpt-4o-mini',                         // model dikirim ke SumoPod/custom provider
+  sumopodFallbackModel : '',                                    // fallback SumoPod jika sumopodModel error (kosong = disabled)
+  openrouterModel      : 'openai/gpt-oss-120b:free',            // model dikirim ke OpenRouter
   fallbackModel  : 'google/gemma-4-31b-it:free',               // last resort jika openrouterModel juga gagal
   temperature: 0.3,
   maxTokens: 4096,

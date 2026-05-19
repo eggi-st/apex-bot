@@ -2033,8 +2033,10 @@ function renderConfigForm(config, defaults = {}) {
       title: 'Model AI / Agent',
       desc: 'Model bahasa yang digunakan bot untuk menganalisis pasar dan mengambil keputusan.',
       fields: [
-        { key: 'sumopodModel',    label: 'SumoPod Model', type: 'text',
+        { key: 'sumopodModel',         label: 'SumoPod Model', type: 'text',
           tip: 'Model yang dikirim ke SumoPod/custom provider (aktif jika LLM_API_KEY + LLM_BASE_URL diset di .env). Contoh: gpt-4o-mini.' },
+        { key: 'sumopodFallbackModel', label: 'SumoPod Fallback Model', type: 'text',
+          tip: 'Model SumoPod cadangan jika sumopodModel error (404/5xx). Kosongkan jika tidak ada. Contoh: gpt-3.5-turbo.' },
         { key: 'openrouterModel', label: 'OpenRouter Model', type: 'text',
           tip: 'Model OpenRouter — aktif jika OPENROUTER_API_KEY diset dan SumoPod tidak aktif. Format: "provider/model-name". Contoh: openai/gpt-oss-120b:free.' },
         { key: 'fallbackModel',   label: 'Fallback Model (Last Resort)', type: 'text',

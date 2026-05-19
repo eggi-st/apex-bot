@@ -619,8 +619,29 @@ async function callLLM({ systemPrompt, messages, tools, config }) {
   if (useCustom) {
     const url     = `${llmConfig.customBaseUrl.replace(/\/+$/, '')}/chat/completions`;
     const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${llmConfig.customApiKey}` };
-    const res = await axios.post(url, { ...baseBody, model: config.sumopodModel }, { headers, timeout: 60000 });
-    return parseOpenAIResponse(res.data);
+    try {
+      const res = await axios.post(url, { ...baseBody, model: config.sumopodModel }, { headers, timeout: 60000 });
+      return parseOpenAIResponse(res.data);
+    } catch (err) {
+      const status   = err?.response?.status;
+      const errBody  = JSON.stringify(err?.response?.data || {}).slice(0, 300);
+      logger.error(`[agent] SumoPod error | status: ${status} | model: ${config.sumopodModel} | ${errBody}`);
+
+      // 401/403 = auth error, 429 = rate limit → key sama, fallback tidak ada gunanya
+      if (status === 401 || status === 403 || status === 429) throw err;
+
+      // 404/5xx → coba sumopodFallbackModel jika dikonfigurasi
+      const fallback = config.sumopodFallbackModel;
+      if (!fallback || fallback === config.sumopodModel) throw err;
+      try {
+        logger.warn(`[agent] SumoPod fallback: ${fallback}`);
+        const res2 = await axios.post(url, { ...baseBody, model: fallback }, { headers, timeout: 60000 });
+        return parseOpenAIResponse(res2.data);
+      } catch (err2) {
+        logger.error(`[agent] SumoPod fallback (${fallback}) juga gagal`);
+        throw err2;
+      }
+    }
   }
 
   // ── Path B: OpenRouter langsung (atau LM Studio) ──────────────────────────

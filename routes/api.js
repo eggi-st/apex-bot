@@ -211,7 +211,7 @@ router.post('/config', (req, res) => {
   const { key, value } = req.body;
   if (!key || value === undefined) return res.json({ ok: false, error: 'key dan value wajib diisi' });
   try {
-    const stringKeys = ['model', 'sumopodModel', 'openrouterModel', 'fallbackModel', 'exchange', 'exitStrategyMode', 'signalWeightsFormat'];
+    const stringKeys = ['model', 'sumopodModel', 'sumopodFallbackModel', 'openrouterModel', 'fallbackModel', 'exchange', 'exitStrategyMode', 'signalWeightsFormat'];
     const arrayKeys  = ['whitelistPairs', 'blacklistPairs', 'noEntryHoursWIB', 'roiTable', 'correlationGroups', 'tpLadder', 'strategyProfiles'];
     const boolKeys   = ['atrDynamicSlTp', 'partialTpEnabled', 'limitOrderEntry', 'enableFundingRate', 'equityCurveCheckInDryRun', 'notifyMarketHealthChange'];
 
