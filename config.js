@@ -59,8 +59,8 @@ const defaults = {
 
   // LLM
   sumopodModel   : 'gpt-4o-mini',                              // model dikirim ke SumoPod/custom provider
-  openrouterModel: 'google/gemini-2.0-flash-exp:free',         // model dikirim ke OpenRouter (primary atau backup)
-  fallbackModel  : 'mistralai/mistral-7b-instruct:free',       // last resort jika openrouterModel juga gagal
+  openrouterModel: 'deepseek/deepseek-v4-flash:free',          // model dikirim ke OpenRouter (primary atau backup)
+  fallbackModel  : 'google/gemma-4-31b-it:free',               // last resort jika openrouterModel juga gagal
   temperature: 0.3,
   maxTokens: 4096,
   maxIterations: 15,
