@@ -728,8 +728,18 @@ async function callLLM({ systemPrompt, messages, tools, config }) {
       const errBody = JSON.stringify(err?.response?.data || {}).slice(0, 300);
       logger.error(`[agent] Primary LLM error | status: ${status} | model: ${sumopodModel} | ${errBody}`);
 
+      // 401: key SumoPod salah/expired — OpenRouter punya key sendiri, swap tetap bisa
+      if (status === 401) {
+        logger.warn('[agent] Primary LLM 401 (key invalid) — swap ke OpenRouter backup');
+        _agentNotifier?.('⚠️ *[LLM] SumoPod key tidak valid (401)*\nPeriksa `LLM_API_KEY` di file `.env` — sementara beralih ke OpenRouter.');
+        const result = await _callOpenRouterFallback(baseBody, orModel, fallback);
+        if (result) return result;
+        throw err;
+      }
+
+      // 4xx lain (403, 404, dll): config error model/endpoint — jangan swap
       if (status && status >= 400 && status < 500 && status !== 429) {
-        throw err; // config error (key salah / model tidak ada) — jangan swap
+        throw err;
       }
 
       const isProviderError = !status || status >= 500;
