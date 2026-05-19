@@ -396,7 +396,7 @@ Mode di-pilih via config `exitStrategyMode`:
 ### 3.6 Web Dashboard (`server.js` + `public/`)
 
 **Halaman:**
-- **Dashboard** | Saldo, posisi aktif, action bar (Screener/Manager/Buy/Refresh), keputusan terbaru, riwayat tertutup
+- **Dashboard** | Saldo, posisi aktif, action bar (Screener/Manager/Buy/Refresh), keputusan terbaru, screener decisions (veto rate 14 hari + 15 baris terbaru), riwayat tertutup
 - **Market** | Health widget, sentiment, ticker strip, sinyal multi-indikator, kandidat ranking
 - **Grids** | Grid trading aktif (status fill, P&L per grid)
 - **Agent Log** | Stream real-time semua agent + quick-command chips

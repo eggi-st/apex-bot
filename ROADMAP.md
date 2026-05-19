@@ -30,6 +30,10 @@ Untuk arsitektur teknis aktual, lihat [ARCHITECTURE.md](ARCHITECTURE.md).
 - Prompt versioning dual-track:
   - `promptHash` — SHA256 8-char dari full rendered system prompt (termasuk dynamic context)
   - `PROMPT_VERSION` / `templateVersion` — semantic string (mulai `1.0.0`) untuk grep git history perubahan template
+- `GET /api/screener-decisions` endpoint — query 15 keputusan terbaru + stats veto rate 14 hari
+- Dashboard card **Screener Decisions** — tabel 15 baris terbaru + summary veto rate, muncul otomatis di halaman utama
+- `/decisions` Telegram command — 8 keputusan screener terbaru + veto rate 14 hari langsung dari Telegram
+- `/circuit` kini tampilkan jumlah intent `MANUAL_REVIEW` yang menunggu (jika ada) + hint `/clearpending`
 
 ### Learning System Fixes
 - Fractional Kelly dampener tiered untuk position sizing berbasis sample size:
