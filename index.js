@@ -4,7 +4,6 @@ const path = require('path');
 
 const { getConfig, isDryRun }      = require('./config');
 const { setTelegramNotify }         = require('./tools/executor');
-const { setAgentNotifier }          = require('./agent');
 const { initTelegram, setSharedAppState } = require('./interfaces/telegram');
 const { createScheduler }           = require('./bot/scheduler');
 const { runStartupChecks }          = require('./utils/startup');
@@ -76,7 +75,6 @@ async function start() {
     setSharedAppState(appState);          // wire pause/resume ke appState ini
     const { notify } = await initTelegram();
     setTelegramNotify(notify);
-    setAgentNotifier(notify);
     notifyFn = notify;
     _fatalNotify = notify; // wire ke crash handler
     logger.info('[telegram] Telegram interface aktif');

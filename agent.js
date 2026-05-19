@@ -591,108 +591,12 @@ async function runAgent(role = 'GENERAL', userMessage = '', extraContext = '') {
   return `Agent ${role} mencapai batas iterasi.`;
 }
 
-// ─── LLM Provider Health Tracker ─────────────────────────────────────────────
-// Melacak kesehatan primary provider (SumoPod/custom).
-// Saat primary gagal N kali berturut → tandai down, swap ke OpenRouter.
-// Auto-recovery: izinkan retry primary setiap RETRY_INTERVAL_MS.
-
-const _health = {
-  primaryDown        : false,
-  primaryDownSince   : null,
-  consecutiveFailures: 0,
-  FAILURE_THRESHOLD  : 3,
-  RETRY_INTERVAL_MS  : 30 * 60 * 1000,  // 30 menit
-};
-
-let _agentNotifier = null;
-function setAgentNotifier(fn) { _agentNotifier = fn; }
-
-// Apakah primary harus di-skip untuk panggilan ini?
-// Mengembalikan false saat sudah waktunya retry (tiap 30 menit) agar dicoba sekali.
-function _isPrimaryDown() {
-  if (!_health.primaryDown) return false;
-  const elapsed = Date.now() - _health.primaryDownSince;
-  if (elapsed >= _health.RETRY_INTERVAL_MS) return false;  // izinkan retry
-  return true;
-}
-
-function _onPrimarySuccess() {
-  if (_health.primaryDown) {
-    logger.info('[agent] Primary LLM kembali normal, beralih kembali dari backup');
-    _agentNotifier?.('✅ *[LLM]* Primary provider kembali normal — beralih kembali dari OpenRouter backup.');
-  }
-  _health.primaryDown         = false;
-  _health.primaryDownSince    = null;
-  _health.consecutiveFailures = 0;
-}
-
-// isProviderError: true = 5xx/timeout (tandai down), false = 429 rate limit (jangan tandai down)
-function _onPrimaryFailure(isProviderError) {
-  if (!isProviderError) return;  // rate limit tidak dihitung sebagai "down"
-  _health.consecutiveFailures++;
-  if (_health.consecutiveFailures >= _health.FAILURE_THRESHOLD) {
-    const wasAlreadyDown = _health.primaryDown;
-    _health.primaryDown      = true;
-    _health.primaryDownSince = Date.now();  // reset window retry tiap kali gagal lagi
-    if (!wasAlreadyDown) {
-      const providerLabel = llmConfig.customBaseUrl
-        ? new URL(llmConfig.customBaseUrl).hostname
-        : 'Primary';
-      logger.warn(`[agent] Primary LLM down (${_health.FAILURE_THRESHOLD}× gagal berturut) — swap ke OpenRouter backup`);
-      _agentNotifier?.(
-        `⚠️ *[LLM] Primary provider down!*\n` +
-        `Provider: ${providerLabel}\n` +
-        `Gagal: ${_health.FAILURE_THRESHOLD}× berturut-turut\n` +
-        `Beralih ke OpenRouter sebagai backup. Auto-retry tiap 30 menit.`
-      );
-    }
-  }
-}
-
-// ─── Helper: kirim ke OpenRouter sebagai fallback ────────────────────────────
-// Coba OpenRouter dengan urutan: openrouterModel dulu, lalu fallbackModel jika berbeda.
-async function _callOpenRouterFallback(body, openrouterModel, fallbackModel) {
-  const fallbackKey = llmConfig.openrouterKey;
-  if (!fallbackKey) {
-    logger.warn('[agent] Fallback dilewati — OPENROUTER_API_KEY tidak dikonfigurasi');
-    return null;
-  }
-  const url     = 'https://openrouter.ai/api/v1/chat/completions';
-  const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${fallbackKey}` };
-
-  // Tahap 1: coba openrouterModel
-  try {
-    logger.warn(`[agent] Fallback ke OpenRouter: ${openrouterModel}`);
-    const res = await axios.post(url, { ...body, model: openrouterModel }, { headers, timeout: 60000 });
-    return parseOpenAIResponse(res.data);
-  } catch (err1) {
-    const s1 = err1?.response?.status;
-    logger.error(`[agent] OpenRouter (${openrouterModel}) gagal | status: ${s1}`);
-
-    // 429 = rate limit pada key yang sama → fallbackModel juga akan kena, langsung throw
-    if (s1 === 429) throw err1;
-
-    // Tahap 2: coba fallbackModel jika berbeda dari openrouterModel
-    if (!fallbackModel || fallbackModel === openrouterModel) throw err1;
-    try {
-      logger.warn(`[agent] Last resort OpenRouter fallback: ${fallbackModel}`);
-      const res2 = await axios.post(url, { ...body, model: fallbackModel }, { headers, timeout: 60000 });
-      return parseOpenAIResponse(res2.data);
-    } catch (err2) {
-      const s2 = err2?.response?.status;
-      logger.error(`[agent] OpenRouter fallback (${fallbackModel}) juga gagal | status: ${s2}`);
-      throw err2;
-    }
-  }
-}
-
 async function callLLM({ systemPrompt, messages, tools, config }) {
-  const useCustom     = !!llmConfig.customApiKey && !!llmConfig.customBaseUrl;
   const useOpenRouter = !!llmConfig.openrouterKey;
   const useLmStudio   = !!llmConfig.lmStudioUrl;
 
-  if (!useCustom && !useOpenRouter && !useLmStudio) {
-    throw new Error('Tidak ada LLM provider yang dikonfigurasi. Set LLM_API_KEY+LLM_BASE_URL, OPENROUTER_API_KEY, atau LM_STUDIO_BASE_URL di .env');
+  if (!useOpenRouter && !useLmStudio) {
+    throw new Error('Tidak ada LLM provider yang dikonfigurasi. Set OPENROUTER_API_KEY atau LM_STUDIO_BASE_URL di .env');
   }
 
   // Format request — sama untuk semua provider (OpenAI-compatible)
@@ -709,59 +613,7 @@ async function callLLM({ systemPrompt, messages, tools, config }) {
     ...(mappedTools.length ? { tools: mappedTools, tool_choice: 'auto' } : {}),
   };
 
-  // ── Path A: SumoPod / custom provider ────────────────────────────────────
-  if (useCustom) {
-    const primaryDown   = _isPrimaryDown();
-    const sumopodModel  = config.sumopodModel;
-    const orModel       = config.openrouterModel;
-    const fallback      = config.fallbackModel;
-
-    if (primaryDown) {
-      logger.warn('[agent] Primary LLM masih down — langsung ke OpenRouter backup');
-      const result = await _callOpenRouterFallback(baseBody, orModel, fallback);
-      if (result) return result;
-      throw new Error('Primary LLM down dan OpenRouter backup tidak tersedia');
-    }
-
-    const primaryUrl     = `${llmConfig.customBaseUrl.replace(/\/+$/, '')}/chat/completions`;
-    const primaryHeaders = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${llmConfig.customApiKey}` };
-    const primaryBody    = { ...baseBody, model: sumopodModel };
-
-    try {
-      const res = await axios.post(primaryUrl, primaryBody, { headers: primaryHeaders, timeout: 60000 });
-      _onPrimarySuccess();
-      return parseOpenAIResponse(res.data);
-    } catch (err) {
-      const status  = err?.response?.status;
-      const errBody = JSON.stringify(err?.response?.data || {}).slice(0, 300);
-      logger.error(`[agent] Primary LLM error | status: ${status} | model: ${sumopodModel} | ${errBody}`);
-
-      // 401: key SumoPod salah/expired — OpenRouter punya key sendiri, swap tetap bisa
-      if (status === 401) {
-        logger.warn('[agent] Primary LLM 401 (key invalid) — swap ke OpenRouter backup');
-        _agentNotifier?.('⚠️ *[LLM] SumoPod key tidak valid (401)*\nPeriksa `LLM_API_KEY` di file `.env` — sementara beralih ke OpenRouter.');
-        const result = await _callOpenRouterFallback(baseBody, orModel, fallback);
-        if (result) return result;
-        throw err;
-      }
-
-      // 4xx lain (403, 404, dll): config error model/endpoint — jangan swap
-      if (status && status >= 400 && status < 500 && status !== 429) {
-        throw err;
-      }
-
-      const isProviderError = !status || status >= 500;
-      _onPrimaryFailure(isProviderError);
-
-      if (status === 429) logger.warn('[agent] Primary rate limited (429) — fallback ke OpenRouter');
-
-      const result = await _callOpenRouterFallback(baseBody, orModel, fallback);
-      if (result) return result;
-      throw err;
-    }
-  }
-
-  // ── Path B: OpenRouter langsung (atau LM Studio) ──────────────────────────
+  // ── OpenRouter langsung (atau LM Studio) ──────────────────────────────────
   const baseUrl = useLmStudio && !useOpenRouter
     ? `${llmConfig.lmStudioUrl}/chat/completions`
     : 'https://openrouter.ai/api/v1/chat/completions';
@@ -841,30 +693,4 @@ function parseOpenAIResponse(data) {
   return { content, stop_reason };
 }
 
-function getLLMStatus() {
-  const useCustom     = !!llmConfig.customApiKey && !!llmConfig.customBaseUrl;
-  const useOpenRouter = !!llmConfig.openrouterKey;
-  const useLmStudio   = !!llmConfig.lmStudioUrl;
-  const primaryDown   = _isPrimaryDown();
-  const retryInMs     = primaryDown && _health.primaryDownSince
-    ? Math.max(0, _health.RETRY_INTERVAL_MS - (Date.now() - _health.primaryDownSince))
-    : null;
-  return {
-    primary: {
-      type      : useCustom ? 'custom' : useOpenRouter ? 'openrouter' : useLmStudio ? 'lmstudio' : 'none',
-      baseUrl   : useCustom ? llmConfig.customBaseUrl : useOpenRouter ? 'https://openrouter.ai/api/v1' : (llmConfig.lmStudioUrl || null),
-      configured: useCustom || useOpenRouter || useLmStudio,
-      down      : primaryDown,
-      consecutiveFailures: _health.consecutiveFailures,
-      downSince : _health.primaryDownSince,
-      retryInMs,
-    },
-    backup: {
-      configured: useCustom && useOpenRouter,  // backup hanya relevan kalau primary = custom
-      type      : (useCustom && useOpenRouter) ? 'openrouter' : 'none',
-    },
-  };
-}
-
-
-module.exports = { runAgent, runCommandDirect, setAgentNotifier, getLLMStatus };
+module.exports = { runAgent, runCommandDirect };

@@ -1,7 +1,6 @@
 const express = require('express');
 const router = express.Router();
 const { getConfig, getDefaults, updateConfig, isDryRun, PROFILES, VALID_PROFILES, getActiveProfile } = require('../config');
-const { getLLMStatus } = require('../agent');
 const { getPositions, getPosition, clearSessionLocks, getDailyLoss, isDailyLossLimitHit, getActiveLocks } = require('../state');
 const { getCategoryWithMeta } = require('../utils/category');
 
@@ -212,7 +211,7 @@ router.post('/config', (req, res) => {
   const { key, value } = req.body;
   if (!key || value === undefined) return res.json({ ok: false, error: 'key dan value wajib diisi' });
   try {
-    const stringKeys = ['model', 'sumopodModel', 'openrouterModel', 'fallbackModel', 'exchange', 'exitStrategyMode', 'signalWeightsFormat'];
+    const stringKeys = ['model', 'openrouterModel', 'fallbackModel', 'exchange', 'exitStrategyMode', 'signalWeightsFormat'];
     const arrayKeys  = ['whitelistPairs', 'blacklistPairs', 'noEntryHoursWIB', 'roiTable', 'correlationGroups', 'tpLadder', 'strategyProfiles'];
     const boolKeys   = ['atrDynamicSlTp', 'partialTpEnabled', 'limitOrderEntry', 'enableFundingRate', 'equityCurveCheckInDryRun', 'notifyMarketHealthChange'];
 
@@ -749,10 +748,6 @@ router.post('/resume', (req, res) => {
   if (req.app.locals.appState) req.app.locals.appState.paused = false;
   broadcast({ type: 'bot_resumed' });
   res.json({ ok: true });
-});
-
-router.get('/llm-status', (req, res) => {
-  res.json(getLLMStatus());
 });
 
 module.exports = { router, setBroadcast };

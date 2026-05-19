@@ -58,8 +58,7 @@ const defaults = {
   healthCheckIntervalMinutes: 60,
 
   // LLM
-  sumopodModel   : 'gpt-4o-mini',                              // model dikirim ke SumoPod/custom provider
-  openrouterModel: 'deepseek/deepseek-v4-flash:free',          // model dikirim ke OpenRouter (primary atau backup)
+  openrouterModel: 'deepseek/deepseek-v4-flash:free',          // model dikirim ke OpenRouter
   fallbackModel  : 'google/gemma-4-31b-it:free',               // last resort jika openrouterModel juga gagal
   temperature: 0.3,
   maxTokens: 4096,
@@ -669,8 +668,6 @@ const isDryRun = process.env.DRY_RUN === 'true';
 const llmConfig = {
   openrouterKey: process.env.OPENROUTER_API_KEY,
   lmStudioUrl:   process.env.LM_STUDIO_BASE_URL,
-  customApiKey:  process.env.LLM_API_KEY,
-  customBaseUrl: process.env.LLM_BASE_URL,
 };
 
 const exchangeConfig = {

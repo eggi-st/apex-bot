@@ -2033,8 +2033,6 @@ function renderConfigForm(config, defaults = {}) {
       title: 'Model AI / Agent',
       desc: 'Model bahasa yang digunakan bot untuk menganalisis pasar dan mengambil keputusan.',
       fields: [
-        { key: 'sumopodModel',    label: 'SumoPod Model',    type: 'text',
-          tip: 'Model yang dikirim ke SumoPod (atau custom provider). Hanya aktif jika LLM_API_KEY + LLM_BASE_URL diset di .env. Contoh: gpt-4o-mini, gpt-4o.' },
         { key: 'openrouterModel', label: 'OpenRouter Model', type: 'text',
           tip: 'Model OpenRouter — dipakai sebagai primary (jika SumoPod tidak aktif) atau backup (jika SumoPod down). Format: "provider/model-name". Contoh: google/gemini-2.0-flash-exp:free.' },
         { key: 'fallbackModel',   label: 'Fallback Model (Last Resort)', type: 'text',
@@ -2054,12 +2052,6 @@ function renderConfigForm(config, defaults = {}) {
           ],
           tip: 'Format signal weights di prompt LLM. Normal: 1 signal per baris dengan bar visual, paling readable. Compact: 3 signal per baris (key=value), hemat ~110 token per cycle. PERINGATAN: mode compact mungkin sedikit mengubah cara AI menilai weight | belum di-validate via A/B test. Disarankan test 1 minggu di dry-run dulu sebelum pakai live.' },
       ],
-    },
-    {
-      title: 'LLM Provider Status',
-      desc: 'Status koneksi provider AI. Konfigurasi API key dilakukan via file .env (tidak ditampilkan di sini demi keamanan).',
-      type: 'llm-status',
-      fields: [],
     },
   ];
 
@@ -2584,14 +2576,12 @@ function renderConfigForm(config, defaults = {}) {
     const badge = restart
       ? `<span class="config-status-badge config-status-restart">⟳ Perlu Restart</span>`
       : `<span class="config-status-badge config-status-live">● Langsung Berlaku</span>`;
-    const body = type === 'llm-status'
-      ? `<div id="llm-status-card" class="llm-status-loading">Memuat status provider...</div>`
-      : fields.map(renderField).join('');
+    const body = fields.map(renderField).join('');
     return `
     <div class="config-group">
       <div class="config-group-header">
         <div class="config-group-title" style="margin-bottom:0">${title}</div>
-        ${type === 'llm-status' ? '' : badge}
+        ${badge}
       </div>
       ${desc ? `<div class="config-group-desc">${desc}</div>` : ''}
       ${body}
@@ -2601,40 +2591,6 @@ function renderConfigForm(config, defaults = {}) {
   document.getElementById('config-form').innerHTML = html;
   document.querySelectorAll('#config-form textarea').forEach((el) => { el.scrollTop = 0; });
   applyConfigTipsState();
-  loadLLMStatus();
-}
-
-async function loadLLMStatus() {
-  const card = document.getElementById('llm-status-card');
-  if (!card) return;
-  try {
-    const s = await api('/llm-status');
-    const p = s.primary;
-    const providerLabel = { custom: 'SumoPod / Custom', openrouter: 'OpenRouter', lmstudio: 'LM Studio', none: 'Tidak dikonfigurasi' };
-    const primaryLabel  = providerLabel[p.type] || p.type;
-    const statusDot     = !p.configured ? '⚫' : p.down ? '🔴' : '🟢';
-    const statusText    = !p.configured ? 'Tidak dikonfigurasi'
-                        : p.down        ? `Down — retry dalam ${Math.ceil((p.retryInMs||0)/60000)} menit`
-                        :                 'Normal';
-    const failBadge = p.consecutiveFailures > 0 && !p.down
-      ? `<span class="llm-fail-badge">${p.consecutiveFailures}× gagal</span>` : '';
-    const urlRow = p.baseUrl
-      ? `<div class="llm-row"><span class="llm-lbl">Base URL</span><code class="llm-url">${p.baseUrl}</code></div>` : '';
-    const backupDot  = s.backup.configured ? '🟢' : p.type === 'openrouter' ? '🟡' : '⚫';
-    const backupText = s.backup.configured  ? 'OpenRouter (aktif sebagai backup)'
-                     : p.type === 'openrouter' ? 'OpenRouter (dipakai sebagai primary)'
-                     :                           'Tidak dikonfigurasi';
-    card.className = 'llm-status-card';
-    card.innerHTML = `
-      <div class="llm-row"><span class="llm-lbl">Primary</span>
-        <span class="llm-val">${statusDot} ${primaryLabel} — ${statusText}${failBadge}</span></div>
-      ${urlRow}
-      <div class="llm-row"><span class="llm-lbl">Backup</span>
-        <span class="llm-val">${backupDot} ${backupText}</span></div>
-      <div class="llm-note">API key dikonfigurasi via <code>.env</code> (LLM_API_KEY, LLM_BASE_URL, OPENROUTER_API_KEY)</div>`;
-  } catch {
-    if (card) card.innerHTML = '<span class="llm-note">Gagal memuat status</span>';
-  }
 }
 
 async function saveConfig() {

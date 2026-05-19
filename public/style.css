@@ -1494,17 +1494,6 @@ select.config-input option { background: #1e293b; color: #e2e8f0; }
   font-style: normal;
 }
 
-/* ─── LLM Provider Status card ────────────────────────────────────────────── */
-.llm-status-loading { color: #6b7280; font-size: 12px; padding: 8px 0; }
-.llm-status-card    { display: flex; flex-direction: column; gap: 6px; }
-.llm-row            { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
-.llm-lbl            { color: #6b7280; font-size: 11px; min-width: 64px; flex-shrink: 0; }
-.llm-val            { color: #e2e8f0; }
-.llm-url            { color: #93c5fd; font-size: 11px; word-break: break-all; }
-.llm-note           { color: #4b5563; font-size: 11px; margin-top: 4px; font-style: italic; }
-.llm-note code      { background: #1f2937; padding: 1px 4px; border-radius: 3px; font-style: normal; color: #93c5fd; }
-.llm-fail-badge     { font-size: 10px; background: #7c2d12; color: #fca5a5; padding: 1px 5px; border-radius: 4px; margin-left: 6px; }
-
 /* ─── Correlation Groups editor ───────────────────────────────────────────── */
 .cg-wrap {
   display: flex;
