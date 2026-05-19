@@ -549,7 +549,7 @@ async function cmdConfig(key, value) {
       { title: 'Jadwal (menit)',
         keys: ['managerIntervalMinutes', 'screenerIntervalMinutes', 'healthCheckIntervalMinutes'] },
       { title: 'Model AI',
-        keys: ['openrouterModel', 'fallbackModel', 'temperature', 'maxTokens', 'maxIterations'] },
+        keys: ['sumopodModel', 'sumopodFallbackModel', 'openrouterModel', 'fallbackModel', 'temperature', 'maxTokens', 'maxIterations'] },
       { title: 'Pair & Korelasi',
         keys: ['exchange', 'whitelistPairs', 'blacklistPairs', 'correlationGroups', 'maxPerCorrelationGroup'] },
     ];

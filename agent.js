@@ -627,6 +627,8 @@ async function callLLM({ systemPrompt, messages, tools, config }) {
       const errBody  = JSON.stringify(err?.response?.data || {}).slice(0, 300);
       logger.error(`[agent] SumoPod error | status: ${status} | model: ${config.sumopodModel} | ${errBody}`);
 
+      // Network error (timeout/ECONNREFUSED) → tidak ada response, langsung throw
+      if (!err?.response) throw err;
       // 401/403 = auth error, 429 = rate limit → key sama, fallback tidak ada gunanya
       if (status === 401 || status === 403 || status === 429) throw err;
 
@@ -664,6 +666,8 @@ async function callLLM({ systemPrompt, messages, tools, config }) {
     logger.error(`[agent] LLM error | status: ${status} | model: ${config.openrouterModel} | ${errBody}`);
 
     if (!useOpenRouter) throw err; // LM Studio — tidak ada fallback
+    // Network error (timeout/ECONNREFUSED) → tidak ada response, langsung throw
+    if (!err?.response) throw err;
     // 401/403 = auth error → tidak ada gunanya coba model lain dengan key yang sama
     // 429 = rate limit → key yang sama, fallbackModel juga akan kena rate limit
     // 404 = model tidak ditemukan → fallbackModel mungkin ada, tetap coba

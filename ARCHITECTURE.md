@@ -201,24 +201,21 @@ Per cycle:
 **Provider resolution LLM (agent.js `callLLM`):**
 ```
 Path A — ada LLM_API_KEY + LLM_BASE_URL (SumoPod/custom OpenAI-compatible):
-  Primary: custom provider
-    → down setelah 3× gagal (5xx/timeout) → auto-swap ke OpenRouter backup
-    → retry primary setiap 30 menit; kalau berhasil → swap kembali + Telegram alert
-  Backup: OpenRouter (fallback_model dari config)
+  Kirim ke sumopodModel
+    → network error / 401 / 403 / 429 → throw langsung
+    → 404 / 5xx → coba sumopodFallbackModel (jika dikonfigurasi)
+  OpenRouter diabaikan sepenuhnya.
 
 Path B — hanya OPENROUTER_API_KEY:
-  OpenRouter langsung (model dari config)
-    → kalau error → fallback ke fallbackModel via OpenRouter
+  Kirim ke openrouterModel
+    → network error / 401 / 403 / 429 → throw langsung
+    → 404 / 5xx → coba fallbackModel
 
 Path C — hanya LM_STUDIO_BASE_URL:
-  LM Studio lokal
+  LM Studio lokal, tidak ada fallback
 ```
 
-**Health tracker** (`_health` object di `agent.js`):
-- `consecutiveFailures` — counter reset saat primary berhasil
-- `FAILURE_THRESHOLD = 3` — swap terjadi setelah 3× 5xx/timeout berturut
-- `RETRY_INTERVAL_MS = 30 menit` — retry primary setelah window habis
-- `GET /api/llm-status` — expose status tanpa API key untuk Web UI
+> Tidak ada auto-swap antar provider. User pilih satu provider via `.env`.
 
 ---
 
@@ -665,11 +662,13 @@ healthCheckIntervalMinutes: 60,
 
 ### LLM
 ```js
-model: 'anthropic/claude-haiku-4-5-20251001',
-fallbackModel: 'mistralai/mistral-7b-instruct:free',
+sumopodModel: 'gpt-4o-mini',                  // model SumoPod (aktif jika LLM_API_KEY diset)
+sumopodFallbackModel: '',                      // fallback SumoPod jika model utama 404/5xx (kosong = disabled)
+openrouterModel: 'openai/gpt-oss-120b:free',  // model OpenRouter
+fallbackModel: 'google/gemma-4-31b-it:free',  // fallback OpenRouter jika model utama 404/5xx
 temperature: 0.3,
 maxTokens: 4096,
-signalWeightsFormat: 'normal',           // 'normal' | 'compact' (hemat 60% token)
+signalWeightsFormat: 'normal',                // 'normal' | 'compact' (hemat 60% token)
 ```
 
 ### Notification & External APIs

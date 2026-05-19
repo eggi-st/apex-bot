@@ -7,7 +7,7 @@ Bot trading otomatis berbasis AI untuk exchange Indodax (IDR). Menggunakan LLM (
 ## Fitur Utama
 
 - **AI Agent (Screener & Manager)** — LLM menjalankan agentic loop untuk screening kandidat entry dan monitoring exit posisi aktif
-- **Dual-Provider LLM** — SumoPod (primary) + OpenRouter (backup); auto-swap setelah 3× gagal, retry setiap 30 menit, Telegram alert saat down/recovery
+- **Multi-Provider LLM** — Pilih SumoPod, OpenRouter, atau LM Studio via `.env`; masing-masing punya fallback model jika model utama error
 - **Market Health Scoring** — Skor 0–100 dari 4 komponen pasar; otomatis pause entry saat pasar buruk
 - **Adaptive Learning** — Bobot 13 sinyal teknikal dievaluasi ulang setiap trade (Darwinian weighting)
 - **Exit Management Real-time** — Trailing TP, breakeven, TP ladder N-tier, max hold duration via price stream
@@ -80,10 +80,10 @@ Bobot masing-masing sinyal berkisar 0.3–2.5 dan diupdate otomatis berdasarkan 
 
 - Node.js 18+
 - Akun Indodax dengan API Key (permission: View + Trade, **jangan aktifkan Withdraw**)
-- LLM Provider — pilih salah satu atau kombinasi:
-  - **SumoPod** (direkomendasikan sebagai primary) — https://ai.sumopod.com
-  - **OpenRouter** (primary atau backup) — https://openrouter.ai
-  - **LM Studio** (lokal, tidak butuh internet)
+- LLM Provider — pilih salah satu:
+  - **SumoPod** — https://ai.sumopod.com (set `LLM_API_KEY` + `LLM_BASE_URL`)
+  - **OpenRouter** — https://openrouter.ai (set `OPENROUTER_API_KEY`)
+  - **LM Studio** — lokal, tidak butuh internet (set `LM_STUDIO_BASE_URL`)
 - (Opsional) Telegram Bot Token
 
 ### Setup
@@ -118,7 +118,7 @@ npm run web:bot:dry
 | `INDODAX_API_SECRET` | Ya | API secret dari akun Indodax |
 | `LLM_API_KEY` | Tidak* | API key SumoPod / custom OpenAI-compatible (primary LLM) |
 | `LLM_BASE_URL` | Tidak* | Base URL provider custom (contoh: `https://ai.sumopod.com/v1`) |
-| `OPENROUTER_API_KEY` | Tidak* | API key OpenRouter — primary jika `LLM_API_KEY` tidak diset, backup jika diset |
+| `OPENROUTER_API_KEY` | Tidak* | API key OpenRouter — aktif jika `LLM_API_KEY` tidak diset |
 | `TELEGRAM_BOT_TOKEN` | Tidak | Token bot Telegram (dari @BotFather) |
 | `TELEGRAM_CHAT_ID` | Tidak | Chat ID untuk notifikasi |
 | `DRY_RUN` | Tidak | `true` = simulasi, `false` = live (default: `true`) |
@@ -197,8 +197,10 @@ npm run web:bot:dry
 |---|---|---|
 | `screenerIntervalMinutes` | `30` | Interval screener cycle |
 | `managerIntervalMinutes` | `1` | Interval manager cycle |
-| `model` | `anthropic/claude-haiku-4-5-20251001` | Model LLM utama (OpenRouter model ID) |
-| `fallbackModel` | `mistralai/mistral-7b-instruct:free` | Model fallback jika utama error |
+| `sumopodModel` | `gpt-4o-mini` | Model dikirim ke SumoPod (aktif jika `LLM_API_KEY` diset) |
+| `sumopodFallbackModel` | `''` | Fallback SumoPod jika `sumopodModel` error 404/5xx |
+| `openrouterModel` | `openai/gpt-oss-120b:free` | Model dikirim ke OpenRouter |
+| `fallbackModel` | `google/gemma-4-31b-it:free` | Fallback OpenRouter jika `openrouterModel` error 404/5xx |
 | `limitOrderEntry` | `true` | Gunakan limit order saat entry (cegah slippage) |
 | `activeProfile` | `balanced` | Profil aktif: `balanced`/`stabil`/`agresif`/`dryrun` |
 
