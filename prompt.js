@@ -5,6 +5,10 @@ const decisionLog = require('./decision-log');
 const { formatIDR, formatPercent } = require('./utils/number');
 const { breakEvenPercent, RATES } = require('./utils/fees');
 
+// Bump ini setiap kali struktur/instruksi template berubah secara semantis.
+// Dilog ke decision record sebagai templateVersion untuk korelasi ke git history.
+const PROMPT_VERSION = '1.0.0';
+
 function buildSystemPrompt(role, extraContext = '') {
   const config = getConfig();
   const positions = getPositions().filter((p) => p.status === 'active');
@@ -157,4 +161,4 @@ Gunakan semua tool yang tersedia sesuai kebutuhan.
 ${extraContext}`;
 }
 
-module.exports = { buildSystemPrompt };
+module.exports = { buildSystemPrompt, PROMPT_VERSION };

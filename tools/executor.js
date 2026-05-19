@@ -560,7 +560,8 @@ async function executeTool(name, args, role) {
           tp       : pos.takeProfit,
           slTpMethod,
           orderId  : order.orderId,
-          promptHash: args._promptHash || null,
+          promptHash      : args._promptHash      || null,
+          templateVersion : args._templateVersion || null,
           signals  : activeSignals,          // array: ['rsi_oversold', 'ma_bullish', ...]
           indicators: {
             rsi1h    : ind?.rsi        ?? null,

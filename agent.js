@@ -2,7 +2,7 @@ const axios = require('axios');
 const { getConfig, llmConfig } = require('./config');
 const { getToolsForRole } = require('./tools/definitions');
 const { executeTool } = require('./tools/executor');
-const { buildSystemPrompt } = require('./prompt');
+const { buildSystemPrompt, PROMPT_VERSION } = require('./prompt');
 const { sleep } = require('./utils/retry');
 const logger = require('./utils/logger');
 
@@ -356,7 +356,7 @@ TUGASMU (pilih salah satu):
       if (tool.name === 'place_buy_order') {
         const crypto = require('crypto');
         const promptHash = crypto.createHash('sha256').update(systemPrompt).digest('hex').slice(0, 8);
-        tool.input = { ...tool.input, _promptHash: promptHash };
+        tool.input = { ...tool.input, _promptHash: promptHash, _templateVersion: PROMPT_VERSION };
       }
       const inputStr = JSON.stringify(tool.input || {});
       logger.info(`[screener] Tool: ${tool.name}(${inputStr.length > 80 ? inputStr.slice(0, 80) + '…' : inputStr})`);
