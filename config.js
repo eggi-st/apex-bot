@@ -58,6 +58,7 @@ const defaults = {
   healthCheckIntervalMinutes: 60,
 
   // LLM
+  sumopodModel   : 'gpt-4o-mini',                               // model dikirim ke SumoPod/custom provider
   openrouterModel: 'openai/gpt-oss-120b:free',                  // model dikirim ke OpenRouter
   fallbackModel  : 'google/gemma-4-31b-it:free',               // last resort jika openrouterModel juga gagal
   temperature: 0.3,
@@ -666,6 +667,8 @@ function getActiveProfile() {
 const isDryRun = process.env.DRY_RUN === 'true';
 
 const llmConfig = {
+  customApiKey:  process.env.LLM_API_KEY,
+  customBaseUrl: process.env.LLM_BASE_URL,
   openrouterKey: process.env.OPENROUTER_API_KEY,
   lmStudioUrl:   process.env.LM_STUDIO_BASE_URL,
 };

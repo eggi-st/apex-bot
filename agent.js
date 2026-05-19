@@ -592,11 +592,12 @@ async function runAgent(role = 'GENERAL', userMessage = '', extraContext = '') {
 }
 
 async function callLLM({ systemPrompt, messages, tools, config }) {
+  const useCustom     = !!llmConfig.customApiKey && !!llmConfig.customBaseUrl;
   const useOpenRouter = !!llmConfig.openrouterKey;
   const useLmStudio   = !!llmConfig.lmStudioUrl;
 
-  if (!useOpenRouter && !useLmStudio) {
-    throw new Error('Tidak ada LLM provider yang dikonfigurasi. Set OPENROUTER_API_KEY atau LM_STUDIO_BASE_URL di .env');
+  if (!useCustom && !useOpenRouter && !useLmStudio) {
+    throw new Error('Tidak ada LLM provider yang dikonfigurasi. Set LLM_API_KEY+LLM_BASE_URL, OPENROUTER_API_KEY, atau LM_STUDIO_BASE_URL di .env');
   }
 
   // Format request — sama untuk semua provider (OpenAI-compatible)
@@ -613,7 +614,16 @@ async function callLLM({ systemPrompt, messages, tools, config }) {
     ...(mappedTools.length ? { tools: mappedTools, tool_choice: 'auto' } : {}),
   };
 
-  // ── OpenRouter langsung (atau LM Studio) ──────────────────────────────────
+  // ── Path A: SumoPod / custom provider ────────────────────────────────────
+  // Jika LLM_API_KEY + LLM_BASE_URL diset → pakai SumoPod, OpenRouter diabaikan
+  if (useCustom) {
+    const url     = `${llmConfig.customBaseUrl.replace(/\/+$/, '')}/chat/completions`;
+    const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${llmConfig.customApiKey}` };
+    const res = await axios.post(url, { ...baseBody, model: config.sumopodModel }, { headers, timeout: 60000 });
+    return parseOpenAIResponse(res.data);
+  }
+
+  // ── Path B: OpenRouter langsung (atau LM Studio) ──────────────────────────
   const baseUrl = useLmStudio && !useOpenRouter
     ? `${llmConfig.lmStudioUrl}/chat/completions`
     : 'https://openrouter.ai/api/v1/chat/completions';
