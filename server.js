@@ -347,10 +347,15 @@ server.listen(PORT, HOST, async () => {
 
     const tgOk = await initTelegramOptional();
 
-    // Startup validation | cek exchange, posisi aktif, circuit breaker
-    await runStartupChecks({ notify: _telegramNotify }).catch((err) => {
+    // Startup validation | cek exchange, posisi aktif, circuit breaker, order reconciliation
+    const startupResult = await runStartupChecks({ notify: _telegramNotify }).catch((err) => {
       logger.warn(`[startup] Checks gagal (non-fatal): ${err.message}`);
+      return {};
     });
+    if ((startupResult?.manualReviewCount ?? 0) > 0) {
+      appState.paused = true;
+      logger.warn(`[server] Bot di-pause: ${startupResult.manualReviewCount} order intent perlu manual review`);
+    }
 
     // Jalankan scheduler lebih dulu agar semua startup log (session locks,
     // knowledge stats, DRY-RUN warning) tampil SEBELUM banner box.

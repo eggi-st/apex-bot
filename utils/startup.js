@@ -13,6 +13,7 @@ const { S }    = require('./banner');
 const { getConfig, isDryRun } = require('../config');
 const {
   getPositions,
+  getPosition,
   getDailyLoss,
   isDailyLossLimitHit,
   getStoplossGuardStatus,
@@ -51,63 +52,131 @@ async function runStartupChecks({ notify = null } = {}) {
   }
 
   // ── 2. Order intent reconciliation ──────────────────────────────────────────
-  // Cari intent PENDING/UNKNOWN yang lebih dari 2 menit — artinya bot crash atau
-  // timeout saat order placement. Kita perlu tahu apakah order masuk ke exchange.
+  // PENDING: crash SEBELUM API call → order tidak pernah terkirim → CANCELLED (aman).
+  // UNKNOWN: timeout/network error → order mungkin ada di exchange → perlu verifikasi.
   //
-  // PENDING: crash SEBELUM API call dimulai → order pasti tidak ada → CANCELLED.
-  // UNKNOWN: timeout/network error → order mungkin ada → perlu cek ke exchange.
+  // Matching criteria (ketat, bukan heuristik longgar):
+  //   - Open orders dulu (deterministik, tidak perlu time window)
+  //   - Order history: one-sided window [intentTime, intentTime+75s] + amount ±0.5%
+  //   - Tidak match setelah semua upaya → MANUAL_REVIEW (bukan CANCELLED)
+  //     karena false negative lebih berbahaya dari false positive di sini.
+  //
+  // Jika ada MANUAL_REVIEW atau orphan order terdeteksi, return manualReviewCount > 0
+  // dan caller HARUS pause bot sampai operator resolve.
+  const RECONCILE_WINDOW_MS = 75 * 1000; // axios timeout 60s + 15s buffer (one-sided)
+  const AMOUNT_TOLERANCE    = 0.005;     // ±0.5% — cukup cover floating point, tidak cover order lain
+  let   manualReviewCount   = 0;
+
   try {
     const pendingIntents = getPendingOrderIntents();
     if (pendingIntents.length > 0) {
       logger.warn(`[startup] ${pendingIntents.length} order intent belum resolved — mulai reconciliation`);
-
-      const { getOrderHistory } = require('../tools/exchange');
+      const { getOrderHistory, getOpenOrders } = require('../tools/exchange');
 
       for (const intent of pendingIntents) {
         try {
+          // PENDING: crash sebelum API call — order tidak pernah dikirim ke exchange
           if (intent.status === 'PENDING') {
-            // PENDING = crash sebelum API call → order tidak pernah terkirim ke exchange
             updateOrderIntent(intent.id, { status: 'CANCELLED', errorMessage: 'Bot crash sebelum API call' });
             logger.info(`[startup] Intent ${intent.id} (${intent.pair} ${intent.side}) → CANCELLED (crash pre-call)`);
             continue;
           }
 
-          // UNKNOWN = timeout saat API call → cek riwayat order di exchange
-          const history = await getOrderHistory(intent.pair, 20);
-          const intentTime = new Date(intent.created_at).getTime();
-          const WINDOW_MS  = 120 * 1000; // ±2 menit toleransi
+          // UNKNOWN: timeout saat API call — query exchange untuk verifikasi
+          // Retry 3x dengan backoff jika exchange sedang down
+          let exchangeAvailable = false;
+          let openOrders        = [];
+          let history           = [];
+          for (let attempt = 1; attempt <= 3; attempt++) {
+            try {
+              [openOrders, history] = await Promise.all([
+                getOpenOrders(intent.pair),
+                getOrderHistory(intent.pair, 30),
+              ]);
+              exchangeAvailable = true;
+              break;
+            } catch (exErr) {
+              logger.warn(`[startup] Exchange query attempt ${attempt}/3 gagal: ${exErr.message}`);
+              if (attempt < 3) await new Promise((r) => setTimeout(r, 3000 * attempt));
+            }
+          }
 
-          const match = history.find((o) => {
-            if (o.type !== intent.side) return false;
-            const orderTime = o.submitTime ? new Date(o.submitTime * 1000).getTime() : 0;
-            const withinWindow = Math.abs(orderTime - intentTime) <= WINDOW_MS;
-            // Amount match: order_idr dalam 10% dari amount_idr yang kita kirim
-            const amountClose = intent.amount_idr > 0
-              ? Math.abs(o.amount - intent.amount_idr) / intent.amount_idr <= 0.10
-              : true;
-            return withinWindow && amountClose;
-          });
+          if (!exchangeAvailable) {
+            // Exchange tidak bisa dihubungi — tolak tebak, minta operator
+            updateOrderIntent(intent.id, {
+              status: 'MANUAL_REVIEW', errorMessage: 'Exchange tidak bisa dihubungi saat reconciliation',
+            });
+            manualReviewCount++;
+            logger.error(`[startup] Intent ${intent.id} → MANUAL_REVIEW (exchange unavailable)`);
+            notify?.(`🚨 *MANUAL REVIEW*\nOrder tidak bisa diverifikasi — exchange down saat startup.\nPair: *${intent.pair}* | Amount: ${formatIDR(intent.amount_idr || 0)}\nBot di-pause sampai resolved.`);
+            continue;
+          }
 
-          if (match) {
-            updateOrderIntent(intent.id, { status: 'CONFIRMED', exchangeOrderId: match.orderId });
-            logger.warn(
-              `[startup] Intent ${intent.id} (${intent.pair}) → CONFIRMED via history match | ` +
-              `orderId=${match.orderId} | Cek apakah posisi sudah tercatat di state.json`
-            );
-            const msg =
-              `⚠️ *Order reconciliation*\n` +
-              `Pair: *${intent.pair}* | Side: ${intent.side}\n` +
-              `Order ditemukan di exchange (ID: ${match.orderId})\n` +
-              `tapi mungkin tidak tercatat di state bot (crash saat entry).\n` +
-              `*Cek posisi manual di Indodax dan /positions.*`;
-            if (notify) notify(msg);
+          // Step 1: open orders (limit order yang belum terisi) — match paling deterministik
+          const amountMatch = (o) => intent.amount_idr > 0 && o.amount > 0
+            && Math.abs(o.amount - intent.amount_idr) / intent.amount_idr <= AMOUNT_TOLERANCE;
+
+          const openMatch = openOrders.find((o) => o.type === intent.side && amountMatch(o));
+
+          // Step 2: order history (filled orders) — one-sided time window
+          const histMatch = !openMatch && (() => {
+            const intentTime = new Date(intent.created_at).getTime();
+            return history.find((o) => {
+              if (o.type !== intent.side) return false;
+              const orderMs = o.submitTime ? o.submitTime * 1000 : 0;
+              if (!orderMs) return false;
+              // Order harus muncul SETELAH intent ditulis, dalam batas timeout
+              const inWindow = orderMs >= intentTime && orderMs <= intentTime + RECONCILE_WINDOW_MS;
+              return inWindow && amountMatch(o);
+            });
+          })();
+
+          const matchedOrder = openMatch || histMatch;
+
+          if (matchedOrder) {
+            const matchSource = openMatch ? 'open_orders' : 'order_history';
+            updateOrderIntent(intent.id, { status: 'CONFIRMED', exchangeOrderId: matchedOrder.orderId });
+            logger.warn(`[startup] Intent ${intent.id} (${intent.pair}) → CONFIRMED via ${matchSource} | orderId=${matchedOrder.orderId}`);
+
+            // Cek apakah posisi sudah ada di state.json — kalau tidak, modal orphan di exchange
+            const existingPos = getPosition(intent.pair);
+            if (!existingPos) {
+              manualReviewCount++;
+              logger.error(`[startup] ORPHAN ORDER: orderId=${matchedOrder.orderId} pair=${intent.pair} tidak ada di state.json`);
+              notify?.(
+                `🚨 *ORPHAN ORDER*\n` +
+                `Order ada di exchange tapi tidak tercatat di bot.\n` +
+                `Pair: *${intent.pair}* | Order ID: ${matchedOrder.orderId}\n` +
+                `Amount: ${formatIDR(intent.amount_idr || 0)}\n` +
+                `*Tutup order di Indodax atau tambah posisi manual.*\n` +
+                `Bot di-pause sampai resolved.`
+              );
+            }
           } else {
-            updateOrderIntent(intent.id, { status: 'CANCELLED', errorMessage: 'Tidak ditemukan di order history exchange' });
-            logger.info(`[startup] Intent ${intent.id} (${intent.pair}) → CANCELLED (tidak ada di exchange history)`);
+            // Tidak ditemukan di open orders maupun history — JANGAN auto-CANCELLED.
+            // False negative (order ada tapi kita tidak detect) jauh lebih berbahaya
+            // dari false positive. Wajibkan konfirmasi manual operator.
+            updateOrderIntent(intent.id, {
+              status: 'MANUAL_REVIEW', errorMessage: 'Tidak ditemukan di open orders maupun order history',
+            });
+            manualReviewCount++;
+            logger.warn(`[startup] Intent ${intent.id} (${intent.pair}) → MANUAL_REVIEW (tidak ditemukan di exchange)`);
+            notify?.(
+              `⚠️ *MANUAL REVIEW*\n` +
+              `Order timeout dan tidak ditemukan di exchange — perlu konfirmasi manual.\n` +
+              `Pair: *${intent.pair}* | Side: ${intent.side}\n` +
+              `Amount: ${formatIDR(intent.amount_idr || 0)} | Dikirim: ${intent.created_at}\n` +
+              `Jika yakin tidak ada order: hapus intent via Telegram /clearpending.\n` +
+              `Bot di-pause sampai resolved.`
+            );
           }
         } catch (intentErr) {
           logger.error(`[startup] Reconciliation gagal untuk intent ${intent.id}: ${intentErr.message}`);
         }
+      }
+
+      if (manualReviewCount > 0) {
+        issues.push(`🚨 ${manualReviewCount} order intent perlu manual review — bot di-pause`);
       }
     }
   } catch (reconcileErr) {
@@ -182,7 +251,7 @@ async function runStartupChecks({ notify = null } = {}) {
     ` | Posisi: ${active.length} | Issues: ${issues.length}`
   );
 
-  return { exchOk, balIDR, activePositions: active.length, issues };
+  return { exchOk, balIDR, activePositions: active.length, issues, manualReviewCount };
 }
 
 module.exports = { runStartupChecks };

@@ -78,10 +78,17 @@ async function start() {
     logger.warn(`[telegram] Tidak aktif: ${err.message}`);
   }
 
-  // Startup validation | cek exchange, posisi aktif, circuit breaker
-  await runStartupChecks({ notify: notifyFn }).catch((err) => {
+  // Startup validation | cek exchange, posisi aktif, circuit breaker, order reconciliation
+  const startupResult = await runStartupChecks({ notify: notifyFn }).catch((err) => {
     logger.warn(`[startup] Checks gagal (non-fatal): ${err.message}`);
+    return {};
   });
+  // Pause bot jika ada order intent yang perlu konfirmasi manual.
+  // Operator harus resolve via Telegram sebelum trading dilanjutkan.
+  if ((startupResult?.manualReviewCount ?? 0) > 0) {
+    appState.paused = true;
+    logger.warn(`[apex] Bot di-pause: ${startupResult.manualReviewCount} order intent perlu manual review`);
+  }
 
   // Bersihkan lock sisa dari sesi sebelumnya (lihat komentar di server.js)
   const stateModule = require('./state');
