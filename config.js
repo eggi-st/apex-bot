@@ -58,7 +58,7 @@ const defaults = {
   healthCheckIntervalMinutes: 60,
 
   // LLM
-  openrouterModel: 'deepseek/deepseek-v4-flash:free',          // model dikirim ke OpenRouter
+  openrouterModel: 'openai/gpt-oss-120b:free',                  // model dikirim ke OpenRouter
   fallbackModel  : 'google/gemma-4-31b-it:free',               // last resort jika openrouterModel juga gagal
   temperature: 0.3,
   maxTokens: 4096,
