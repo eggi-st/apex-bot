@@ -1,4 +1,5 @@
 const exchange = require('./exchange');
+const db = require('../utils/db');
 const screening = require('./screening');
 const { getIndicators, formatIndicatorsForLLM, calcAtrSlTp } = require('./indicators');
 const { getFearGreedIndex, getOrderbookDepth, formatSentimentForLLM } = require('./sentiment');
@@ -291,6 +292,14 @@ async function executeTool(name, args, role) {
 
       // Lock pair sebelum eksekusi | sertakan metadata untuk watchdog dan lifecycle log
       const executionId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+      // Write-ahead intent: ditulis ke disk (synchronous SQLite) SEBELUM API call.
+      // Jika proses crash atau timeout di antara sini dan addPosition, startup
+      // reconciliation bisa deteksi order yang tidak tercatat di state.json.
+      const intentId = db.insertOrderIntent({
+        executionId, pair: args.pair, side: 'buy', amountIDR: deploymentIDR,
+      });
+
       state.lockPair(args.pair, { type: 'BUY', triggerSource: role, executionId });
 
       let order;
@@ -301,7 +310,16 @@ async function executeTool(name, args, role) {
           orderType,
           limitPrice,
         });
+        // Tandai intent berhasil — exchange sudah konfirmasi order ID
+        db.updateOrderIntent(intentId, { status: 'CONFIRMED', exchangeOrderId: order.orderId });
       } catch (err) {
+        // Bedakan timeout (UNKNOWN) vs error eksplisit (REJECTED)
+        const isTimeout = err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT'
+          || err.message?.toLowerCase().includes('timeout');
+        db.updateOrderIntent(intentId, {
+          status       : isTimeout ? 'UNKNOWN' : 'REJECTED',
+          errorMessage : err.message,
+        });
         state.unlockPair(args.pair, { executionId, outcome: 'ERROR' });
         telegramNotify?.(`❌ BUY GAGAL: *${args.pair}*\nError: ${err.message}`);
         throw err;
@@ -446,6 +464,8 @@ async function executeTool(name, args, role) {
           sellFeeType,
           indicatorSnapshot,
         });
+        // Posisi berhasil tercatat — intent selesai sepenuhnya
+        db.updateOrderIntent(intentId, { status: 'CONFIRMED', exchangeOrderId: order.orderId });
       } catch (err) {
         state.unlockPair(args.pair, { executionId, outcome: 'ERROR' });
         throw err;

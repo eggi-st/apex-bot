@@ -17,6 +17,7 @@ const {
   isDailyLossLimitHit,
   getStoplossGuardStatus,
 } = require('../state');
+const { getPendingOrderIntents, updateOrderIntent } = require('./db');
 
 /**
  * Jalankan semua startup checks dan kirim ringkasan ke Telegram.
@@ -49,7 +50,71 @@ async function runStartupChecks({ notify = null } = {}) {
     logger.error(`[startup] ${msg}`);
   }
 
-  // ── 2. Posisi aktif saat restart ─────────────────────────────────────────────
+  // ── 2. Order intent reconciliation ──────────────────────────────────────────
+  // Cari intent PENDING/UNKNOWN yang lebih dari 2 menit — artinya bot crash atau
+  // timeout saat order placement. Kita perlu tahu apakah order masuk ke exchange.
+  //
+  // PENDING: crash SEBELUM API call dimulai → order pasti tidak ada → CANCELLED.
+  // UNKNOWN: timeout/network error → order mungkin ada → perlu cek ke exchange.
+  try {
+    const pendingIntents = getPendingOrderIntents();
+    if (pendingIntents.length > 0) {
+      logger.warn(`[startup] ${pendingIntents.length} order intent belum resolved — mulai reconciliation`);
+
+      const { getOrderHistory } = require('../tools/exchange');
+
+      for (const intent of pendingIntents) {
+        try {
+          if (intent.status === 'PENDING') {
+            // PENDING = crash sebelum API call → order tidak pernah terkirim ke exchange
+            updateOrderIntent(intent.id, { status: 'CANCELLED', errorMessage: 'Bot crash sebelum API call' });
+            logger.info(`[startup] Intent ${intent.id} (${intent.pair} ${intent.side}) → CANCELLED (crash pre-call)`);
+            continue;
+          }
+
+          // UNKNOWN = timeout saat API call → cek riwayat order di exchange
+          const history = await getOrderHistory(intent.pair, 20);
+          const intentTime = new Date(intent.created_at).getTime();
+          const WINDOW_MS  = 120 * 1000; // ±2 menit toleransi
+
+          const match = history.find((o) => {
+            if (o.type !== intent.side) return false;
+            const orderTime = o.submitTime ? new Date(o.submitTime * 1000).getTime() : 0;
+            const withinWindow = Math.abs(orderTime - intentTime) <= WINDOW_MS;
+            // Amount match: order_idr dalam 10% dari amount_idr yang kita kirim
+            const amountClose = intent.amount_idr > 0
+              ? Math.abs(o.amount - intent.amount_idr) / intent.amount_idr <= 0.10
+              : true;
+            return withinWindow && amountClose;
+          });
+
+          if (match) {
+            updateOrderIntent(intent.id, { status: 'CONFIRMED', exchangeOrderId: match.orderId });
+            logger.warn(
+              `[startup] Intent ${intent.id} (${intent.pair}) → CONFIRMED via history match | ` +
+              `orderId=${match.orderId} | Cek apakah posisi sudah tercatat di state.json`
+            );
+            const msg =
+              `⚠️ *Order reconciliation*\n` +
+              `Pair: *${intent.pair}* | Side: ${intent.side}\n` +
+              `Order ditemukan di exchange (ID: ${match.orderId})\n` +
+              `tapi mungkin tidak tercatat di state bot (crash saat entry).\n` +
+              `*Cek posisi manual di Indodax dan /positions.*`;
+            if (notify) notify(msg);
+          } else {
+            updateOrderIntent(intent.id, { status: 'CANCELLED', errorMessage: 'Tidak ditemukan di order history exchange' });
+            logger.info(`[startup] Intent ${intent.id} (${intent.pair}) → CANCELLED (tidak ada di exchange history)`);
+          }
+        } catch (intentErr) {
+          logger.error(`[startup] Reconciliation gagal untuk intent ${intent.id}: ${intentErr.message}`);
+        }
+      }
+    }
+  } catch (reconcileErr) {
+    logger.error(`[startup] Order reconciliation error: ${reconcileErr.message}`);
+  }
+
+  // ── 3. Posisi aktif saat restart ─────────────────────────────────────────────
   const active = getPositions().filter((p) => p.status === 'active');
   if (active.length > 0) {
     const pairList = active
@@ -69,7 +134,7 @@ async function runStartupChecks({ notify = null } = {}) {
     }
   }
 
-  // ── 3. Circuit breaker ───────────────────────────────────────────────────────
+  // ── 4. Circuit breaker ───────────────────────────────────────────────────────
   if (isDailyLossLimitHit(config.dailyLossLimitIDR)) {
     const loss  = Math.abs(getDailyLoss());
     const limit = config.dailyLossLimitIDR;
@@ -89,7 +154,7 @@ async function runStartupChecks({ notify = null } = {}) {
     logger.warn(`[startup] ${msg}`);
   }
 
-  // ── 5. Ringkasan ke Telegram ─────────────────────────────────────────────────
+  // ── 6. Ringkasan ke Telegram ─────────────────────────────────────────────────
   if (notify) {
     const mode    = isDryRun ? '[DRY-RUN] ' : '';
     const exchStr = exchOk ? `💰 Saldo: ${formatIDR(balIDR)}` : '🔴 Exchange tidak terjangkau';

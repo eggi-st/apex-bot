@@ -108,6 +108,33 @@ function _migrate(db) {
 
     CREATE INDEX IF NOT EXISTS idx_signal_history_signal ON signal_history(signal);
     CREATE INDEX IF NOT EXISTS idx_signal_history_time   ON signal_history(recorded_at DESC);
+
+    -- Order intents: write-ahead log sebelum API call ke exchange.
+    -- Tujuan: jika bot crash/timeout di antara API call dan state.addPosition,
+    -- startup reconciliation bisa deteksi order yang tidak tercatat.
+    --
+    -- Status lifecycle:
+    --   PENDING  → intent ditulis, API call belum dimulai (crash sebelum call → aman, order tidak ada)
+    --   CONFIRMED → API return sukses, exchange_order_id tercatat
+    --   REJECTED  → API return error eksplisit (insufficient balance, dll)
+    --   UNKNOWN   → API timeout/network error (order mungkin ada atau tidak di exchange)
+    --   CANCELLED → reconciliation memastikan order tidak ada di exchange
+    CREATE TABLE IF NOT EXISTS order_intents (
+      id                TEXT PRIMARY KEY,  -- kita generate sendiri (UUID-like)
+      execution_id      TEXT NOT NULL,
+      pair              TEXT NOT NULL,
+      side              TEXT NOT NULL,     -- 'buy' | 'sell'
+      amount_idr        REAL,              -- untuk buy orders
+      amount_coin       REAL,              -- untuk sell orders
+      status            TEXT NOT NULL DEFAULT 'PENDING',
+      exchange_order_id TEXT,
+      error_message     TEXT,
+      created_at        TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at        TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_order_intents_status     ON order_intents(status);
+    CREATE INDEX IF NOT EXISTS idx_order_intents_created_at ON order_intents(created_at DESC);
   `);
 }
 
@@ -466,6 +493,72 @@ function getIndicatorAnalytics() {
   }
 }
 
+// ─── Order Intents ────────────────────────────────────────────────────────────
+
+function _genId() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+/**
+ * Tulis intent sebelum API call ke exchange.
+ * Harus commit (synchronous better-sqlite3) sebelum caller memanggil API.
+ * @returns {string} id intent
+ */
+function insertOrderIntent({ executionId, pair, side, amountIDR = null, amountCoin = null }) {
+  const db = getDb();
+  if (!db) return null;
+  const id = _genId();
+  try {
+    db.prepare(`
+      INSERT INTO order_intents (id, execution_id, pair, side, amount_idr, amount_coin, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'PENDING', datetime('now'))
+    `).run(id, executionId, pair, side, amountIDR, amountCoin);
+    return id;
+  } catch (err) {
+    logger.error(`[db] insertOrderIntent gagal: ${err.message}`);
+    return null;
+  }
+}
+
+/**
+ * Update status intent setelah API call selesai (sukses, error, atau timeout).
+ */
+function updateOrderIntent(id, { status, exchangeOrderId = null, errorMessage = null }) {
+  if (!id) return;
+  const db = getDb();
+  if (!db) return;
+  try {
+    db.prepare(`
+      UPDATE order_intents
+      SET status = ?, exchange_order_id = ?, error_message = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(status, exchangeOrderId, errorMessage, id);
+  } catch (err) {
+    logger.error(`[db] updateOrderIntent gagal: ${err.message}`);
+  }
+}
+
+/**
+ * Ambil semua intent yang perlu direconcile saat startup.
+ * PENDING > 2 menit: crash sebelum API call selesai — perlu dicek ke exchange.
+ * UNKNOWN: timeout/network error — order mungkin ada di exchange.
+ */
+function getPendingOrderIntents() {
+  const db = getDb();
+  if (!db) return [];
+  try {
+    return db.prepare(`
+      SELECT * FROM order_intents
+      WHERE status IN ('PENDING', 'UNKNOWN')
+        AND created_at < datetime('now', '-2 minutes')
+      ORDER BY created_at ASC
+    `).all();
+  } catch (err) {
+    logger.error(`[db] getPendingOrderIntents gagal: ${err.message}`);
+    return [];
+  }
+}
+
 module.exports = {
   getDb,
   insertTrade,
@@ -477,4 +570,7 @@ module.exports = {
   migrateFromJSON,
   getTradeCount,
   getIndicatorAnalytics,
+  insertOrderIntent,
+  updateOrderIntent,
+  getPendingOrderIntents,
 };
