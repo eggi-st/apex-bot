@@ -1,6 +1,6 @@
 # APEX | Technical Architecture & System Design
 
-**Version:** 0.3.2
+**Version:** 0.3.3
 **Last updated:** 2026-05-19
 
 ---
@@ -198,12 +198,27 @@ Per cycle:
   6. SCREENER: log verdict ke screener_decisions (approve/veto/error) dengan cycle_id, candidate, all_candidates JSON
 ```
 
-**Fallback chain LLM:**
+**Provider resolution LLM (agent.js `callLLM`):**
 ```
-OpenRouter (primary model from config)
-  → free fallback: mistralai/mistral-7b-instruct:free
-  → LM Studio local (if configured)
+Path A — ada LLM_API_KEY + LLM_BASE_URL (SumoPod/custom OpenAI-compatible):
+  Primary: custom provider
+    → down setelah 3× gagal (5xx/timeout) → auto-swap ke OpenRouter backup
+    → retry primary setiap 30 menit; kalau berhasil → swap kembali + Telegram alert
+  Backup: OpenRouter (fallback_model dari config)
+
+Path B — hanya OPENROUTER_API_KEY:
+  OpenRouter langsung (model dari config)
+    → kalau error → fallback ke fallbackModel via OpenRouter
+
+Path C — hanya LM_STUDIO_BASE_URL:
+  LM Studio lokal
 ```
+
+**Health tracker** (`_health` object di `agent.js`):
+- `consecutiveFailures` — counter reset saat primary berhasil
+- `FAILURE_THRESHOLD = 3` — swap terjadi setelah 3× 5xx/timeout berturut
+- `RETRY_INTERVAL_MS = 30 menit` — retry primary setelah window habis
+- `GET /api/llm-status` — expose status tanpa API key untuk Web UI
 
 ---
 
@@ -671,7 +686,17 @@ notifyMarketHealthChange: true,          // Telegram alert pause start/end (cool
 # ─── Wajib ───────────────────────────────────────────────────────
 INDODAX_API_KEY=your_api_key
 INDODAX_API_SECRET=your_api_secret
+
+# ─── LLM Provider ────────────────────────────────────────────────
+# Pilihan 1: SumoPod / custom OpenAI-compatible (PRIORITAS jika diset)
+LLM_API_KEY=sk-your-key          # aktifkan path custom provider
+LLM_BASE_URL=https://ai.sumopod.com/v1
+
+# Pilihan 2: OpenRouter (primary jika LLM_API_KEY tidak diset; backup jika diset)
 OPENROUTER_API_KEY=your_openrouter_key
+
+# Pilihan 3: LM Studio lokal (fallback terakhir)
+LM_STUDIO_BASE_URL=http://localhost:1234/v1
 
 # ─── Web UI ──────────────────────────────────────────────────────
 PORT=3000              # default 3000
@@ -686,7 +711,6 @@ BOT_SCHEDULER=false             # true = aktifkan scheduler di server.js
 # ─── Opsional ────────────────────────────────────────────────────
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_CHAT_ID=
-LM_STUDIO_BASE_URL=             # untuk LLM lokal alternatif
 DEBUG=                          # set ke "1" untuk stack trace
 ```
 

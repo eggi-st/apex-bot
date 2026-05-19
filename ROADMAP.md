@@ -1,10 +1,38 @@
 # APEX Bot | Roadmap & Backlog
 
 **Last updated:** 2026-05-19
-**Current version:** 0.3.2
+**Current version:** 0.3.3
 
 Dokumen ini melacak fitur/sprint yang sudah selesai dan yang masih pending.
 Untuk arsitektur teknis aktual, lihat [ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
+## ✅ Sudah Selesai (v0.3.3) — LLM Dual-Provider, Web UI Config, & Bug Fixes
+
+### LLM Dual-Provider Health Tracker
+- Primary provider: SumoPod (OpenAI-compatible, `LLM_API_KEY` + `LLM_BASE_URL`) — diaktifkan jika kedua env var diset
+- Backup provider: OpenRouter — otomatis dipakai bila primary down atau tidak dikonfigurasi
+- Auto-swap setelah 3× kegagalan berturut (5xx/timeout); 429 rate limit tidak dihitung sebagai provider down
+- Retry window 30 menit: setelah 30 menit, primary dicoba ulang sekali; jika berhasil, swap kembali ke primary
+- Telegram alert saat primary down (pertama kali) dan saat kembali normal
+- `getLLMStatus()` expose health state tanpa API key → `GET /api/llm-status`
+- **Web UI**: section "LLM Provider Status" (read-only) — tampilkan primary type, base URL, status normal/down/retry countdown, dan backup status. API key tidak ditampilkan di UI.
+- Wire `setAgentNotifier` ke CLI mode (`index.js`) — alert LLM down bekerja di semua mode (bukan hanya web+bot)
+
+### Web UI Config — Field Baru
+- **Exit Strategy Mode** — `exitStrategyMode` (global / per_category) + `strategyProfiles` editor visual (4 kartu: large_cap, mid_cap, small_cap, memecoin)
+- **Seleksi Pair** — `maxDailyPriceDrop`
+- **Jadwal Otomatis** — `notifyMarketHealthChange`, `enableFundingRate`
+- **Modal & Risiko** — `maxPortfolioExposurePct`, `equityBasedSizing`, `riskPerTradePct`
+- Spinner angka di semua input config di-hidden (`-webkit-appearance: none`)
+- Judul sub-seksi lebih kontras dan mudah dibaca
+
+### Notification
+- MAX_HOLD Telegram alert kini dinamis: tampilkan durasi aktual posisi + batas per-kategori (bukan teks statis)
+
+### Validasi API
+- `POST /api/config` untuk `strategyProfiles`: validasi lengkap semua field — numeric (14 field), boolean (`atrDynamicSlTp`, `partialTpEnabled`), array (`tpLadder`, `roiTable`)
 
 ---
 

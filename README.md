@@ -1,12 +1,13 @@
 # APEX Bot — Autonomous AI Trading Bot for Indodax
 
-Bot trading otomatis berbasis AI untuk exchange Indodax (IDR). Menggunakan LLM via OpenRouter untuk keputusan entry/exit, sistem pembelajaran adaptif dari histori trade, dan circuit breaker berlapis untuk perlindungan modal.
+Bot trading otomatis berbasis AI untuk exchange Indodax (IDR). Menggunakan LLM (SumoPod / OpenRouter / LM Studio lokal) untuk keputusan entry/exit, sistem pembelajaran adaptif dari histori trade, dan circuit breaker berlapis untuk perlindungan modal.
 
 ---
 
 ## Fitur Utama
 
 - **AI Agent (Screener & Manager)** — LLM menjalankan agentic loop untuk screening kandidat entry dan monitoring exit posisi aktif
+- **Dual-Provider LLM** — SumoPod (primary) + OpenRouter (backup); auto-swap setelah 3× gagal, retry setiap 30 menit, Telegram alert saat down/recovery
 - **Market Health Scoring** — Skor 0–100 dari 4 komponen pasar; otomatis pause entry saat pasar buruk
 - **Adaptive Learning** — Bobot 13 sinyal teknikal dievaluasi ulang setiap trade (Darwinian weighting)
 - **Exit Management Real-time** — Trailing TP, breakeven, TP ladder N-tier, max hold duration via price stream
@@ -79,7 +80,10 @@ Bobot masing-masing sinyal berkisar 0.3–2.5 dan diupdate otomatis berdasarkan 
 
 - Node.js 18+
 - Akun Indodax dengan API Key (permission: View + Trade, **jangan aktifkan Withdraw**)
-- API Key OpenRouter (untuk LLM) — https://openrouter.ai
+- LLM Provider — pilih salah satu atau kombinasi:
+  - **SumoPod** (direkomendasikan sebagai primary) — https://ai.sumopod.com
+  - **OpenRouter** (primary atau backup) — https://openrouter.ai
+  - **LM Studio** (lokal, tidak butuh internet)
 - (Opsional) Telegram Bot Token
 
 ### Setup
@@ -112,7 +116,9 @@ npm run web:bot:dry
 |---|---|---|
 | `INDODAX_API_KEY` | Ya | API key dari akun Indodax |
 | `INDODAX_API_SECRET` | Ya | API secret dari akun Indodax |
-| `OPENROUTER_API_KEY` | Ya | API key untuk LLM agent |
+| `LLM_API_KEY` | Tidak* | API key SumoPod / custom OpenAI-compatible (primary LLM) |
+| `LLM_BASE_URL` | Tidak* | Base URL provider custom (contoh: `https://ai.sumopod.com/v1`) |
+| `OPENROUTER_API_KEY` | Tidak* | API key OpenRouter — primary jika `LLM_API_KEY` tidak diset, backup jika diset |
 | `TELEGRAM_BOT_TOKEN` | Tidak | Token bot Telegram (dari @BotFather) |
 | `TELEGRAM_CHAT_ID` | Tidak | Chat ID untuk notifikasi |
 | `DRY_RUN` | Tidak | `true` = simulasi, `false` = live (default: `true`) |
@@ -122,6 +128,8 @@ npm run web:bot:dry
 | `PORT` | Tidak | Port dashboard (default: `3000`) |
 | `BOT_SCHEDULER` | Tidak | `true` = jalankan bot bersama web server |
 | `LOG_LEVEL` | Tidak | Level log: `debug`/`info`/`warn`/`error` |
+
+> \* Minimal salah satu LLM provider harus dikonfigurasi (`LLM_API_KEY`+`LLM_BASE_URL` atau `OPENROUTER_API_KEY`).
 
 ### `user-config.json` — Parameter Utama
 
