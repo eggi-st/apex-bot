@@ -642,7 +642,7 @@ async function loadScreenerDecisions() {
       <tbody>
         ${rows.map(r => `
           <tr class="border-b border-gray-900 hover:bg-gray-900">
-            <td class="py-1 pr-2 text-gray-500">${new Date(r.timestamp).toLocaleString('id-ID', {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</td>
+            <td class="py-1 pr-2 text-gray-500">${(() => { const d = new Date(r.timestamp); const dd = String(d.getDate()).padStart(2,'0'); const mm = String(d.getMonth()+1).padStart(2,'0'); const hh = String(d.getHours()).padStart(2,'0'); const mi = String(d.getMinutes()).padStart(2,'0'); return `${dd}/${mm}, ${hh}:${mi}`; })()}</td>
             <td class="py-1 pr-2 text-gray-300">${escHtml(r.candidate_pair || '—')}</td>
             <td class="py-1 pr-2 text-center text-gray-400">${r.candidate_score != null ? r.candidate_score : '—'}</td>
             <td class="py-1 pr-2 text-center">${verdictBadge(r.verdict)}</td>
