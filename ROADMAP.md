@@ -1,10 +1,46 @@
 # APEX Bot | Roadmap & Backlog
 
 **Last updated:** 2026-05-19
-**Current version:** 0.3.1
+**Current version:** 0.3.2
 
 Dokumen ini melacak fitur/sprint yang sudah selesai dan yang masih pending.
 Untuk arsitektur teknis aktual, lihat [ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
+## ✅ Sudah Selesai (v0.3.2) — Screener Audit & Order Integrity
+
+### Order Reconciliation
+- Write-ahead intent log untuk BUY dan SELL order: intent tersimpan ke SQLite sebelum API call ke exchange
+- Reconciliation matching saat order selesai: intent vs actual fill, detect partial fill
+- `MANUAL_REVIEW` status untuk intent yang gagal match → bot auto-pause sampai resolved
+- `/clearpending` Telegram command untuk resolve MANUAL_REVIEW intents secara manual
+- `POST /api/intents/clear-pending` REST endpoint (sama dengan Telegram command)
+
+### Execution Accuracy
+- `partialClosePosition` pakai actual fill dari exchange (`receive_idr`), bukan fraction dari intent — fix P&L realized yang sebelumnya ~2× terlalu besar
+- Alert Telegram saat under-fill >5% di partial sell
+
+### Crash Resilience
+- `uncaughtException` + `unhandledRejection` kirim Telegram alert sebelum exit — bot crash tidak lagi silent
+
+### Screener Instrumentation
+- `screener_decisions` tabel SQLite: capture LLM veto/approve/error per screener cycle
+  - Fields: `cycle_id`, `candidate_pair`, `candidate_score`, `verdict`, `llm_call_count`, `all_candidates`, `prompt_hash`, `template_version`
+- Prompt versioning dual-track:
+  - `promptHash` — SHA256 8-char dari full rendered system prompt (termasuk dynamic context)
+  - `PROMPT_VERSION` / `templateVersion` — semantic string (mulai `1.0.0`) untuk grep git history perubahan template
+
+### Learning System Fixes
+- Fractional Kelly dampener tiered untuk position sizing berbasis sample size:
+  - n<30: ×0.10 | n 30–99: ×0.25 | n 100–299: ×0.40 | n≥300: ×0.50
+  - Mencegah `PENUH` (max deployment) dari win rate 2–3 trade yang belum bisa dibedakan dari luck
+- Signal weight per-sinyal minimum dinaikkan dari n≥3 ke n≥10 (align dengan global guard)
+- `noEntryHoursWIB` pakai rolling 90-hari (bukan all-time): jam yang pernah di-block tidak akan terkunci permanen karena WR tidak bisa update
+
+### Diagnostic Scripts
+- `scripts/check_decisions.js` — query screener_decisions, order_intents, dan trades untuk status check cepat
+- `scripts/check_soak.js` — summary status soak: intent 48h, trades tertutup, posisi aktif
 
 ---
 

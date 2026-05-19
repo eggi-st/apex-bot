@@ -1,6 +1,6 @@
 # APEX | Technical Architecture & System Design
 
-**Version:** 0.3.1
+**Version:** 0.3.2
 **Last updated:** 2026-05-19
 
 ---
@@ -187,12 +187,15 @@ apex-bot/
 ```
 Per cycle:
   1. Build system prompt (state + lessons + config + indicators)
+     → promptHash = SHA256 8-char dari rendered prompt (per-call uniqueness)
+     → templateVersion = PROMPT_VERSION semantic string (bump manual saat template berubah)
   2. Send to LLM with tool definitions
   3. LLM response:
      a. Tool call → executor.js → result → back to step 2
      b. Text only → loop ends
   4. Max 15 iterations
   5. Log all decisions to decision-log.js
+  6. SCREENER: log verdict ke screener_decisions (approve/veto/error) dengan cycle_id, candidate, all_candidates JSON
 ```
 
 **Fallback chain LLM:**
@@ -497,7 +500,7 @@ Trade selesai (full close atau partial close)
 
 ### 5.2 Darwinian Signal Weighting (13 signals)
 
-Setiap sinyal yang aktif saat entry di-track di `signalHistory`. Setelah cukup data (≥3 sample per sinyal):
+Setiap sinyal yang aktif saat entry di-track di `signalHistory`. Setelah cukup data (≥10 sample per sinyal):
 
 ```
 winRate = wins / total
@@ -542,7 +545,8 @@ Setiap 5 trade:
 
 Setiap 10 trade:
 
-**Hourly win rate:**
+**Hourly win rate (rolling 90-hari):**
+- Hanya trade dalam 90 hari terakhir yang dihitung — mencegah permanent block karena jam yang pernah buruk tidak dapat update WR baru
 - Jam dengan ≥10 trade & winRate < 30% → masuk `noEntryHoursWIB`
 - Jam yang win rate sudah pulih ≥ 40% → keluar dari `noEntryHoursWIB`
 
@@ -721,28 +725,32 @@ App start (server.js / index.js)
 ### Data flow saat buy:
 ```
 1. SCREENER agent → place_buy_order
-2. executor.js → safety gates → exchange.placeBuyOrder
-3. exchange.js → Indodax POST /tapi (trade)
-4. Parse fill → entryPrice + amountCoin (from receive_coin)
-5. Fetch indicators → snapshot
-6. state.addPosition() → state.json
-7. lessons.recordSignalsAtEntry(signals)
-8. WebSocket broadcast → dashboard
-9. Telegram notify
+2. executor.js → safety gates
+3. Write-ahead BUY intent → SQLite order_intents (status: PENDING)
+4. exchange.placeBuyOrder → Indodax POST /tapi (trade)
+5. Parse fill → entryPrice + amountCoin (from receive_coin)
+6. Reconcile intent vs fill → update intent status (FILLED / MANUAL_REVIEW)
+7. Fetch indicators → snapshot
+8. state.addPosition() → state.json
+9. lessons.recordSignalsAtEntry(signals)
+10. WebSocket broadcast → dashboard
+11. Telegram notify
 ```
 
 ### Data flow saat sell:
 ```
 1. Trigger: deterministic exit OR MANAGER agent decision
 2. (kalau market sell) slippage guard → switch ke limit cross-spread
-3. exchange.placeSellOrder → fillPrice
-4. state.closePosition() → calcFeeAdjustedPnl → pnlIDR + pnlPercent
-5. lessons.recordTradeOutcome() → SQLite + lessons.json
-6. state.recordDailyLoss(pnlIDR)
-7. Resolve signal weights (Darwinian)
-8. evolveThresholds() jika trade ke-5/10/15/...
-9. recordEquityPeak(total_equity_baru)
-10. WebSocket broadcast + Telegram notify
+3. Write-ahead SELL intent → SQLite order_intents (status: PENDING)
+4. exchange.placeSellOrder → fillPrice (actual fill dari receive_idr)
+5. Reconcile intent vs fill → update intent status (FILLED / MANUAL_REVIEW)
+6. state.closePosition() → calcFeeAdjustedPnl → pnlIDR + pnlPercent
+7. lessons.recordTradeOutcome() → SQLite + lessons.json
+8. state.recordDailyLoss(pnlIDR)
+9. Resolve signal weights (Darwinian)
+10. evolveThresholds() jika trade ke-5/10/15/...
+11. recordEquityPeak(total_equity_baru)
+12. WebSocket broadcast + Telegram notify
 ```
 
 ---

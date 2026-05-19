@@ -296,6 +296,7 @@ apex run                 # REPL interaktif
 | `/squeeze` | Scan BB Squeeze breakout |
 | `/stop <PAIR>` | Jual satu posisi (misal: `/stop BTC/IDR`) |
 | `/stopall` | Jual semua posisi (emergency) |
+| `/clearpending` | Resolve intent MANUAL_REVIEW yang tertahan (order reconciliation) |
 | `/profile <nama>` | Ganti profil: `balanced`/`stabil`/`agresif`/`dryrun` |
 | `/setcfg <key> <nilai>` | Ubah config runtime tanpa restart. Contoh: `/setcfg maxPortfolioExposurePct 0.6` |
 | (teks bebas) | Kirim ke AI agent (GENERAL mode) |
