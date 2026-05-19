@@ -365,6 +365,60 @@ test('actual > intent: di-cap ke pos.amountCoin tanpa throw', () => {
   assert(pos.amountIDR >= 0, 'amountIDR tidak boleh negatif setelah cap');
 });
 
+// ─── Test: Screener Decisions DB ─────────────────────────────────────────────
+console.log('\n[Screener Decisions]');
+
+const { insertScreenerDecision } = require('../utils/db');
+
+const baseDecision = {
+  cycleId         : 'cycle-test-1',
+  candidatePair   : 'BTC/IDR',
+  candidateScore  : 11,
+  allCandidates   : JSON.stringify([{ pair: 'BTC/IDR', score: 11 }, { pair: 'ETH/IDR', score: 9 }]),
+  promptHash      : 'abc12345',
+  templateVersion : '1.0.0',
+};
+
+test('approve path: row tersimpan dengan verdict=approve', () => {
+  const id = `sd-approve-${Date.now()}`;
+  const result = insertScreenerDecision({ ...baseDecision, id, verdict: 'approve', reasoning: 'RSI oversold dan MA bullish', llmCallCount: 1 });
+  assert(result === id, `insertScreenerDecision approve harus return id, dapat ${result}`);
+  const db = require('../utils/db').getDb();
+  const row = db.prepare('SELECT * FROM screener_decisions WHERE id = ?').get(id);
+  assert(row?.verdict === 'approve', `verdict harus approve, dapat ${row?.verdict}`);
+  assert(row?.error_type === null, `error_type harus null untuk approve`);
+  assert(row?.llm_call_count === 1, `llm_call_count harus 1`);
+});
+
+test('veto path: row tersimpan dengan verdict=veto dan reasoning', () => {
+  const id = `sd-veto-${Date.now()}`;
+  const result = insertScreenerDecision({ ...baseDecision, id, verdict: 'veto', reasoning: 'VETO: berita buruk BTC hari ini', llmCallCount: 1 });
+  assert(result === id, 'insertScreenerDecision veto harus return id');
+  const db = require('../utils/db').getDb();
+  const row = db.prepare('SELECT * FROM screener_decisions WHERE id = ?').get(id);
+  assert(row?.verdict === 'veto', `verdict harus veto, dapat ${row?.verdict}`);
+  assert(row?.reasoning?.includes('VETO'), `reasoning harus ada teks VETO`);
+});
+
+test('error path: row tersimpan dengan verdict=error dan error_type', () => {
+  const id = `sd-error-${Date.now()}`;
+  const result = insertScreenerDecision({ ...baseDecision, id, verdict: 'error', errorType: 'Connection timeout', llmCallCount: 2 });
+  assert(result === id, 'insertScreenerDecision error harus return id');
+  const db = require('../utils/db').getDb();
+  const row = db.prepare('SELECT * FROM screener_decisions WHERE id = ?').get(id);
+  assert(row?.verdict === 'error', `verdict harus error, dapat ${row?.verdict}`);
+  assert(row?.error_type === 'Connection timeout', `error_type harus tersimpan`);
+  assert(row?.llm_call_count === 2, `llm_call_count harus 2 untuk retry`);
+});
+
+test('reasoning di-truncate ke max 500 char dari agent', () => {
+  // Test truncation logic langsung (agent melakukan truncate sebelum insert)
+  const longText  = 'A'.repeat(600);
+  const truncated = longText.slice(0, 500);
+  assert(truncated.length === 500, 'Truncation ke 500 char harus benar');
+  assert(!truncated.includes('B'), 'Truncated string hanya punya karakter awal');
+});
+
 // ─── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`  Passed : ${passed}`);

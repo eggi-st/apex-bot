@@ -3,6 +3,7 @@ const { getConfig, llmConfig } = require('./config');
 const { getToolsForRole } = require('./tools/definitions');
 const { executeTool } = require('./tools/executor');
 const { buildSystemPrompt, PROMPT_VERSION } = require('./prompt');
+const { insertScreenerDecision } = require('./utils/db');
 const { sleep } = require('./utils/retry');
 const logger = require('./utils/logger');
 
@@ -306,10 +307,36 @@ TUGASMU (pilih salah satu):
    - reasoning: jelaskan sinyal yang terlihat (min 20 karakter)
    JANGAN isi stop_loss_percent atau take_profit_percent.`;
 
-  const systemPrompt = buildSystemPrompt('SCREENER', extraContext);
-  const tools        = getToolsForRole('SCREENER').filter((t) => t.name === 'place_buy_order');
-  const messages     = [{ role: 'user', content: vetoPrompt }];
-  const sessionLocks = new Set();
+  const systemPrompt   = buildSystemPrompt('SCREENER', extraContext);
+  const tools          = getToolsForRole('SCREENER').filter((t) => t.name === 'place_buy_order');
+  const messages       = [{ role: 'user', content: vetoPrompt }];
+  const sessionLocks   = new Set();
+
+  const crypto         = require('crypto');
+  const promptHash     = crypto.createHash('sha256').update(systemPrompt).digest('hex').slice(0, 8);
+  const cycleId        = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  const allCandidatesJ = JSON.stringify(qualified.map((q) => ({ pair: q.pair, score: q.entryScore.total })));
+
+  function _logDecision({ verdict, reasoning = null, errorType = null, callCount = 1 }) {
+    const rowId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    try {
+      insertScreenerDecision({
+        id              : rowId,
+        cycleId,
+        candidatePair   : best.pair,
+        candidateScore  : best.entryScore.total,
+        allCandidates   : allCandidatesJ,
+        verdict,
+        reasoning       : reasoning ? String(reasoning).slice(0, 500) : null,
+        errorType       : errorType  ? String(errorType).slice(0, 200) : null,
+        llmCallCount    : callCount,
+        promptHash,
+        templateVersion : PROMPT_VERSION,
+      });
+    } catch (e) {
+      logger.warn(`[agent] screener_decision log gagal: ${e.message}`);
+    }
+  }
 
   logger.info(`[screener] Langkah 4: LLM veto check | ${best.pair} (score ${best.entryScore.total}/${best.entryScore.max})`);
 
@@ -321,7 +348,10 @@ TUGASMU (pilih salah satu):
       logger.error(`[screener] LLM error iterasi ${iteration}: ${err.message}`);
       // BUG-07: transient LLM error di iterasi 1 langsung abort — tidak retry iterasi 2.
       // Sekarang: log + sleep di iterasi 1, abort hanya jika iterasi terakhir juga gagal.
-      if (iteration >= 2) return `SCREENER gagal: ${err.message}`;
+      if (iteration >= 2) {
+        _logDecision({ verdict: 'error', errorType: err.message, callCount: iteration });
+        return `SCREENER gagal: ${err.message}`;
+      }
       await sleep(2000);
       continue;
     }
@@ -338,6 +368,7 @@ TUGASMU (pilih salah satu):
     if (!toolBlocks.length) {
       const finalText = textBlocks.filter((b) => b.text).map((b) => b.text.trim()).join('\n').trim();
       logger.info(`[screener] VETO / skip: ${finalText.length > 200 ? finalText.slice(0, 200) + '…' : finalText}`);
+      _logDecision({ verdict: 'veto', reasoning: finalText, callCount: iteration });
       return finalText;
     }
 
@@ -354,9 +385,8 @@ TUGASMU (pilih salah satu):
         if (pair) sessionLocks.add(`buy_${pair}`);
       }
       if (tool.name === 'place_buy_order') {
-        const crypto = require('crypto');
-        const promptHash = crypto.createHash('sha256').update(systemPrompt).digest('hex').slice(0, 8);
         tool.input = { ...tool.input, _promptHash: promptHash, _templateVersion: PROMPT_VERSION };
+        _logDecision({ verdict: 'approve', reasoning: tool.input.reasoning, callCount: iteration });
       }
       const inputStr = JSON.stringify(tool.input || {});
       logger.info(`[screener] Tool: ${tool.name}(${inputStr.length > 80 ? inputStr.slice(0, 80) + '…' : inputStr})`);

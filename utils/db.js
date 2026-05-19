@@ -135,6 +135,28 @@ function _migrate(db) {
 
     CREATE INDEX IF NOT EXISTS idx_order_intents_status     ON order_intents(status);
     CREATE INDEX IF NOT EXISTS idx_order_intents_created_at ON order_intents(created_at DESC);
+
+    -- Screener decision log: capture LLM verdict per screener cycle.
+    -- Tujuan: hitung veto rate, analisis pair #1 miss, debug prompt regressions.
+    -- id = per LLM call, cycle_id = per screener cycle (1:1 saat ini, 1:N jika multi-pair LLM nanti).
+    CREATE TABLE IF NOT EXISTS screener_decisions (
+      id               TEXT PRIMARY KEY,
+      cycle_id         TEXT NOT NULL,
+      timestamp        TEXT NOT NULL,
+      candidate_pair   TEXT NOT NULL,
+      candidate_score  INTEGER,
+      all_candidates   TEXT,              -- JSON [{pair, score}] semua pair yang lolos rule engine
+      verdict          TEXT NOT NULL,     -- 'approve' | 'veto' | 'error'
+      reasoning        TEXT,             -- LLM text, max 500 char
+      error_type       TEXT,             -- isi jika verdict='error'
+      llm_call_count   INTEGER NOT NULL DEFAULT 1,
+      prompt_hash      TEXT,
+      template_version TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_sd_timestamp ON screener_decisions(timestamp);
+    CREATE INDEX IF NOT EXISTS idx_sd_verdict    ON screener_decisions(verdict);
+    CREATE INDEX IF NOT EXISTS idx_sd_pair       ON screener_decisions(candidate_pair);
   `);
 }
 
@@ -493,6 +515,30 @@ function getIndicatorAnalytics() {
   }
 }
 
+// ─── Screener Decisions ───────────────────────────────────────────────────────
+
+function insertScreenerDecision({ id, cycleId, candidatePair, candidateScore, allCandidates, verdict, reasoning, errorType, llmCallCount, promptHash, templateVersion }) {
+  const db = getDb();
+  if (!db) return null;
+  try {
+    db.prepare(`
+      INSERT INTO screener_decisions
+        (id, cycle_id, timestamp, candidate_pair, candidate_score, all_candidates,
+         verdict, reasoning, error_type, llm_call_count, prompt_hash, template_version)
+      VALUES
+        (?, ?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id, cycleId, candidatePair, candidateScore ?? null, allCandidates ?? null,
+      verdict, reasoning ?? null, errorType ?? null,
+      llmCallCount ?? 1, promptHash ?? null, templateVersion ?? null,
+    );
+    return id;
+  } catch (err) {
+    logger.error(`[db] insertScreenerDecision gagal: ${err.message}`);
+    return null;
+  }
+}
+
 // ─── Order Intents ────────────────────────────────────────────────────────────
 
 function _genId() {
@@ -579,6 +625,7 @@ function getManualReviewIntents() {
 
 module.exports = {
   getDb,
+  insertScreenerDecision,
   insertTrade,
   getTrades,
   getTradesCount,
