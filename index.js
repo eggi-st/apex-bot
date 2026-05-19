@@ -11,6 +11,9 @@ const { printBanner, C }            = require('./utils/banner');
 const priceStream                   = require('./utils/priceStream');
 const logger                        = require('./utils/logger');
 
+// Module-level notify ref — diisi setelah Telegram init, dipakai oleh crash handlers
+let _fatalNotify = null;
+
 // State | di-mutasi dari Telegram pause/resume
 const appState = {
   paused         : false,
@@ -73,6 +76,7 @@ async function start() {
     const { notify } = await initTelegram();
     setTelegramNotify(notify);
     notifyFn = notify;
+    _fatalNotify = notify; // wire ke crash handler
     logger.info('[telegram] Telegram interface aktif');
   } catch (err) {
     logger.warn(`[telegram] Tidak aktif: ${err.message}`);
@@ -112,8 +116,31 @@ function _gracefulShutdown(signal) {
 process.on('SIGINT',  () => _gracefulShutdown('SIGINT'));
 process.on('SIGTERM', () => _gracefulShutdown('SIGTERM')); // BUG-4: PM2/Docker kirim SIGTERM
 
-process.on('uncaughtException',  (err) => { logger.error(`[apex] Uncaught exception: ${err.message}`); });
-process.on('unhandledRejection', (err) => { logger.error(`[apex] Unhandled rejection: ${err?.message || err}`); });
+function _crashAlert(label, err) {
+  const text = err instanceof Error ? err.message : String(err);
+  const stack = err instanceof Error ? (err.stack || '').slice(0, 400) : '';
+  logger.error(`[apex] ${label}: ${text}\n${stack}`);
+  const notify = _fatalNotify;
+  if (!notify) return Promise.resolve();
+  return Promise.race([
+    notify(`🚨 *BOT CRASH [${label}]*\n${text}\n\`${stack}\``).catch(() => {}),
+    new Promise((r) => setTimeout(r, 5000)), // 5s timeout agar tidak block exit
+  ]);
+}
+
+process.on('uncaughtException', (err) => {
+  _crashAlert('uncaughtException', err).finally(() => {
+    appState.scheduler?.stop();
+    process.exit(1);
+  });
+});
+
+process.on('unhandledRejection', (reason) => {
+  _crashAlert('unhandledRejection', reason).finally(() => {
+    appState.scheduler?.stop();
+    process.exit(1);
+  });
+});
 
 module.exports = { appState, start };
 

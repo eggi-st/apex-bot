@@ -718,5 +718,30 @@ function _gracefulShutdown(signal) {
 process.on('SIGINT',  () => _gracefulShutdown('SIGINT'));
 process.on('SIGTERM', () => _gracefulShutdown('SIGTERM')); // BUG-4: PM2/Docker kirim SIGTERM
 
-process.on('uncaughtException', (err) => logger.error(`[server] Uncaught: ${err.message}`));
-process.on('unhandledRejection', (err) => logger.error(`[server] Unhandled: ${err?.message || err}`));
+function _crashAlert(label, err) {
+  const text = err instanceof Error ? err.message : String(err);
+  const stack = err instanceof Error ? (err.stack || '').slice(0, 400) : '';
+  logger.error(`[server] ${label}: ${text}\n${stack}`);
+  const notify = _telegramNotify;
+  if (!notify) return Promise.resolve();
+  return Promise.race([
+    notify(`🚨 *BOT CRASH [${label}]*\n${text}\n\`${stack}\``).catch(() => {}),
+    new Promise((r) => setTimeout(r, 5000)),
+  ]);
+}
+
+process.on('uncaughtException', (err) => {
+  _crashAlert('uncaughtException', err).finally(() => {
+    appState.scheduler?.stop();
+    server.close();
+    process.exit(1);
+  });
+});
+
+process.on('unhandledRejection', (reason) => {
+  _crashAlert('unhandledRejection', reason).finally(() => {
+    appState.scheduler?.stop();
+    server.close();
+    process.exit(1);
+  });
+});
