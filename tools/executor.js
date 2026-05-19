@@ -957,6 +957,21 @@ async function executeTool(name, args, role) {
       // Actual fill dari exchange (spend_coin untuk sell, via parseTradeResult).
       // Dry-run returns coinToSell sebagai amountCoin — fallback-nya identik dengan intent.
       const actualCoinSold = (partialOrder.amountCoin > 0) ? partialOrder.amountCoin : coinToSell;
+      const actualRatio    = actualCoinSold / coinToSell;
+
+      // Alert untuk under-fill signifikan (>5% di bawah intent). Over-fill sudah di-cap
+      // dan di-warn di state layer — tidak perlu alert kedua untuk kasus yang sama.
+      if (actualRatio < 0.95) {
+        logger.warn(
+          `[executor] PARTIAL_FILL ${args.pair}: actual=${actualCoinSold.toFixed(8)} intent=${coinToSell.toFixed(8)} ratio=${(actualRatio * 100).toFixed(1)}%`
+        );
+        telegramNotify?.(
+          `⚠️ *PARTIAL FILL* *${args.pair}*\n` +
+          `Intent: ${coinToSell.toFixed(8)} coin\n` +
+          `Actual: ${actualCoinSold.toFixed(8)} coin (${(actualRatio * 100).toFixed(1)}%)\n` +
+          `State diupdate dengan actual fill — cek posisi jika perlu intervensi.`
+        );
+      }
 
       // soldIDR dihitung setelah order selesai tapi sebelum partialClosePosition —
       // partialClosePosition mutate pos.amountIDR in-place, jadi harus computed dulu.
