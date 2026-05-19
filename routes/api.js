@@ -289,6 +289,26 @@ router.post('/config', (req, res) => {
       }
     }
 
+    // Validasi strategyProfiles: object per kategori, nilai field harus angka
+    if (key === 'strategyProfiles') {
+      if (typeof parsed !== 'object' || Array.isArray(parsed) || parsed === null)
+        return res.json({ ok: false, error: 'strategyProfiles harus berupa object' });
+      const numericFields = ['stopLoss', 'takeProfit', 'breakevenTrigger', 'trailingTpTrigger', 'trailingTpRetracement', 'maxHoldDurationHours'];
+      for (const [cat, profile] of Object.entries(parsed)) {
+        if (!profile || typeof profile !== 'object')
+          return res.json({ ok: false, error: `strategyProfiles.${cat} harus berupa object` });
+        for (const [field, val] of Object.entries(profile)) {
+          if (field === 'tpLadder') {
+            if (!Array.isArray(val))
+              return res.json({ ok: false, error: `strategyProfiles.${cat}.tpLadder harus berupa array` });
+            continue;
+          }
+          if (numericFields.includes(field) && (typeof val !== 'number' || !isFinite(val)))
+            return res.json({ ok: false, error: `strategyProfiles.${cat}.${field} harus berupa angka valid` });
+        }
+      }
+    }
+
     // Validasi format tpLadder: array of {roi, fraction}, roi naik, fraction 0–1
     if (key === 'tpLadder') {
       if (!Array.isArray(parsed)) return res.json({ ok: false, error: 'tpLadder harus berupa array' });

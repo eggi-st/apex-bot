@@ -2618,10 +2618,10 @@ async function loadLLMStatus() {
       ? `<span class="llm-fail-badge">${p.consecutiveFailures}× gagal</span>` : '';
     const urlRow = p.baseUrl
       ? `<div class="llm-row"><span class="llm-lbl">Base URL</span><code class="llm-url">${p.baseUrl}</code></div>` : '';
-    const backupDot  = s.backup.configured ? '🟢' : s.backup.type === 'openrouter' && p.type !== 'custom' ? '🟡' : '⚫';
-    const backupText = s.backup.configured            ? 'OpenRouter (aktif sebagai backup)'
-                     : s.backup.type === 'openrouter' ? 'OpenRouter (dipakai sebagai primary)'
-                     :                                  'Tidak dikonfigurasi';
+    const backupDot  = s.backup.configured ? '🟢' : p.type === 'openrouter' ? '🟡' : '⚫';
+    const backupText = s.backup.configured  ? 'OpenRouter (aktif sebagai backup)'
+                     : p.type === 'openrouter' ? 'OpenRouter (dipakai sebagai primary)'
+                     :                           'Tidak dikonfigurasi';
     card.className = 'llm-status-card';
     card.innerHTML = `
       <div class="llm-row"><span class="llm-lbl">Primary</span>

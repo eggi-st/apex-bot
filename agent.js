@@ -815,7 +815,7 @@ function getLLMStatus() {
     },
     backup: {
       configured: useCustom && useOpenRouter,  // backup hanya relevan kalau primary = custom
-      type      : useOpenRouter ? 'openrouter' : 'none',
+      type      : (useCustom && useOpenRouter) ? 'openrouter' : 'none',
     },
   };
 }
