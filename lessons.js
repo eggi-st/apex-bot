@@ -406,7 +406,10 @@ function recalculateWeightsInData(data) {
 
   const weights = {};
   for (const [signal, s] of Object.entries(stats)) {
-    if (s.total < 3) { weights[signal] = 1.0; continue; }
+    // n=10 minimum: di bawah ini, CI terlalu lebar untuk weight bermakna.
+    // Contoh: 2/3 wins → WR 67%, CI 95% = [9%, 99%] — tidak actionable.
+    // n=10 sejajarkan dengan global guard (history.length < 10) untuk konsistensi.
+    if (s.total < 10) { weights[signal] = 1.0; continue; }
     const winRate = s.wins / s.total;
     const raw = 0.3 + winRate * 2.2;
     weights[signal] = parseFloat(clamp(raw, WEIGHT_MIN, WEIGHT_MAX).toFixed(3));
