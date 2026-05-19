@@ -261,7 +261,16 @@ function resolveSignalOutcomeInData(data, positionId, won) {
  */
 function analyzeEntryPatterns(data, { skipConfigWrite = false } = {}) {
   // Kumpulkan trade yang punya indicatorSnapshot (trade baru post-implementasi)
-  const history = (data.tradeHistory || []).filter((t) => t.indicatorSnapshot);
+  // Rolling 90-hari: trades lama tidak influence block/unblock.
+  // Konsisten dengan getPairStatsRecent(30) — time-based, bukan count-based.
+  // Tanpa ini: circular dependency — hour di-block → tidak ada trade baru →
+  // WR tidak update → permanent block.
+  const cutoff90d = Date.now() - 90 * 24 * 60 * 60 * 1000;
+  const history = (data.tradeHistory || []).filter((t) => {
+    if (!t.indicatorSnapshot) return false;
+    const ts = t.closedAt ? new Date(t.closedAt).getTime() : NaN;
+    return !isNaN(ts) && ts >= cutoff90d;
+  });
   if (history.length < 10) return; // tidak cukup data
 
   const changes = [];

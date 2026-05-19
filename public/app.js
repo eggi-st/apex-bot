@@ -1787,7 +1787,7 @@ function renderConfigForm(config, defaults = {}) {
           tip: 'Tolak pair jika market cap di atas nilai ini. Berguna untuk fokus ke coin kecil/menengah. Set 0 untuk menonaktifkan.' },
         { key: 'noEntryHoursWIB',       label: 'Blokir Entry | Jam WIB',   type: 'hours',
           tip: 'Klik jam (WIB, 0–23) untuk memblokir entry pada jam tersebut. Berguna untuk menghindari jam likuiditas rendah dini hari.',
-          adaptive: 'Dikelola otomatis: jam dengan win rate <30% dari ≥3 trade otomatis ditambahkan ke daftar blokir oleh sistem adaptif.' },
+          adaptive: 'Dikelola otomatis: jam dengan win rate <30% dari ≥10 trade (90 hari terakhir) otomatis ditambahkan ke daftar blokir oleh sistem adaptif.' },
       ],
     },
 
