@@ -598,7 +598,7 @@ function startServerRepl() {
         } else {
           const cfg = getConfig();
           const show = ['maxPositions','maxDeploymentIDR','stopLoss','takeProfit','trailingTpTrigger',
-                        'breakevenTrigger','minEntryScore','minVolume24hIDR','model','dailyLossLimitIDR'];
+                        'breakevenTrigger','minEntryScore','minVolume24hIDR','openrouterModel','dailyLossLimitIDR'];
           show.forEach((k) => print(`  ${k.padEnd(28)} ${JSON.stringify(cfg[k])}`));
           print(`\n  ${C.dim}config <key> <value> untuk mengubah${C.reset}`);
         }
