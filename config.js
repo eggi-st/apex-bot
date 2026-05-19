@@ -58,8 +58,9 @@ const defaults = {
   healthCheckIntervalMinutes: 60,
 
   // LLM
-  model: 'anthropic/claude-haiku-4-5-20251001',
-  fallbackModel: 'mistralai/mistral-7b-instruct:free',
+  sumopodModel   : 'gpt-4o-mini',                              // model dikirim ke SumoPod/custom provider
+  openrouterModel: 'google/gemini-2.0-flash-exp:free',         // model dikirim ke OpenRouter (primary atau backup)
+  fallbackModel  : 'mistralai/mistral-7b-instruct:free',       // last resort jika openrouterModel juga gagal
   temperature: 0.3,
   maxTokens: 4096,
   maxIterations: 15,
@@ -454,6 +455,13 @@ function getConfig() {
   }
   const merged        = { ...defaults, ...profileValues, ...userConfig };
   delete merged.activeProfile; // meta-key, bukan setting trading
+
+  // ── Migrasi field lama: model → openrouterModel ───────────────────────────
+  // user-config.json lama mungkin masih punya 'model' (sebelum v0.3.3).
+  // Kalau openrouterModel belum di-set user tapi model ada, pakai model sebagai openrouterModel.
+  if (!userConfig.openrouterModel && userConfig.model) {
+    merged.openrouterModel = userConfig.model;
+  }
 
   // ── Dynamic daily loss limit ──────────────────────────────────────────────
   // Jika dailyLossLimitPct > 0, override dailyLossLimitIDR dengan equity × pct.

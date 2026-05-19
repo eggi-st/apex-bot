@@ -645,24 +645,36 @@ function _onPrimaryFailure(isProviderError) {
 }
 
 // ─── Helper: kirim ke OpenRouter sebagai fallback ────────────────────────────
-async function _callOpenRouterFallback(body, fallbackModel) {
+// Coba OpenRouter dengan urutan: openrouterModel dulu, lalu fallbackModel jika berbeda.
+async function _callOpenRouterFallback(body, openrouterModel, fallbackModel) {
   const fallbackKey = llmConfig.openrouterKey;
   if (!fallbackKey) {
     logger.warn('[agent] Fallback dilewati — OPENROUTER_API_KEY tidak dikonfigurasi');
-    return null;  // caller akan throw original error
+    return null;
   }
-  const url        = 'https://openrouter.ai/api/v1/chat/completions';
-  const headers    = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${fallbackKey}` };
-  const fallbackBody = { ...body, model: fallbackModel };  // jangan mutasi body asli
-  logger.warn(`[agent] Menggunakan OpenRouter backup: ${fallbackModel}`);
+  const url     = 'https://openrouter.ai/api/v1/chat/completions';
+  const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${fallbackKey}` };
+
+  // Tahap 1: coba openrouterModel
   try {
-    const res = await axios.post(url, fallbackBody, { headers, timeout: 60000 });
+    logger.warn(`[agent] Fallback ke OpenRouter: ${openrouterModel}`);
+    const res = await axios.post(url, { ...body, model: openrouterModel }, { headers, timeout: 60000 });
     return parseOpenAIResponse(res.data);
-  } catch (fallbackErr) {
-    const fs = fallbackErr?.response?.status;
-    const fb = JSON.stringify(fallbackErr?.response?.data || {}).slice(0, 300);
-    logger.error(`[agent] OpenRouter backup juga gagal | status: ${fs} | body: ${fb}`);
-    throw fallbackErr;
+  } catch (err1) {
+    const s1 = err1?.response?.status;
+    logger.error(`[agent] OpenRouter (${openrouterModel}) gagal | status: ${s1}`);
+
+    // Tahap 2: coba fallbackModel jika berbeda dari openrouterModel
+    if (!fallbackModel || fallbackModel === openrouterModel) throw err1;
+    try {
+      logger.warn(`[agent] Last resort OpenRouter fallback: ${fallbackModel}`);
+      const res2 = await axios.post(url, { ...body, model: fallbackModel }, { headers, timeout: 60000 });
+      return parseOpenAIResponse(res2.data);
+    } catch (err2) {
+      const s2 = err2?.response?.status;
+      logger.error(`[agent] OpenRouter fallback (${fallbackModel}) juga gagal | status: ${s2}`);
+      throw err2;
+    }
   }
 }
 
@@ -681,58 +693,57 @@ async function callLLM({ systemPrompt, messages, tools, config }) {
     type: 'function',
     function: { name: t.name, description: t.description, parameters: t.input_schema },
   }));
-  const body = {
-    model      : config.model,
+  // Base body tanpa model — diisi per path
+  const baseBody = {
     temperature: config.temperature,
     max_tokens : config.maxTokens,
     messages   : messagesWithSystem,
     ...(mappedTools.length ? { tools: mappedTools, tool_choice: 'auto' } : {}),
   };
 
-  // ── Path A: ada custom provider (SumoPod/dll) ────────────────────────────
+  // ── Path A: SumoPod / custom provider ────────────────────────────────────
   if (useCustom) {
-    const primaryDown = _isPrimaryDown();
+    const primaryDown   = _isPrimaryDown();
+    const sumopodModel  = config.sumopodModel;
+    const orModel       = config.openrouterModel;
+    const fallback      = config.fallbackModel;
 
     if (primaryDown) {
-      // Primary masih down, langsung ke backup tanpa coba
       logger.warn('[agent] Primary LLM masih down — langsung ke OpenRouter backup');
-      const result = await _callOpenRouterFallback(body, config.fallbackModel);
+      const result = await _callOpenRouterFallback(baseBody, orModel, fallback);
       if (result) return result;
       throw new Error('Primary LLM down dan OpenRouter backup tidak tersedia');
     }
 
-    // Coba primary (atau retry setelah 30 menit)
     const primaryUrl     = `${llmConfig.customBaseUrl.replace(/\/+$/, '')}/chat/completions`;
-    const primaryHeaders = {
-      'Content-Type' : 'application/json',
-      'Authorization': `Bearer ${llmConfig.customApiKey}`,
-    };
+    const primaryHeaders = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${llmConfig.customApiKey}` };
+    const primaryBody    = { ...baseBody, model: sumopodModel };
+
     try {
-      const res = await axios.post(primaryUrl, body, { headers: primaryHeaders, timeout: 60000 });
+      const res = await axios.post(primaryUrl, primaryBody, { headers: primaryHeaders, timeout: 60000 });
       _onPrimarySuccess();
       return parseOpenAIResponse(res.data);
     } catch (err) {
       const status  = err?.response?.status;
       const errBody = JSON.stringify(err?.response?.data || {}).slice(0, 300);
-      logger.error(`[agent] Primary LLM error | status: ${status} | model: ${body.model} | ${errBody}`);
+      logger.error(`[agent] Primary LLM error | status: ${status} | model: ${sumopodModel} | ${errBody}`);
 
       if (status && status >= 400 && status < 500 && status !== 429) {
-        // 4xx bukan 429 = masalah config (API key salah, model tidak ada) — jangan swap
-        throw err;
+        throw err; // config error (key salah / model tidak ada) — jangan swap
       }
 
-      const isProviderError = !status || status >= 500;  // 5xx atau network → provider down
+      const isProviderError = !status || status >= 500;
       _onPrimaryFailure(isProviderError);
 
-      if (status === 429) logger.warn('[agent] Primary rate limited (429) — fallback sekali ke OpenRouter');
+      if (status === 429) logger.warn('[agent] Primary rate limited (429) — fallback ke OpenRouter');
 
-      const result = await _callOpenRouterFallback(body, config.fallbackModel);
+      const result = await _callOpenRouterFallback(baseBody, orModel, fallback);
       if (result) return result;
       throw err;
     }
   }
 
-  // ── Path B: tidak ada custom provider — OpenRouter atau LM Studio langsung ─
+  // ── Path B: OpenRouter langsung (atau LM Studio) ──────────────────────────
   const baseUrl = useLmStudio && !useOpenRouter
     ? `${llmConfig.lmStudioUrl}/chat/completions`
     : 'https://openrouter.ai/api/v1/chat/completions';
@@ -742,15 +753,29 @@ async function callLLM({ systemPrompt, messages, tools, config }) {
     ...(apiKey ? { 'Authorization': `Bearer ${apiKey}` } : {}),
   };
 
+  // Coba openrouterModel, gagal → fallbackModel
   try {
-    const res = await axios.post(baseUrl, body, { headers, timeout: 60000 });
+    const res = await axios.post(baseUrl, { ...baseBody, model: config.openrouterModel }, { headers, timeout: 60000 });
     return parseOpenAIResponse(res.data);
   } catch (err) {
     const status  = err?.response?.status;
     const errBody = JSON.stringify(err?.response?.data || {}).slice(0, 300);
-    logger.error(`[agent] LLM error | status: ${status} | model: ${body.model} | ${errBody}`);
-    // Jika OpenRouter gagal dan LM Studio ada sebagai alternatif (jarang) — langsung throw
-    throw err;
+    logger.error(`[agent] LLM error | status: ${status} | model: ${config.openrouterModel} | ${errBody}`);
+
+    if (!useOpenRouter) throw err; // LM Studio — tidak ada fallback
+    if (status && status >= 400 && status < 500 && status !== 429) throw err; // config error
+
+    // Coba fallbackModel jika berbeda
+    const fallback = config.fallbackModel;
+    if (!fallback || fallback === config.openrouterModel) throw err;
+    try {
+      logger.warn(`[agent] OpenRouter fallback: ${fallback}`);
+      const res2 = await axios.post(baseUrl, { ...baseBody, model: fallback }, { headers, timeout: 60000 });
+      return parseOpenAIResponse(res2.data);
+    } catch (err2) {
+      logger.error(`[agent] OpenRouter fallback (${fallback}) juga gagal`);
+      throw err2;
+    }
   }
 }
 
@@ -819,5 +844,6 @@ function getLLMStatus() {
     },
   };
 }
+
 
 module.exports = { runAgent, runCommandDirect, setAgentNotifier, getLLMStatus };
