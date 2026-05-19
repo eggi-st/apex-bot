@@ -773,7 +773,9 @@ async function callLLM({ systemPrompt, messages, tools, config }) {
     logger.error(`[agent] LLM error | status: ${status} | model: ${config.openrouterModel} | ${errBody}`);
 
     if (!useOpenRouter) throw err; // LM Studio — tidak ada fallback
-    if (status && status >= 400 && status < 500 && status !== 429) throw err; // config error
+    // 401/403 = auth error → tidak ada gunanya coba model lain dengan key yang sama
+    // 404 = model tidak ditemukan → fallbackModel mungkin ada, tetap coba
+    if (status === 401 || status === 403) throw err;
 
     // Coba fallbackModel jika berbeda
     const fallback = config.fallbackModel;
