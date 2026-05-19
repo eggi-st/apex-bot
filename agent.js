@@ -216,13 +216,30 @@ async function runScreenerDirect(config, extraContext = '') {
   function _kellySuggest(pair) {
     const stat = pairStats.find((s) => s.pair === pair);
     if (!stat || stat.total < 5) return null;
-    const wr = stat.winRate || 0;
+    const n   = stat.total;
+    const wr  = stat.winRate || 0;
     const min = config.minDeploymentIDR || Math.round(config.maxDeploymentIDR * 0.5);
     const max = config.maxDeploymentIDR;
-    if (wr >= 0.65) return { amount: max,                                       label: 'PENUH', wr };
-    if (wr >= 0.50) return { amount: Math.round(min + (max - min) * 0.75),      label: '75%',   wr };
-    if (wr >= 0.40) return { amount: min,                                        label: 'MIN',   wr };
-    return { amount: min, label: 'HINDARI', wr };
+
+    let rawAmount, label;
+    if (wr >= 0.65)      { rawAmount = max;                                   label = 'PENUH'; }
+    else if (wr >= 0.50) { rawAmount = Math.round(min + (max - min) * 0.75); label = '75%'; }
+    else if (wr >= 0.40) { rawAmount = min;                                   label = 'MIN'; }
+    else                 { rawAmount = min;                                   label = 'HINDARI'; }
+
+    // Fractional Kelly — dampen position size berdasarkan sample size.
+    // Full Kelly optimal hanya jika WR diketahui exact; dengan n kecil, CI terlalu lebar.
+    // Sumber: Thorp, "The Kelly Criterion in Blackjack, Sports Betting, and the Stock Market".
+    // Cap 0.50 (Half-Kelly) berlaku bahkan untuk n besar — standar praktisi.
+    // Hardcoded intentional: parameter risiko ini tidak boleh diubah tanpa review kode.
+    // Catatan: floor di minDeploymentIDR berarti dampener efektif hanya ketika
+    //   (rawAmount × dampener) > minDeploymentIDR. Untuk config default (min = 50% max),
+    //   semua tier < n=300 akan ter-floor ke min — tapi ini masih benar karena mencegah
+    //   full Kelly (max) di n kecil, yang adalah tujuan utama dampener ini.
+    const dampener = n < 30 ? 0.10 : n < 100 ? 0.25 : n < 300 ? 0.40 : 0.50;
+    const amount   = Math.max(Math.round(rawAmount * dampener), min);
+
+    return { amount, label, wr, n, dampener };
   }
 
   // ── Langkah 3: Rule engine | skor entry deterministik ────────────────────────
@@ -259,7 +276,7 @@ async function runScreenerDirect(config, extraContext = '') {
     : (kelly?.amount ?? _scoreToAmount(best.entryScore.total, config));
 
   const kellyInfo = kelly
-    ? `Kelly: ${kelly.label} (WR ${(kelly.wr * 100).toFixed(0)}%, ${pairStats.find(s => s.pair === best.pair)?.total ?? 0} trades)`
+    ? `Kelly: ${kelly.label} (WR ${(kelly.wr * 100).toFixed(0)}%, n=${kelly.n}, dampener=${kelly.dampener})`
     : 'Kelly: belum cukup data historis';
 
   const fundingLine = funding
