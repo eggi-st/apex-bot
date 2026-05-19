@@ -293,18 +293,28 @@ router.post('/config', (req, res) => {
     if (key === 'strategyProfiles') {
       if (typeof parsed !== 'object' || Array.isArray(parsed) || parsed === null)
         return res.json({ ok: false, error: 'strategyProfiles harus berupa object' });
-      const numericFields = ['stopLoss', 'takeProfit', 'breakevenTrigger', 'trailingTpTrigger', 'trailingTpRetracement', 'maxHoldDurationHours'];
+      const numericFields = [
+        'stopLoss', 'takeProfit', 'breakevenTrigger',
+        'trailingTpTrigger', 'trailingTpRetracement', 'maxHoldDurationHours',
+        'partialTpTrigger', 'partialTpFraction',
+        'atrSlMultiplier', 'atrTpMultiplier',
+        'atrSlMin', 'atrSlMax', 'atrTpMin', 'atrTpMax',
+      ];
+      const boolFields  = ['atrDynamicSlTp', 'partialTpEnabled'];
+      const arrayFields = ['tpLadder', 'roiTable'];
       for (const [cat, profile] of Object.entries(parsed)) {
         if (!profile || typeof profile !== 'object')
           return res.json({ ok: false, error: `strategyProfiles.${cat} harus berupa object` });
         for (const [field, val] of Object.entries(profile)) {
-          if (field === 'tpLadder') {
+          if (arrayFields.includes(field)) {
             if (!Array.isArray(val))
-              return res.json({ ok: false, error: `strategyProfiles.${cat}.tpLadder harus berupa array` });
-            continue;
-          }
-          if (numericFields.includes(field) && (typeof val !== 'number' || !isFinite(val)))
+              return res.json({ ok: false, error: `strategyProfiles.${cat}.${field} harus berupa array` });
+          } else if (boolFields.includes(field)) {
+            if (typeof val !== 'boolean')
+              return res.json({ ok: false, error: `strategyProfiles.${cat}.${field} harus berupa boolean` });
+          } else if (numericFields.includes(field) && (typeof val !== 'number' || !isFinite(val))) {
             return res.json({ ok: false, error: `strategyProfiles.${cat}.${field} harus berupa angka valid` });
+          }
         }
       }
     }

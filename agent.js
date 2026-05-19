@@ -800,7 +800,7 @@ function getLLMStatus() {
   const useOpenRouter = !!llmConfig.openrouterKey;
   const useLmStudio   = !!llmConfig.lmStudioUrl;
   const primaryDown   = _isPrimaryDown();
-  const retryInMs     = primaryDown
+  const retryInMs     = primaryDown && _health.primaryDownSince
     ? Math.max(0, _health.RETRY_INTERVAL_MS - (Date.now() - _health.primaryDownSince))
     : null;
   return {
