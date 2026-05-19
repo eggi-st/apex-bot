@@ -144,6 +144,8 @@ async function handleCommand(chatId, text) {
         '`/profile NAMA` | Ganti profil: balanced stabil agresif dryrun',
         '`/setcfg KEY NILAI` | Ubah config (SL, TP, maxPositions, dll.)',
         '`/lesson add TEKS` | Tambah pelajaran manual',
+        '`/clearpending` | List MANUAL\\_REVIEW intents',
+        '`/clearpending <id>` | Resolve satu intent (resume bot jika sudah clear)',
         '',
         '_Ketik pesan bebas untuk tanya ke AI._',
       ].join('\n'));
@@ -639,6 +641,61 @@ async function handleCommand(chatId, text) {
       } catch (err) {
         return send(`❌ ${escMd(err.message)}`);
       }
+    }
+
+    // /clearpending [id] | list atau resolve MANUAL_REVIEW order intents
+    if (text === '/clearpending' || text.startsWith('/clearpending ')) {
+      const { getManualReviewIntents, updateOrderIntent: updateIntent, getDb } = require('../utils/db');
+      const allReview = getManualReviewIntents();
+      const intentArg = text.replace('/clearpending', '').trim();
+
+      if (!intentArg) {
+        if (!allReview.length) return send('✅ Tidak ada intent dalam MANUAL\\_REVIEW.');
+        const lines = allReview.map((r, i) => {
+          const ageMin = Math.round((Date.now() - new Date(r.created_at).getTime()) / 60000);
+          const h = Math.floor(ageMin / 60);
+          const m = ageMin % 60;
+          const ageStr = h > 0 ? `${h}j ${m}m` : `${m}m`;
+          const amt = r.side === 'sell'
+            ? `${r.amount_coin ?? '-'} coin`
+            : formatIDR(r.amount_idr || 0);
+          return `${i + 1}. *${escMd(r.pair)}* ${r.side.toUpperCase()} ${amt} | \`${r.id.slice(0, 8)}\` | ${ageStr} lalu`;
+        });
+        return send(
+          `*MANUAL\\_REVIEW Intents (${allReview.length}):*\n\n${lines.join('\n')}\n\n` +
+          `Gunakan: \`/clearpending <id-prefix>\` untuk resolve (min 6 karakter).`
+        );
+      }
+
+      if (intentArg.length < 6) {
+        return send('❌ ID terlalu pendek — gunakan minimal 6 karakter dari intent ID.');
+      }
+
+      const target = allReview.find((r) => r.id.startsWith(intentArg));
+      if (!target) {
+        return send(`❌ Intent dengan prefix \`${escMd(intentArg)}\` tidak ditemukan dalam MANUAL\\_REVIEW.`);
+      }
+
+      updateIntent(target.id, {
+        status: 'CANCELLED',
+        errorMessage: 'Resolved manual oleh operator via /clearpending',
+      });
+
+      const remaining = getManualReviewIntents().length;
+      const lines = [
+        `✅ Intent *${escMd(target.pair)}* ${target.side.toUpperCase()} → CANCELLED`,
+        `ID: \`${target.id.slice(0, 8)}\``,
+      ];
+
+      if (remaining === 0 && _sharedAppState?.paused) {
+        _sharedAppState.paused = false;
+        lines.push('', '▶️ Tidak ada lagi MANUAL\\_REVIEW — bot di-resume otomatis.');
+      } else if (remaining > 0) {
+        lines.push('', `⚠️ Masih ada *${remaining}* intent dalam MANUAL\\_REVIEW. Selesaikan sebelum resume.`);
+      } else {
+        lines.push('', '✅ Semua intent resolved.');
+      }
+      return send(lines.join('\n'));
     }
 
     // Free-text → GENERAL agent

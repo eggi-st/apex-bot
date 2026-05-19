@@ -559,6 +559,24 @@ function getPendingOrderIntents() {
   }
 }
 
+/**
+ * Ambil semua intent berstatus MANUAL_REVIEW untuk ditampilkan ke operator.
+ */
+function getManualReviewIntents() {
+  const db = getDb();
+  if (!db) return [];
+  try {
+    return db.prepare(`
+      SELECT * FROM order_intents
+      WHERE status = 'MANUAL_REVIEW'
+      ORDER BY created_at ASC
+    `).all();
+  } catch (err) {
+    logger.error(`[db] getManualReviewIntents gagal: ${err.message}`);
+    return [];
+  }
+}
+
 module.exports = {
   getDb,
   insertTrade,
@@ -573,4 +591,5 @@ module.exports = {
   insertOrderIntent,
   updateOrderIntent,
   getPendingOrderIntents,
+  getManualReviewIntents,
 };
