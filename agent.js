@@ -795,4 +795,29 @@ function parseOpenAIResponse(data) {
   return { content, stop_reason };
 }
 
-module.exports = { runAgent, runCommandDirect, setAgentNotifier };
+function getLLMStatus() {
+  const useCustom     = !!llmConfig.customApiKey && !!llmConfig.customBaseUrl;
+  const useOpenRouter = !!llmConfig.openrouterKey;
+  const useLmStudio   = !!llmConfig.lmStudioUrl;
+  const primaryDown   = _isPrimaryDown();
+  const retryInMs     = primaryDown
+    ? Math.max(0, _health.RETRY_INTERVAL_MS - (Date.now() - _health.primaryDownSince))
+    : null;
+  return {
+    primary: {
+      type      : useCustom ? 'custom' : useOpenRouter ? 'openrouter' : useLmStudio ? 'lmstudio' : 'none',
+      baseUrl   : useCustom ? llmConfig.customBaseUrl : useOpenRouter ? 'https://openrouter.ai/api/v1' : (llmConfig.lmStudioUrl || null),
+      configured: useCustom || useOpenRouter || useLmStudio,
+      down      : primaryDown,
+      consecutiveFailures: _health.consecutiveFailures,
+      downSince : _health.primaryDownSince,
+      retryInMs,
+    },
+    backup: {
+      configured: useCustom && useOpenRouter,  // backup hanya relevan kalau primary = custom
+      type      : useOpenRouter ? 'openrouter' : 'none',
+    },
+  };
+}
+
+module.exports = { runAgent, runCommandDirect, setAgentNotifier, getLLMStatus };
