@@ -646,6 +646,14 @@ async function executeTool(name, args, role) {
         return `DITOLAK: ${args.pair} sedang diproses (locked)`;
       }
       const sellExecutionId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+      // Write-ahead intent: ditulis ke disk (synchronous SQLite) SEBELUM API call.
+      // Jika proses crash atau timeout di antara sini dan closePosition, startup
+      // reconciliation bisa deteksi sell order yang tidak tercatat di state.json.
+      const sellIntentId = db.insertOrderIntent({
+        executionId: sellExecutionId, pair: args.pair, side: 'sell', amountCoin: pos.amountCoin,
+      });
+
       state.lockPair(args.pair, { type: 'SELL', triggerSource: role, executionId: sellExecutionId });
 
       // Semua kode setelah lockPair dibungkus dalam try-finally agar lock SELALU
@@ -689,7 +697,14 @@ async function executeTool(name, args, role) {
             orderType: sellOrderType,
             limitPrice: sellLimitPrice,
           });
+          db.updateOrderIntent(sellIntentId, { status: 'CONFIRMED', exchangeOrderId: order.orderId });
         } catch (err) {
+          const isTimeout = err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT'
+            || err.message?.toLowerCase().includes('timeout');
+          db.updateOrderIntent(sellIntentId, {
+            status      : isTimeout ? 'UNKNOWN' : 'REJECTED',
+            errorMessage: err.message,
+          });
           telegramNotify?.(`❌ SELL GAGAL: *${args.pair}*\nAlasan: ${args.reason}\nError: ${err.message}`);
           throw err;
         }
@@ -906,6 +921,11 @@ async function executeTool(name, args, role) {
       // nilai yang salah (fraction dari sisa, bukan fraction dari original).
       const soldIDR = pos.amountIDR * fraction;
 
+      // Write-ahead intent: ditulis ke disk (synchronous SQLite) SEBELUM API call.
+      const partialSellIntentId = db.insertOrderIntent({
+        executionId: partialExecutionId, pair: args.pair, side: 'sell', amountCoin: coinToSell,
+      });
+
       let partialOrder;
       try {
         partialOrder = await exchange.placeSellOrder({
@@ -913,7 +933,14 @@ async function executeTool(name, args, role) {
           amountCoin: coinToSell,
           orderType: 'market',
         });
+        db.updateOrderIntent(partialSellIntentId, { status: 'CONFIRMED', exchangeOrderId: partialOrder.orderId });
       } catch (err) {
+        const isTimeout = err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT'
+          || err.message?.toLowerCase().includes('timeout');
+        db.updateOrderIntent(partialSellIntentId, {
+          status      : isTimeout ? 'UNKNOWN' : 'REJECTED',
+          errorMessage: err.message,
+        });
         state.unlockPair(args.pair, { executionId: partialExecutionId, outcome: 'ERROR' });
         telegramNotify?.(`❌ PARTIAL SELL GAGAL: *${args.pair}*\nError: ${err.message}`);
         throw err;

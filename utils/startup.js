@@ -113,8 +113,14 @@ async function runStartupChecks({ notify = null } = {}) {
           }
 
           // Step 1: open orders (limit order yang belum terisi) — match paling deterministik
-          const amountMatch = (o) => intent.amount_idr > 0 && o.amount > 0
+          // Matching strategy berbeda untuk buy vs sell:
+          //   - buy:  cocokkan amount_idr (IDR yang dibelanjakan), field o.amount = order_idr
+          //   - sell: cocokkan amount_coin (coin yang dijual), field o.amountCoin = order_<coin>
+          const amountMatchBuy  = (o) => intent.amount_idr > 0 && o.amount > 0
             && Math.abs(o.amount - intent.amount_idr) / intent.amount_idr <= AMOUNT_TOLERANCE;
+          const amountMatchSell = (o) => intent.amount_coin > 0 && o.amountCoin > 0
+            && Math.abs(o.amountCoin - intent.amount_coin) / intent.amount_coin <= AMOUNT_TOLERANCE;
+          const amountMatch = intent.side === 'sell' ? amountMatchSell : amountMatchBuy;
 
           const openMatch = openOrders.find((o) => o.type === intent.side && amountMatch(o));
 
@@ -136,21 +142,38 @@ async function runStartupChecks({ notify = null } = {}) {
           if (matchedOrder) {
             const matchSource = openMatch ? 'open_orders' : 'order_history';
             updateOrderIntent(intent.id, { status: 'CONFIRMED', exchangeOrderId: matchedOrder.orderId });
-            logger.warn(`[startup] Intent ${intent.id} (${intent.pair}) → CONFIRMED via ${matchSource} | orderId=${matchedOrder.orderId}`);
+            logger.warn(`[startup] Intent ${intent.id} (${intent.pair} ${intent.side}) → CONFIRMED via ${matchSource} | orderId=${matchedOrder.orderId}`);
 
-            // Cek apakah posisi sudah ada di state.json — kalau tidak, modal orphan di exchange
             const existingPos = getPosition(intent.pair);
-            if (!existingPos) {
-              manualReviewCount++;
-              logger.error(`[startup] ORPHAN ORDER: orderId=${matchedOrder.orderId} pair=${intent.pair} tidak ada di state.json`);
-              notify?.(
-                `🚨 *ORPHAN ORDER*\n` +
-                `Order ada di exchange tapi tidak tercatat di bot.\n` +
-                `Pair: *${intent.pair}* | Order ID: ${matchedOrder.orderId}\n` +
-                `Amount: ${formatIDR(intent.amount_idr || 0)}\n` +
-                `*Tutup order di Indodax atau tambah posisi manual.*\n` +
-                `Bot di-pause sampai resolved.`
-              );
+            if (intent.side === 'buy') {
+              // BUY confirmed: posisi harus ada di state.json — kalau tidak, modal orphan di exchange
+              if (!existingPos) {
+                manualReviewCount++;
+                logger.error(`[startup] ORPHAN ORDER: orderId=${matchedOrder.orderId} pair=${intent.pair} tidak ada di state.json`);
+                notify?.(
+                  `🚨 *ORPHAN ORDER*\n` +
+                  `Order ada di exchange tapi tidak tercatat di bot.\n` +
+                  `Pair: *${intent.pair}* | Order ID: ${matchedOrder.orderId}\n` +
+                  `Amount: ${formatIDR(intent.amount_idr || 0)}\n` +
+                  `*Tutup order di Indodax atau tambah posisi manual.*\n` +
+                  `Bot di-pause sampai resolved.`
+                );
+              }
+            } else {
+              // SELL confirmed: posisi seharusnya TIDAK ada di state.json —
+              // jika masih ada, berarti closePosition/partialClosePosition belum jalan sebelum crash.
+              if (existingPos) {
+                manualReviewCount++;
+                logger.error(`[startup] ORPHAN SELL: orderId=${matchedOrder.orderId} pair=${intent.pair} — sell tereksekusi tapi posisi masih aktif di state.json`);
+                notify?.(
+                  `🚨 *ORPHAN SELL*\n` +
+                  `Sell order tereksekusi di exchange tapi posisi masih aktif di bot.\n` +
+                  `Pair: *${intent.pair}* | Order ID: ${matchedOrder.orderId}\n` +
+                  `AmountCoin: ${intent.amount_coin ?? '-'}\n` +
+                  `*State tidak di-update sebelum crash — verifikasi & tutup posisi manual.*\n` +
+                  `Bot di-pause sampai resolved.`
+                );
+              }
             }
           } else {
             // Tidak ditemukan di open orders maupun history — JANGAN auto-CANCELLED.

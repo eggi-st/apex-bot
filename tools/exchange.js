@@ -417,12 +417,16 @@ function normalizePairPrivate(pair) {
 }
 
 function parseOrder(o) {
+  // Untuk sell orders, Indodax memakai field order_<coin> (mis. order_sol) bukan order_idr.
+  // Ekstrak coin symbol dari pair name (mis. "solidr" → "sol") untuk reconciliation sell.
+  const coinSymbol = (o.pair || '').replace(/idr$|usdt$/, '').toLowerCase();
   return {
     orderId    : o.order_id,
     pair       : o.pair,
     type       : o.type,
     price      : toFloat(o.price),
     amount     : toFloat(o.order_idr || o.order_rp || 0),
+    amountCoin : toFloat(coinSymbol ? (o[`order_${coinSymbol}`] || 0) : 0),
     remainAmount: toFloat(o.remain_idr || o.remain_rp || 0),
     status     : o.status,
     submitTime : o.submit_time,

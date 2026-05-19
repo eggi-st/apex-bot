@@ -235,6 +235,44 @@ test('getToolsForRole GENERAL punya semua tool', () => {
   assert(t.length === tools.length, `GENERAL harus punya semua ${tools.length} tool`);
 });
 
+// ─── Test: DB Order Intents (SELL) ───────────────────────────────────────────
+console.log('\n[DB Sell Intents]');
+
+const dbModule = require('../utils/db');
+
+test('insertOrderIntent sell returns id', () => {
+  const id = dbModule.insertOrderIntent({ executionId: 'test-sell-1', pair: 'SOL/IDR', side: 'sell', amountCoin: 0.5 });
+  assert(typeof id === 'string' && id.length > 0, 'insertOrderIntent sell harus return string id');
+});
+
+test('insertOrderIntent sell partial returns id', () => {
+  const id = dbModule.insertOrderIntent({ executionId: 'test-sell-2', pair: 'ETH/IDR', side: 'sell', amountCoin: 0.001 });
+  assert(typeof id === 'string' && id.length > 0, 'insertOrderIntent partial sell harus return string id');
+});
+
+test('updateOrderIntent sell CONFIRMED tidak muncul di pending', () => {
+  const id = dbModule.insertOrderIntent({ executionId: 'test-sell-3', pair: 'BTC/IDR', side: 'sell', amountCoin: 0.0001 });
+  dbModule.updateOrderIntent(id, { status: 'CONFIRMED', exchangeOrderId: 'exch-sell-xyz' });
+  const pending = dbModule.getPendingOrderIntents();
+  assert(!pending.some((i) => i.id === id), 'CONFIRMED sell intent tidak boleh muncul di pending');
+});
+
+test('updateOrderIntent sell UNKNOWN status tersimpan', () => {
+  const id = dbModule.insertOrderIntent({ executionId: 'test-sell-4', pair: 'BTC/IDR', side: 'sell', amountCoin: 0.0002 });
+  // Update ke UNKNOWN (timeout scenario)
+  dbModule.updateOrderIntent(id, { status: 'UNKNOWN', errorMessage: 'ETIMEDOUT' });
+  // getPendingOrderIntents only returns intents > 2 min old, so this won't appear yet
+  // but the update itself should not throw
+  assert(true, 'updateOrderIntent UNKNOWN tidak boleh throw');
+});
+
+test('updateOrderIntent sell REJECTED tidak di pending', () => {
+  const id = dbModule.insertOrderIntent({ executionId: 'test-sell-5', pair: 'SOL/IDR', side: 'sell', amountCoin: 1.0 });
+  dbModule.updateOrderIntent(id, { status: 'REJECTED', errorMessage: 'API error' });
+  const pending = dbModule.getPendingOrderIntents();
+  assert(!pending.some((i) => i.id === id), 'REJECTED sell intent tidak boleh muncul di pending');
+});
+
 // ─── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`  Passed : ${passed}`);
