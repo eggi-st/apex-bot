@@ -346,8 +346,13 @@ TUGASMU (pilih salah satu):
       response = await callLLM({ systemPrompt, messages, tools, config });
     } catch (err) {
       logger.error(`[screener] LLM error iterasi ${iteration}: ${err.message}`);
-      // BUG-07: transient LLM error di iterasi 1 langsung abort — tidak retry iterasi 2.
-      // Sekarang: log + sleep di iterasi 1, abort hanya jika iterasi terakhir juga gagal.
+      const isRateLimit = err?.response?.status === 429;
+      if (isRateLimit) {
+        // 429 = rate limited — retry 2 detik tidak akan membantu, skip cycle ini
+        logger.warn('[screener] LLM rate limited (429) — skip cycle, coba lagi di screener berikutnya');
+        _logDecision({ verdict: 'skip_rate_limit', errorType: '429 rate limited', callCount: iteration });
+        return 'SCREENER skip: LLM rate limited, coba lagi di cycle berikutnya';
+      }
       if (iteration >= 2) {
         _logDecision({ verdict: 'error', errorType: err.message, callCount: iteration });
         return `SCREENER gagal: ${err.message}`;
@@ -664,6 +669,9 @@ async function _callOpenRouterFallback(body, openrouterModel, fallbackModel) {
     const s1 = err1?.response?.status;
     logger.error(`[agent] OpenRouter (${openrouterModel}) gagal | status: ${s1}`);
 
+    // 429 = rate limit pada key yang sama → fallbackModel juga akan kena, langsung throw
+    if (s1 === 429) throw err1;
+
     // Tahap 2: coba fallbackModel jika berbeda dari openrouterModel
     if (!fallbackModel || fallbackModel === openrouterModel) throw err1;
     try {
@@ -774,8 +782,9 @@ async function callLLM({ systemPrompt, messages, tools, config }) {
 
     if (!useOpenRouter) throw err; // LM Studio — tidak ada fallback
     // 401/403 = auth error → tidak ada gunanya coba model lain dengan key yang sama
+    // 429 = rate limit → key yang sama, fallbackModel juga akan kena rate limit
     // 404 = model tidak ditemukan → fallbackModel mungkin ada, tetap coba
-    if (status === 401 || status === 403) throw err;
+    if (status === 401 || status === 403 || status === 429) throw err;
 
     // Coba fallbackModel jika berbeda
     const fallback = config.fallbackModel;
