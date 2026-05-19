@@ -158,7 +158,8 @@ async function executeTool(name, args, role) {
       // ── Max Portfolio Exposure ────────────────────────────────────────────
       // Blokir entry baru jika total deployed sudah melebihi threshold equity.
       // Altcoin sering highly correlated → banyak posisi = 1 bet besar.
-      if (config.maxPortfolioExposurePct > 0) {
+      // Di dry run: skip — equity real bisa sangat kecil (saldo IDR kosong) dan tidak ada uang nyata bergerak.
+      if (config.maxPortfolioExposurePct > 0 && !isDryRun) {
         try {
           const balForExp  = await exchange.getBalance();
           const equity     = state.getTotalEquity(balForExp.idr);
