@@ -284,6 +284,7 @@ apex run                 # REPL interaktif
 | `/balance` | Saldo IDR dan koin tersedia |
 | `/stats` | Win rate, P&L total, jumlah lessons |
 | `/history` | 10 trade terakhir |
+| `/decisions` | Screener decisions terbaru + veto rate 14 hari |
 | `/market` | Market Health score + breakdown komponen + pause history |
 | `/circuit` | Status semua circuit breaker |
 | `/cooldown` | Pair dalam cooldown + sisa waktu |

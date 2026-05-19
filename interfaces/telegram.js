@@ -126,6 +126,7 @@ async function handleCommand(chatId, text) {
         '`/stats` | Win rate, P&L total',
         '`/today` | Summary P&L hari ini',
         '`/history` | 10 trade terakhir',
+        '`/decisions` | Screener decisions terbaru + veto rate 14 hari',
         '`/market` | Market health score',
         '`/circuit` | Status circuit breaker',
         '`/cooldown` | Pair yang masih cooldown',
@@ -376,6 +377,49 @@ async function handleCommand(chatId, text) {
         return `${pnlSign}${formatPercent(t.pnlPercent || 0)}${pnlIdr} *${t.pair}* [${reason}] ${date}`;
       });
       return send('*10 Trade Terakhir:*\n' + lines.join('\n'));
+    }
+
+    // /decisions | screener decisions terbaru + veto rate 14 hari
+    if (text === '/decisions') {
+      try {
+        const { getRecentScreenerDecisions, getScreenerDecisionStats } = require('../utils/db');
+        const stats = getScreenerDecisionStats(14);
+        const rows  = getRecentScreenerDecisions(8);
+
+        const lines = ['*Screener Decisions*', ''];
+
+        if (stats.length === 0) {
+          lines.push('_Belum ada data. Muncul setelah siklus screener pertama._');
+        } else {
+          const total = stats.reduce((s, r) => s + r.n, 0);
+          const statParts = stats.map((r) => {
+            const pct  = Math.round(r.n / total * 100);
+            const icon = r.verdict === 'approve' ? '✅' : r.verdict === 'veto' ? '❌' : '⚠️';
+            return `${icon} ${r.verdict} ${r.n} (${pct}%)`;
+          });
+          lines.push(`14 hari: ${statParts.join(' | ')}`);
+          lines.push('');
+
+          if (rows.length === 0) {
+            lines.push('_Tidak ada keputusan dalam 8 siklus terakhir._');
+          } else {
+            for (const r of rows) {
+              const icon = r.verdict === 'approve' ? '✅' : r.verdict === 'veto' ? '❌' : '⚠️';
+              const dt   = new Date(r.timestamp).toLocaleString('id-ID', {
+                timeZone: 'Asia/Jakarta', month: '2-digit', day: '2-digit',
+                hour: '2-digit', minute: '2-digit',
+              });
+              const pair  = r.candidate_pair ? escMd(r.candidate_pair) : '—';
+              const score = r.candidate_score != null ? ` score=${r.candidate_score}` : '';
+              lines.push(`${icon} \`${dt}\` *${pair}*${score}`);
+            }
+          }
+        }
+
+        return send(lines.join('\n'));
+      } catch (err) {
+        return send(`❌ Gagal ambil screener decisions: ${err.message}`);
+      }
     }
 
     // /stopall | jual semua posisi aktif (emergency)
