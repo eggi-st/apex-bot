@@ -915,11 +915,6 @@ async function executeTool(name, args, role) {
         return `DITOLAK: fraction harus antara 0 dan 1 (exclusive), nilai: ${fraction}`;
       }
       const coinToSell = pos.amountCoin * fraction;
-      // soldIDR harus dihitung di sini (sebelum partialClosePosition) karena
-      // partialClosePosition memodifikasi pos.amountIDR in-place. Setelah call itu,
-      // pos.amountIDR sudah berkurang sehingga pos.amountIDR * fraction menghasilkan
-      // nilai yang salah (fraction dari sisa, bukan fraction dari original).
-      const soldIDR = pos.amountIDR * fraction;
 
       // Write-ahead intent: ditulis ke disk (synchronous SQLite) SEBELUM API call.
       const partialSellIntentId = db.insertOrderIntent({
@@ -959,9 +954,19 @@ async function executeTool(name, args, role) {
         throw new Error(`Tidak bisa menentukan harga fill untuk partial sell ${args.pair}`);
       }
 
+      // Actual fill dari exchange (spend_coin untuk sell, via parseTradeResult).
+      // Dry-run returns coinToSell sebagai amountCoin — fallback-nya identik dengan intent.
+      const actualCoinSold = (partialOrder.amountCoin > 0) ? partialOrder.amountCoin : coinToSell;
+
+      // soldIDR dihitung setelah order selesai tapi sebelum partialClosePosition —
+      // partialClosePosition mutate pos.amountIDR in-place, jadi harus computed dulu.
+      // Pakai actual fill ratio supaya cost basis reduction akurat, bukan asumsi intent.
+      const soldIDR = pos.amountIDR * (actualCoinSold / pos.amountCoin);
+
       let updatedPos;
       try {
         updatedPos = state.partialClosePosition(args.pair, fraction, partialFill, partialOrder.orderId, {
+          actualAmountCoin    : actualCoinSold,
           // Untuk ladder: trailing TP dan partialTpHit hanya diset pada tier terakhir
           activateTrailing    : !isLadder || isLastTier,
           markPartialHit      : !isLadder || isLastTier,
@@ -998,11 +1003,12 @@ async function executeTool(name, args, role) {
       // Hitung realized PnL dari bagian yang dijual | HARUS fee-adjusted, samakan dengan full-close
       // Sebelumnya: raw (exit-entry)*coin tanpa potong fee → realizedPnlIDR inflated → dailyLoss salah
       // → circuit breaker bisa salah tidak terpicu saat akumulasi rugi sudah lewat batas.
-      // Partial sell selalu market order (line 612) → sellFeeType = taker.
+      // Partial sell selalu market order → sellFeeType = taker.
+      // Pakai actualCoinSold (bukan coinToSell/intent) agar PnL dan daily loss akurat.
       const realized = calcFeeAdjustedPnl(
         pos.entryPrice,
         partialFill,
-        coinToSell,
+        actualCoinSold,
         soldIDR,
         pos.buyFeeType || 'taker',
         'taker',

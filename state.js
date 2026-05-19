@@ -191,7 +191,11 @@ function closePosition(pair, exitPrice, exitOrderId) {
  *   saveState yang SAMA dengan partial close. Sebelumnya dilakukan via markLadderTierHit() terpisah
  *   → jika crash di antara dua saveState, tier tidak tercatat → tier yang sama bisa fire dua kali.
  */
-function partialClosePosition(pair, fraction, exitPrice, exitOrderId, { activateTrailing = true, markPartialHit = true, incrementTpLadderHit = false, executionId = null, tpLevel = null } = {}) {
+function partialClosePosition(pair, fraction, exitPrice, exitOrderId, {
+  activateTrailing = true, markPartialHit = true, incrementTpLadderHit = false,
+  executionId = null, tpLevel = null,
+  actualAmountCoin = null,  // actual fill dari exchange; null → fallback ke fraction-based
+} = {}) {
   const state = loadState();
   const pos = (state.positions || []).find((p) => p.pair === pair && p.status === 'active');
   if (!pos) return null;
@@ -203,8 +207,21 @@ function partialClosePosition(pair, fraction, exitPrice, exitOrderId, { activate
     throw new FatalStateError(`partialClosePosition: amountCoin tidak valid (${pos.amountCoin}) untuk ${pair}`, ctx);
   }
 
-  const soldCoin = pos.amountCoin * fraction;
-  const soldIDR  = pos.amountIDR  * fraction;
+  // Gunakan actual fill dari exchange jika tersedia, fallback ke intent (fraction-based).
+  // TP ladder: setiap tier independen — tier N+1 pakai remaining aktual setelah tier N,
+  // bukan original size. Partial fill di tier N otomatis ter-reflect di baseline tier N+1.
+  // Caller wajib implementasi alert sendiri untuk partial fill signifikan (>5%); state
+  // layer hanya enforce correctness, tidak punya akses ke Telegram.
+  const rawActual = (actualAmountCoin != null && actualAmountCoin > 0) ? actualAmountCoin : null;
+  // Cap di pos.amountCoin — defensive terhadap precision quirk exchange (rare, documented
+  // di beberapa exchange saat fill sedikit melebihi order karena rounding).
+  const soldCoin  = rawActual != null ? Math.min(rawActual, pos.amountCoin) : pos.amountCoin * fraction;
+  if (rawActual != null && rawActual > pos.amountCoin) {
+    logger.warn(`[state] partialClose ${pair}: actual (${rawActual}) > position (${pos.amountCoin}) — capped ke ${pos.amountCoin}`);
+  }
+  // soldIDR proporsional dengan coin yang terjual — amountIDR adalah cost basis (bukan
+  // mark-to-market), hanya diubah di partialClosePosition dan addPosition, tidak di updatePositionPrice.
+  const soldIDR = pos.amountIDR * (soldCoin / pos.amountCoin);
 
   // EX3: post-computation guard — result must not go negative (fraction validated in executor, but defense-in-depth)
   if (pos.amountCoin - soldCoin < 0) {

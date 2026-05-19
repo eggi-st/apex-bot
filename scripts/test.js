@@ -273,6 +273,50 @@ test('updateOrderIntent sell REJECTED tidak di pending', () => {
   assert(!pending.some((i) => i.id === id), 'REJECTED sell intent tidak boleh muncul di pending');
 });
 
+// ─── Test: partialClosePosition actual fill ───────────────────────────────────
+console.log('\n[partialClosePosition actual fill]');
+
+function makeTestPos(pair, amountCoin, amountIDR) {
+  state.addPosition({
+    pair, strategy: 'TEST', entryPrice: 1000,
+    amountCoin, amountIDR, stopLoss: -0.1, takeProfit: 0.1, orderId: 'test-partial',
+  });
+  return state.getPosition(pair);
+}
+
+test('actual = intent: identik dengan fraction-based (backward compat)', () => {
+  makeTestPos('PARTIAL1/IDR', 100, 100000);
+  state.partialClosePosition('PARTIAL1/IDR', 0.3, 1100, 'ord-1', { actualAmountCoin: 30 });
+  const pos = state.getPosition('PARTIAL1/IDR');
+  assert(Math.abs(pos.amountCoin - 70) < 1e-8, `remaining coin harus 70, dapat ${pos.amountCoin}`);
+  assert(Math.abs(pos.amountIDR - 70000) < 1e-4, `remaining IDR harus 70000, dapat ${pos.amountIDR}`);
+});
+
+test('actual < intent (95 dari 100): remaining dan soldIDR akurat', () => {
+  makeTestPos('PARTIAL2/IDR', 100, 100000);
+  state.partialClosePosition('PARTIAL2/IDR', 0.3, 1100, 'ord-2', { actualAmountCoin: 28.5 });
+  const pos = state.getPosition('PARTIAL2/IDR');
+  assert(Math.abs(pos.amountCoin - 71.5) < 1e-8, `remaining coin harus 71.5, dapat ${pos.amountCoin}`);
+  assert(Math.abs(pos.amountIDR - 71500) < 1e-4, `remaining IDR harus 71500, dapat ${pos.amountIDR}`);
+});
+
+test('actualAmountCoin null/undefined: fallback ke fraction-based', () => {
+  makeTestPos('PARTIAL3/IDR', 100, 100000);
+  state.partialClosePosition('PARTIAL3/IDR', 0.3, 1100, 'ord-3', { actualAmountCoin: null });
+  const pos = state.getPosition('PARTIAL3/IDR');
+  assert(Math.abs(pos.amountCoin - 70) < 1e-8, `null actualAmountCoin harus fallback ke fraction (70), dapat ${pos.amountCoin}`);
+});
+
+test('actual > intent: di-cap ke pos.amountCoin tanpa throw', () => {
+  makeTestPos('PARTIAL4/IDR', 100, 100000);
+  // Simulate quirk: exchange reports more than asked
+  state.partialClosePosition('PARTIAL4/IDR', 0.3, 1100, 'ord-4', { actualAmountCoin: 110 });
+  const pos = state.getPosition('PARTIAL4/IDR');
+  // Harus di-cap ke 100 (seluruh posisi), remaining 0 → posisi harus tetap aktif tapi amountCoin = 0
+  assert(pos.amountCoin >= 0, 'amountCoin tidak boleh negatif setelah cap');
+  assert(pos.amountIDR >= 0, 'amountIDR tidak boleh negatif setelah cap');
+});
+
 // ─── Summary ──────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`  Passed : ${passed}`);
