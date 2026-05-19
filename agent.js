@@ -353,6 +353,11 @@ TUGASMU (pilih salah satu):
         }
         if (pair) sessionLocks.add(`buy_${pair}`);
       }
+      if (tool.name === 'place_buy_order') {
+        const crypto = require('crypto');
+        const promptHash = crypto.createHash('sha256').update(systemPrompt).digest('hex').slice(0, 8);
+        tool.input = { ...tool.input, _promptHash: promptHash };
+      }
       const inputStr = JSON.stringify(tool.input || {});
       logger.info(`[screener] Tool: ${tool.name}(${inputStr.length > 80 ? inputStr.slice(0, 80) + '…' : inputStr})`);
       let result;
