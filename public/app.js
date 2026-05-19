@@ -1820,6 +1820,12 @@ function renderConfigForm(config, defaults = {}) {
           tip: 'Circuit breaker dinamis: bot berhenti entry baru jika loss hari ini ≥ X% equity. Otomatis skala dengan modal (5% equity Rp2jt = Rp100rb, equity Rp5jt = Rp250rb). Set 0 untuk pakai batas IDR flat di bawah.' },
         { key: 'dailyLossLimitIDR', label: 'Batas Loss Harian (IDR)',  type: 'idr', danger: true,
           tip: 'Fallback saat batas % di atas = 0, atau saat startup pertama (equity belum tercatat). Jika batas % aktif, nilai ini diabaikan.' },
+        { key: 'maxPortfolioExposurePct', label: 'Maks Exposure Portfolio', type: 'pct',
+          tip: 'Batas total modal yang boleh terbuka serentak sebagai % dari equity. Contoh: 75 = maks 75% equity bisa di-deploy ke posisi. 0 = nonaktif. Conservative: 50 | Balanced: 75 | Aggressive: 90.' },
+        { key: 'equityBasedSizing', label: 'Equity-Based Sizing | Aktif', type: 'bool',
+          tip: 'Hitung ukuran posisi dari equity × riskPerTradePct ÷ SL dinamis. Pair volatile → SL lebih lebar → posisi lebih kecil otomatis. Lebih profesional dibanding AI menentukan sendiri.' },
+        { key: 'riskPerTradePct', label: 'Risk per Trade (%)', type: 'pct',
+          tip: 'Persentase equity yang dirisiko per trade saat Equity-Based Sizing aktif. Standar profesional: 0.5–2%. Contoh: 1 = risiko 1% equity per posisi.' },
       ],
     },
 
@@ -1845,6 +1851,8 @@ function renderConfigForm(config, defaults = {}) {
           tip: 'Tolak pair jika volume hari ini lebih dari N× rata-rata 7 hari. Filter manipulasi volume / pump artifisial. Set 0 untuk menonaktifkan.' },
         { key: 'maxDailyPriceChange',   label: 'Maks Pump 24 Jam',         type: 'pct',
           tip: 'Tolak pair jika harga sudah naik melebihi nilai ini dalam 24 jam. Contoh: 35 = tolak jika sudah pump >35%. Mencegah masuk di puncak pump. Set 0 untuk menonaktifkan.' },
+        { key: 'maxDailyPriceDrop',     label: 'Maks Drop 24 Jam',          type: 'pct', danger: true,
+          tip: 'Tolak pair jika harga sudah turun melebihi nilai ini dalam 24 jam. Nilai negatif. Contoh: -20 = tolak jika sudah dump lebih dari 20%. Guard terhadap rug pull atau likuidasi cascade. Set 0 untuk menonaktifkan.' },
         { key: 'minMarketCapUSD',       label: 'Min Market Cap (USD)',      type: 'number',
           tip: 'Tolak pair jika market cap (dari CoinGecko) di bawah nilai ini. Mencegah masuk ke microcap rentan manipulasi. Set 0 untuk menonaktifkan.' },
         { key: 'maxMarketCapUSD',       label: 'Maks Market Cap (USD)',     type: 'number',
@@ -1885,7 +1893,23 @@ function renderConfigForm(config, defaults = {}) {
       ],
     },
 
-    // ── 5. EXIT CONDITIONS ────────────────────────────────────────────────────
+    // ── 5. EXIT STRATEGY MODE ─────────────────────────────────────────────────
+    {
+      title: 'Exit Strategy Mode',
+      desc: 'Pilih apakah semua pair pakai satu profil exit yang sama, atau tiap kategori pair punya aturan exit sendiri.',
+      fields: [
+        { key: 'exitStrategyMode', label: 'Mode Exit Strategy', type: 'enum',
+          options: [
+            { value: 'global',       label: 'Global — semua pair pakai satu profil (SL/TP/MaxHold dari atas)' },
+            { value: 'per_category', label: 'Per Kategori — large/mid/small/meme punya profil exit sendiri' },
+          ],
+          tip: 'Global: simpel, satu aturan untuk semua pair. Per Kategori: large cap exit lebih cepat (24 jam), memecoin lebih agresif (12 jam). Aktifkan per_category agar strategyProfiles di bawah berlaku.' },
+        { key: 'strategyProfiles', label: 'Profil Per Kategori', type: 'strategy-profiles',
+          tip: 'Konfigurasi exit untuk tiap kategori pair saat mode per_category aktif. Kosongkan field untuk fallback ke nilai global. TP Ladder per kategori tidak bisa diedit di sini.' },
+      ],
+    },
+
+    // ── 6. EXIT CONDITIONS ────────────────────────────────────────────────────
     {
       title: 'Exit Conditions',
       desc: 'Kapan bot menutup posisi | batas rugi, target untung, dan batas waktu.',
@@ -1997,6 +2021,10 @@ function renderConfigForm(config, defaults = {}) {
           tip: 'Setiap berapa menit Screener Agent memindai pasar untuk mencari peluang beli baru.' },
         { key: 'healthCheckIntervalMinutes', label: 'Health Check | Interval', type: 'number',
           tip: 'Setiap berapa menit bot memeriksa kesehatan sistem: koneksi exchange, saldo, posisi tak tersinkronisasi.' },
+        { key: 'notifyMarketHealthChange',   label: 'Notif Market Health | Aktif', type: 'bool',
+          tip: 'Kirim notifikasi Telegram saat status Market Health berubah (misalnya dari normal ke pause, atau sebaliknya). Event-driven, bukan periodic. Cooldown 2 jam berlaku untuk mencegah notif berulang.' },
+        { key: 'enableFundingRate',          label: 'Funding Rate | Aktif',    type: 'bool',
+          tip: 'Ambil data funding rate BTC dari Binance Futures sebagai sinyal sentimen pasar. NONAKTIF default karena Binance diblokir di Indonesia. Aktifkan hanya jika memakai VPN/proxy yang bisa menjangkau fapi.binance.com. Saat nonaktif: bot skip call ke Binance, tidak ada timeout 6 detik tiap screener cycle.' },
       ],
     },
 
@@ -2241,6 +2269,56 @@ function renderConfigForm(config, defaults = {}) {
           </div>
         </div>`;
     }
+    if (type === 'strategy-profiles') {
+      const profiles = (val && typeof val === 'object' && !Array.isArray(val)) ? val : {};
+      const cats = [
+        { key: 'large_cap', label: 'Large Cap',  badge: 'BTC · ETH · SOL' },
+        { key: 'mid_cap',   label: 'Mid Cap',    badge: 'ADA · XRP · MATIC' },
+        { key: 'small_cap', label: 'Small Cap',  badge: 'altcoin menengah' },
+        { key: 'memecoin',  label: 'Memecoin',   badge: 'DOGE · SHIB · BONK' },
+      ];
+      const spFields = [
+        { id: 'stopLoss',              label: 'Stop Loss',        unit: '%',   mul: 100, step: '0.1' },
+        { id: 'takeProfit',            label: 'Take Profit',      unit: '%',   mul: 100, step: '0.5' },
+        { id: 'breakevenTrigger',      label: 'Breakeven',        unit: '%',   mul: 100, step: '0.1' },
+        { id: 'trailingTpTrigger',     label: 'Trailing Trigger', unit: '%',   mul: 100, step: '0.5' },
+        { id: 'trailingTpRetracement', label: 'Trailing Tarik',   unit: '%',   mul: 100, step: '0.1' },
+        { id: 'maxHoldDurationHours',  label: 'Max Hold',         unit: 'jam', mul: 1,   step: '1'   },
+      ];
+      const cardsHtml = cats.map(cat => {
+        const p = profiles[cat.key] || {};
+        const rowsHtml = spFields.map(f => {
+          const raw = p[f.id];
+          const disp = raw != null ? +(raw * f.mul).toFixed(2) : '';
+          return `<div class="sp-row">
+            <label class="sp-label">${f.label}</label>
+            <div class="sp-cell">
+              <input class="sp-input" type="number" step="${f.step}"
+                data-cat="${cat.key}" data-field="${f.id}" data-mul="${f.mul}"
+                value="${disp}" placeholder="global"
+                onchange="spSave()">
+              <span class="sp-unit">${f.unit}</span>
+            </div>
+          </div>`;
+        }).join('');
+        return `<div class="sp-card">
+          <div class="sp-card-head">${cat.label} <span class="sp-badge">${cat.badge}</span></div>
+          ${rowsHtml}
+        </div>`;
+      }).join('');
+      // Simpan tpLadder existing agar tidak hilang saat save
+      const ladderData = {};
+      cats.forEach(c => { ladderData[c.key] = profiles[c.key]?.tpLadder ?? null; });
+      const ladderJson = JSON.stringify(ladderData).replace(/"/g, '&quot;');
+      return `
+        <div class="config-row-col">
+          <label class="config-key label-with-info">${label}${tipHtml}</label>
+          <div class="sp-wrap" id="cfg-strategyProfiles-wrap" data-ladders="${ladderJson}">
+            <div class="sp-grid">${cardsHtml}</div>
+            <p class="sp-note">Kosongkan field untuk pakai nilai global. TP Ladder per kategori: ubah via CLI <code>apex config set strategyProfiles …</code> atau edit <code>user-config.json</code>.</p>
+          </div>
+        </div>`;
+    }
     // type === 'number' | gunakan text input agar bebas dari locale browser
     return `
       <div class="config-row">
@@ -2445,6 +2523,32 @@ function renderConfigForm(config, defaults = {}) {
     groups[gi].splice(pi, 1);
     cgWriteGroups(key, groups);
     cgRender(key);
+  };
+
+  // ── Strategy Profiles editor helper ───────────────────────────────────────
+  window.spSave = function() {
+    const wrap = document.getElementById('cfg-strategyProfiles-wrap');
+    if (!wrap) return;
+    const ladders = JSON.parse((wrap.dataset.ladders || '').replace(/&quot;/g, '"') || '{}');
+    const result = {};
+    wrap.querySelectorAll('.sp-input').forEach(input => {
+      const cat   = input.dataset.cat;
+      const field = input.dataset.field;
+      const mul   = parseFloat(input.dataset.mul);
+      const raw   = input.value.trim();
+      if (raw === '') return;
+      const num = parseFloat(raw);
+      if (isNaN(num)) return;
+      if (!result[cat]) result[cat] = {};
+      result[cat][field] = parseFloat((num / mul).toPrecision(10));
+    });
+    // Preserve tpLadder per kategori agar tidak hilang
+    Object.keys(ladders).forEach(cat => {
+      if (!ladders[cat]) return;
+      if (!result[cat]) result[cat] = {};
+      result[cat].tpLadder = ladders[cat];
+    });
+    state.pendingConfigChanges['strategyProfiles'] = result;
   };
 
   const atrActive    = config.atrDynamicSlTp === true;

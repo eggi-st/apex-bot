@@ -660,7 +660,9 @@ const isDryRun = process.env.DRY_RUN === 'true';
 
 const llmConfig = {
   openrouterKey: process.env.OPENROUTER_API_KEY,
-  lmStudioUrl: process.env.LM_STUDIO_BASE_URL,
+  lmStudioUrl:   process.env.LM_STUDIO_BASE_URL,
+  customApiKey:  process.env.LLM_API_KEY,
+  customBaseUrl: process.env.LLM_BASE_URL,
 };
 
 const exchangeConfig = {

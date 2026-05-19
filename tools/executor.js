@@ -855,11 +855,16 @@ async function executeTool(name, args, role) {
         TRAILING_TP   : 'Profit terkunci setelah harga turun dari peak',
         TAKE_PROFIT   : 'Target profit tercapai',
         ROI_TABLE     : 'Time-decay exit | profit ada tapi durasi sudah lama',
-        MAX_HOLD      : 'Hold sudah lewat batas waktu, recycling capital',
       };
-      const explainerLine = REASON_EXPLAINER[args.reason]
-        ? `_${REASON_EXPLAINER[args.reason]}_`
-        : '';
+      let explainerText = REASON_EXPLAINER[args.reason] || '';
+      if (args.reason === 'MAX_HOLD') {
+        const holdHours = closed.entryTime
+          ? ((Date.now() - new Date(closed.entryTime).getTime()) / 3_600_000).toFixed(1)
+          : '?';
+        const limitHours = resolveExitConfig(args.pair, config).maxHoldDurationHours ?? config.maxHoldDurationHours ?? '?';
+        explainerText = `Posisi sudah ${holdHours} jam (batas: ${limitHours} jam) — dijual agar modal bisa dipakai untuk peluang baru`;
+      }
+      const explainerLine = explainerText ? `_${explainerText}_` : '';
 
       // Day stats sengaja TIDAK dimasukkan di sini | pindah ke /status (on-demand).
       // Alasan: SELL terjadi 4-10× sehari, day stats jadi spam visual.

@@ -924,11 +924,11 @@ body {
 }
 
 .config-group-title {
-  font-size: 0.7rem;
-  font-weight: 600;
+  font-size: 0.82rem;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #6b7280;
+  letter-spacing: 0.06em;
+  color: #cbd5e1;
   margin-bottom: 4px;
 }
 
@@ -1081,6 +1081,9 @@ body.tips-hidden .config-group-desc { display: none !important; }
 }
 
 .config-input:focus { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,0.15); }
+.config-input::-webkit-inner-spin-button,
+.config-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.config-input[type=number] { -moz-appearance: textfield; }
 
 textarea.config-input {
   width: 100%;
@@ -1406,6 +1409,91 @@ select.config-input option { background: #1e293b; color: #e2e8f0; }
   font-size: 11px;
   font-style: italic;
 }
+/* ─── Strategy Profiles editor ────────────────────────────────────────────── */
+.sp-wrap { width: 100%; }
+.sp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+@media (max-width: 700px) { .sp-grid { grid-template-columns: 1fr; } }
+.sp-card {
+  background: #111827;
+  border: 1px solid #1f2937;
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.sp-card-head {
+  font-size: 11px;
+  font-weight: 600;
+  color: #e2e8f0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 7px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid #1f2937;
+}
+.sp-badge {
+  font-size: 10px;
+  font-weight: 400;
+  color: #6b7280;
+  background: #1f2937;
+  border-radius: 3px;
+  padding: 1px 5px;
+}
+.sp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.sp-label {
+  font-size: 11px;
+  color: #9ca3af;
+  flex: 1;
+  white-space: nowrap;
+}
+.sp-cell {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.sp-input {
+  width: 62px;
+  background: #0f172a;
+  border: 1px solid #374151;
+  border-radius: 4px;
+  color: #e2e8f0;
+  font-size: 11px;
+  padding: 2px 5px;
+  text-align: right;
+}
+.sp-input:focus { outline: none; border-color: #3b82f6; }
+.sp-input::placeholder { color: #4b5563; }
+.sp-input::-webkit-inner-spin-button,
+.sp-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.sp-input[type=number] { -moz-appearance: textfield; }
+.sp-unit {
+  font-size: 10px;
+  color: #6b7280;
+  width: 20px;
+}
+.sp-note {
+  margin-top: 6px;
+  font-size: 10px;
+  color: #4b5563;
+  font-style: italic;
+}
+.sp-note code {
+  background: #1f2937;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-style: normal;
+}
+
 /* ─── Correlation Groups editor ───────────────────────────────────────────── */
 .cg-wrap {
   display: flex;

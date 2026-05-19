@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const readline = require('readline');
 const { router: apiRouter, setBroadcast } = require('./routes/api');
 const { setTelegramNotify } = require('./tools/executor');
+const { setAgentNotifier }  = require('./agent');
 const { runStartupChecks }  = require('./utils/startup');
 const logger = require('./utils/logger');
 const { printBanner, C, S } = require('./utils/banner');
@@ -278,6 +279,7 @@ async function initTelegramOptional() {
       return notify(msg);
     };
     setTelegramNotify(combined);
+    setAgentNotifier(combined);           // inject ke health tracker LLM provider
     _telegramNotify = combined;           // simpan untuk startup checks + scheduler
     // Status "Telegram Aktif" sudah tampil di banner box | hindari log duplikat
     return true;
