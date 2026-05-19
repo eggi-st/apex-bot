@@ -313,6 +313,18 @@
         </div>
         <div id="dashboard-history" class="mt-2">Memuat...</div>
       </div>
+      <!-- Screener Decisions -->
+      <div class="card">
+        <div class="flex items-center justify-between mb-1">
+          <div class="card-title mb-0 label-with-info">Screener Decisions
+            <i class="info-icon" data-tip="Verdict LLM per siklus screener 14 hari terakhir: approve=entry dilanjutkan, veto=skip oleh LLM, error=gagal panggil LLM.">i</i>
+          </div>
+          <button onclick="loadScreenerDecisions()" class="text-xs text-gray-600 hover:text-gray-400">↻</button>
+        </div>
+        <div id="screener-decisions-summary" class="text-xs text-gray-500 mb-2"></div>
+        <div id="screener-decisions-list" class="mt-1">Memuat...</div>
+      </div>
+
       <!-- Riwayat Tertutup -->
       <div class="card">
         <div class="flex items-center justify-between mb-3">

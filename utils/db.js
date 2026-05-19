@@ -623,6 +623,45 @@ function getManualReviewIntents() {
   }
 }
 
+/**
+ * Ambil N keputusan screener terbaru untuk dashboard.
+ */
+function getRecentScreenerDecisions(limit = 20) {
+  const db = getDb();
+  if (!db) return [];
+  try {
+    return db.prepare(`
+      SELECT id, timestamp, candidate_pair, candidate_score, verdict, llm_call_count, template_version
+      FROM screener_decisions
+      ORDER BY timestamp DESC
+      LIMIT ?
+    `).all(limit);
+  } catch (err) {
+    logger.error(`[db] getRecentScreenerDecisions gagal: ${err.message}`);
+    return [];
+  }
+}
+
+/**
+ * Hitung veto/approve/error rate dalam N hari terakhir.
+ */
+function getScreenerDecisionStats(days = 14) {
+  const db = getDb();
+  if (!db) return [];
+  try {
+    const cutoff = new Date(Date.now() - days * 86400000).toISOString();
+    return db.prepare(`
+      SELECT verdict, COUNT(*) as n
+      FROM screener_decisions
+      WHERE timestamp >= ?
+      GROUP BY verdict
+    `).all(cutoff);
+  } catch (err) {
+    logger.error(`[db] getScreenerDecisionStats gagal: ${err.message}`);
+    return [];
+  }
+}
+
 module.exports = {
   getDb,
   insertScreenerDecision,
@@ -639,4 +678,6 @@ module.exports = {
   updateOrderIntent,
   getPendingOrderIntents,
   getManualReviewIntents,
+  getRecentScreenerDecisions,
+  getScreenerDecisionStats,
 };

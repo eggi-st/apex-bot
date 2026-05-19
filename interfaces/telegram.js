@@ -441,6 +441,15 @@ async function handleCommand(chatId, text) {
       const botPaused = _sharedAppState?.paused;
       lines.push(`${botPaused ? '⏸' : '✅'} *Bot Pause:* ${botPaused ? 'aktif (manual)' : 'tidak aktif'}`);
 
+      // Manual review intents
+      try {
+        const { getManualReviewIntents } = require('../utils/db');
+        const reviewIntents = getManualReviewIntents();
+        if (reviewIntents.length > 0) {
+          lines.push(`⚠️ *MANUAL\\_REVIEW:* ${reviewIntents.length} intent menunggu — ketik /clearpending untuk lihat detail`);
+        }
+      } catch { /* non-fatal */ }
+
       return send(lines.join('\n'));
     }
 

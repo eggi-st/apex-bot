@@ -683,6 +683,14 @@ router.post('/profiles/activate', (req, res) => {
   }
 });
 
+router.get('/screener-decisions', (req, res) => {
+  const { getRecentScreenerDecisions, getScreenerDecisionStats } = require('../utils/db');
+  const limit = Math.min(parseInt(req.query.limit) || 20, 100);
+  const rows  = getRecentScreenerDecisions(limit);
+  const stats = getScreenerDecisionStats(14);
+  res.json({ ok: true, data: rows, stats });
+});
+
 router.post('/decisions/clear-cache', (req, res) => {
   invalidateDecisionCache();
   res.json({ ok: true, message: 'Decision log cache di-invalidate. Next read akan baca dari disk.' });

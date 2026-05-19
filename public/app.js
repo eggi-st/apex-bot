@@ -580,12 +580,76 @@ async function loadDashboard() {
 
   renderDecisionSection();
   startHoldTimers(); // BUG-4: timer hold duration berjalan setiap 1 detik setelah render selesai
+  loadScreenerDecisions();
   } catch (err) {
     console.error('[dashboard] loadDashboard error:', err);
     logLine('error', `Dashboard error: ${err.message}`);
     document.getElementById('dashboard-positions').innerHTML = '<span class="text-red-400">Error memuat data.</span>';
     document.getElementById('dashboard-history').innerHTML = '<span class="text-red-400">Error memuat data.</span>';
   }
+}
+
+// ─── Screener Decisions ───────────────────────────────────────────────────────
+async function loadScreenerDecisions() {
+  const listEl    = document.getElementById('screener-decisions-list');
+  const summaryEl = document.getElementById('screener-decisions-summary');
+  if (!listEl) return;
+
+  const res = await api('/screener-decisions?limit=15');
+  if (!res.ok) {
+    listEl.innerHTML = '<span class="text-red-400 text-xs">Gagal memuat.</span>';
+    return;
+  }
+
+  // Summary bar 14 hari
+  const stats = res.stats || [];
+  if (stats.length === 0) {
+    if (summaryEl) summaryEl.textContent = '14 hari: belum ada data';
+  } else {
+    const total = stats.reduce((s, r) => s + r.n, 0);
+    const parts = stats.map(r => {
+      const pct = Math.round(r.n / total * 100);
+      const color = r.verdict === 'approve' ? 'text-green-400' : r.verdict === 'veto' ? 'text-yellow-400' : 'text-red-400';
+      return `<span class="${color}">${r.verdict} ${r.n} (${pct}%)</span>`;
+    });
+    if (summaryEl) summaryEl.innerHTML = `14 hari: ${parts.join(' &nbsp;/&nbsp; ')}`;
+  }
+
+  // Tabel rows
+  const rows = res.data || [];
+  if (rows.length === 0) {
+    listEl.innerHTML = '<div class="text-gray-500 text-xs py-2">Belum ada keputusan screener. Data akan muncul setelah siklus screener pertama berjalan.</div>';
+    return;
+  }
+
+  const verdictBadge = v => {
+    if (v === 'approve') return '<span class="badge badge-green" style="font-size:0.6rem;padding:1px 6px">approve</span>';
+    if (v === 'veto')    return '<span class="badge badge-yellow" style="font-size:0.6rem;padding:1px 6px">veto</span>';
+    return '<span class="badge badge-red" style="font-size:0.6rem;padding:1px 6px">error</span>';
+  };
+
+  listEl.innerHTML = `
+    <table class="w-full text-xs" style="border-collapse:collapse">
+      <thead>
+        <tr class="text-gray-500 border-b border-gray-800">
+          <th class="text-left py-1 pr-2 font-normal">Waktu</th>
+          <th class="text-left py-1 pr-2 font-normal">Pair</th>
+          <th class="text-center py-1 pr-2 font-normal">Score</th>
+          <th class="text-center py-1 pr-2 font-normal">Verdict</th>
+          <th class="text-center py-1 font-normal">LLM calls</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.map(r => `
+          <tr class="border-b border-gray-900 hover:bg-gray-900">
+            <td class="py-1 pr-2 text-gray-500">${new Date(r.timestamp).toLocaleString('id-ID', {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</td>
+            <td class="py-1 pr-2 text-gray-300">${escHtml(r.candidate_pair || '—')}</td>
+            <td class="py-1 pr-2 text-center text-gray-400">${r.candidate_score != null ? r.candidate_score : '—'}</td>
+            <td class="py-1 pr-2 text-center">${verdictBadge(r.verdict)}</td>
+            <td class="py-1 text-center text-gray-500">${r.llm_call_count != null ? r.llm_call_count : '—'}</td>
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
 }
 
 // ─── Positions ────────────────────────────────────────────────────────────────
