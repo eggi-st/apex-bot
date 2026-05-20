@@ -83,11 +83,8 @@ const defaults = {
   })(),
 
   // Equity curve protection | default 20% drawdown dari peak → blokir entry baru.
-  // 0 = disabled. Override dengan nilai lebih kecil untuk proteksi lebih ketat.
-  equityCurveDrawdownLimit: (() => {
-    const v = parseFloat(process.env.EQUITY_CURVE_DRAWDOWN_LIMIT);
-    return isNaN(v) ? 0.20 : v;
-  })(),
+  // 0 = disabled. Ubah via user-config.json: "equityCurveDrawdownLimit": 0.20
+  equityCurveDrawdownLimit: 0.20,
 
   // Trading hours filter | jam WIB yang diblokir untuk entry baru (low liquidity / high risk)
   // Kosong = tidak ada filter. Contoh: [1,2,3,4] untuk blokir 01:00-04:59 WIB
