@@ -213,7 +213,7 @@ router.post('/config', (req, res) => {
   try {
     const stringKeys = ['model', 'sumopodModel', 'sumopodFallbackModel', 'openrouterModel', 'fallbackModel', 'exchange', 'exitStrategyMode', 'signalWeightsFormat'];
     const arrayKeys  = ['whitelistPairs', 'blacklistPairs', 'noEntryHoursWIB', 'roiTable', 'correlationGroups', 'tpLadder', 'strategyProfiles'];
-    const boolKeys   = ['atrDynamicSlTp', 'partialTpEnabled', 'limitOrderEntry', 'enableFundingRate', 'equityCurveCheckInDryRun', 'notifyMarketHealthChange'];
+    const boolKeys   = ['atrDynamicSlTp', 'partialTpEnabled', 'limitOrderEntry', 'enableFundingRate', 'equityCurveCheckInDryRun', 'notifyMarketHealthChange', 'equityBasedSizing'];
 
     // Bounds untuk nilai numerik yang bisa berbahaya jika diset sembarangan
     const numericBounds = {
