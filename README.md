@@ -415,6 +415,26 @@ apex-bot/
 
 > Bottleneck utama bukan server, tapi biaya API OpenRouter (LLM calls ~23.000–46.000/bulan tergantung jumlah posisi aktif).
 
+### Deployment VPS
+
+Setelah clone, gunakan script yang sudah disediakan agar `.env` tidak world-readable:
+
+```bash
+# Setelah fresh clone — beri permission execute dulu (sekali saja)
+chmod +x start.sh update.sh
+
+# Start bot pertama kali
+./start.sh
+
+# Setiap kali ada update dari GitHub
+./update.sh
+```
+
+> **Kenapa perlu `chmod 600 .env`?**
+> `git clone` tidak menyimpan file permission. Di Linux, file baru default ke `644` (bisa dibaca semua user di server).
+> `.env` berisi API key dan secret — wajib dibatasi hanya owner yang bisa baca.
+> Kedua script di atas menjalankan `chmod 600 .env` otomatis setiap kali dipakai.
+
 ---
 
 ## Keamanan
@@ -424,6 +444,7 @@ apex-bot/
 - Gunakan `HOST=127.0.0.1` (default) agar dashboard tidak accessible dari jaringan luar
 - API Indodax: aktifkan hanya permission **View + Trade** — jangan aktifkan Withdraw
 - Jalankan `DRY_RUN=true` dulu minimal beberapa hari sebelum live trading
+- Gunakan `./start.sh` dan `./update.sh` (bukan perintah manual) untuk memastikan `.env` selalu terlindungi
 
 ---
 
