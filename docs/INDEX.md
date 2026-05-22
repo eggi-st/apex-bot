@@ -76,9 +76,9 @@ Panduan lengkap setup, deployment, operasional, dan troubleshooting APEX CEX Bot
 
 | Section | Status |
 |---|---|
-| 01 Getting Started | 🔧 In Progress |
-| 02 Deployment | ✅ Tersedia (`01-deployment.md`) |
-| 03 Operations | 🔧 In Progress |
-| 04 Security | 🔧 In Progress |
-| 05 Reference | ✅ Tersedia (`01-architecture.md`) |
-| 06 Troubleshooting | 🔧 In Progress |
+| 01 Getting Started | ✅ Lengkap |
+| 02 Deployment | ✅ Lengkap |
+| 03 Operations | ✅ Lengkap |
+| 04 Security | ✅ Lengkap |
+| 05 Reference | ✅ Lengkap |
+| 06 Troubleshooting | ✅ Lengkap |
