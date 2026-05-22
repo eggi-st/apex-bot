@@ -684,6 +684,11 @@ async function executeTool(name, args, role) {
 
       state.lockPair(args.pair, { type: 'SELL', triggerSource: role, executionId: sellExecutionId });
 
+      const attribution = args.attribution || {};
+      logger.info(
+        `[exit_execution] pair=${args.pair} source=${attribution.source ?? role} fallback=${attribution.fallback ?? false} confirmAgeMs=${attribution.confirmAgeMs ?? null} reason=${args.reason}`
+      );
+
       // Semua kode setelah lockPair dibungkus dalam try-finally agar lock SELALU
       // dilepas, bahkan jika ada exception tak terduga di antara langkah-langkah di bawah.
       const intendedCoin = pos.amountCoin; // capture sebelum closePosition memodifikasi pos

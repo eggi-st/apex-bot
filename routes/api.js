@@ -476,6 +476,7 @@ router.post('/sell', async (req, res) => {
     const result = await executeTool('place_sell_order', {
       pair,
       reason: reason || 'MANUAL_WEB',
+      attribution: { source: 'manual_web', fallback: false, confirmAgeMs: null },
     }, 'GENERAL');
     // BUG-A3 FIX: executeTool mengembalikan string 'DITOLAK: ...' saat validasi gagal — bukan throw.
     // Sebelumnya: { ok: true, result: 'DITOLAK: ...' } diterima client sebagai sukses.

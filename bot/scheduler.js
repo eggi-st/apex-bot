@@ -213,6 +213,7 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
       }
 
       // Trailing TP: tunggu 10 detik konfirmasi untuk filter spike palsu
+      let confirmAgeMs = null;
       if (trigger.trigger === 'TRAILING_TP') {
         const pending = _trailingConfirmPending.get(pair);
         if (!pending || pending.positionId !== updated.id) {
@@ -225,6 +226,7 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
           return;
         }
         if (Date.now() - pending.triggeredAt < TRAILING_CONFIRM_MS) return;
+        confirmAgeMs = Date.now() - pending.triggeredAt;
         _trailingConfirmPending.delete(pair);
       } else {
         _trailingConfirmPending.delete(pair);
@@ -232,7 +234,11 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
 
       // Eksekusi sell | deterministik, bypass AI
       logger.info(`[exit-poll] ${trigger.trigger} ${pair}: ${trigger.reason}`);
-      const result = await executeTool('place_sell_order', { pair, reason: trigger.trigger }, 'EXIT_POLL');
+      const result = await executeTool('place_sell_order', {
+        pair,
+        reason: trigger.trigger,
+        attribution: { source: 'exit_poller', fallback: false, confirmAgeMs },
+      }, 'EXIT_POLL');
 
       // BUG FIX: Jangan broadcast/unsubscribe kalau sell DITOLAK (misalnya karena
       // manager cycle sedang memegang lock pair yang sama). Jika di-emit, UI akan
@@ -270,6 +276,7 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
     }
     _notifiedBreakeven.delete(pair);
     _breakevenConfirmPending.delete(pair);
+    _trailingConfirmPending.delete(pair);
   }
 
   /**
@@ -354,8 +361,13 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
               } else if (Date.now() - tPending.triggeredAt >= MANAGER_TRAILING_FALLBACK_MS) {
                 // Pending sudah >30 detik tapi belum dieksekusi → price stream mati, fallback execute
                 logger.warn(`[manager] TRAILING_TP ${pos.pair} | fallback setelah ${MANAGER_TRAILING_FALLBACK_MS / 1000}s (price stream tidak responsif)`);
+                const fallbackConfirmAgeMs = Date.now() - tPending.triggeredAt;
                 _trailingConfirmPending.delete(pos.pair);
-                const result = await executeTool('place_sell_order', { pair: pos.pair, reason: 'TRAILING_TP' }, 'MANAGER');
+                const result = await executeTool('place_sell_order', {
+                  pair: pos.pair,
+                  reason: 'TRAILING_TP',
+                  attribution: { source: 'manager_fallback', fallback: true, confirmAgeMs: fallbackConfirmAgeMs },
+                }, 'MANAGER');
                 if (typeof result !== 'string' || !result.startsWith('DITOLAK:')) {
                   _emit({ type: 'trade', action: 'sell', pair: pos.pair, result });
                 } else {
@@ -394,7 +406,11 @@ function createScheduler({ appState, broadcast = null, notify = null, startDelay
               }
             } else {
               logger.info(`[manager] Exit trigger ${pos.pair}: ${trigger.trigger} | ${trigger.reason}`);
-              const result = await executeTool('place_sell_order', { pair: pos.pair, reason: trigger.trigger }, 'MANAGER');
+              const result = await executeTool('place_sell_order', {
+                pair: pos.pair,
+                reason: trigger.trigger,
+                attribution: { source: 'manager', fallback: false, confirmAgeMs: null },
+              }, 'MANAGER');
               if (typeof result !== 'string' || !result.startsWith('DITOLAK:')) {
                 _emit({ type: 'trade', action: 'sell', pair: pos.pair, result });
               } else {

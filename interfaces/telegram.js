@@ -350,7 +350,7 @@ async function handleCommand(chatId, text) {
       const pos = getPositions().find((p) => p.status === 'active' && p.pair === normalPair);
       if (!pos) return send(`Tidak ada posisi aktif untuk *${normalPair}*`);
       send(`⏳ Menjual *${normalPair}*...`);
-      const result = await executeTool('place_sell_order', { pair: normalPair, reason: 'MANUAL_STOP' }, 'TELEGRAM');
+      const result = await executeTool('place_sell_order', { pair: normalPair, reason: 'MANUAL_STOP', attribution: { source: 'manual_telegram', fallback: false, confirmAgeMs: null } }, 'TELEGRAM');
       // Kirim hasil apapun ke user | termasuk kalau DITOLAK
       return send(result);
     }
@@ -429,7 +429,7 @@ async function handleCommand(chatId, text) {
       send(`⚠️ Menjual *${active.length}* posisi...`);
       const results = [];
       for (const pos of active) {
-        const r = await executeTool('place_sell_order', { pair: pos.pair, reason: 'MANUAL_STOP' }, 'TELEGRAM');
+        const r = await executeTool('place_sell_order', { pair: pos.pair, reason: 'MANUAL_STOP', attribution: { source: 'manual_telegram', fallback: false, confirmAgeMs: null } }, 'TELEGRAM');
         const ok = typeof r !== 'string' || !r.startsWith('DITOLAK:');
         results.push(`${ok ? '✅' : '❌'} *${pos.pair}*: ${ok ? 'terjual' : r.replace('DITOLAK: ', '')}`);
       }

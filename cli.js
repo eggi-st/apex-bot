@@ -928,6 +928,7 @@ async function cmdSell(pair) {
     const result = await executeTool('place_sell_order', {
       pair: pair.toUpperCase(),
       reason,
+      attribution: { source: 'manual_cli', fallback: false, confirmAgeMs: null },
     }, 'GENERAL');
 
     if (needsToggle) logger.transports.forEach((t) => { if (t.name === 'console') t.silent = true; });
