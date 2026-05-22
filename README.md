@@ -25,6 +25,20 @@ Bot trading otomatis berbasis AI untuk exchange Indodax (IDR). Menggunakan LLM (
 
 ---
 
+## Dokumentasi
+
+> Panduan lengkap tersedia di folder [`docs/`](docs/INDEX.md)
+
+| Mulai dari... | Link |
+|---|---|
+| Install lokal pertama kali | [Getting Started](docs/01-getting-started/01-local-setup.md) |
+| Deploy ke VPS | [Deployment Guide](docs/02-deployment/01-deployment.md) |
+| Checklist go live | [Live Trading Checklist](docs/01-getting-started/02-live-trading-checklist.md) |
+| Error / masalah | [Troubleshooting](docs/06-troubleshooting/01-troubleshooting.md) |
+| Arsitektur sistem | [Architecture](docs/05-reference/01-architecture.md) |
+
+---
+
 ## Cara Kerja
 
 ```
