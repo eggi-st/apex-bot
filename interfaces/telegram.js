@@ -1,7 +1,7 @@
 const fs   = require('fs');
 const path = require('path');
 const { Telegraf } = require('telegraf');
-const { telegramConfig, isDryRun, getConfig, updateConfig, getActiveProfile, VALID_PROFILES } = require('../config');
+const { telegramConfig, isDryRun, getConfig, loadUserConfig, updateConfig, getActiveProfile, VALID_PROFILES } = require('../config');
 const { runAgent } = require('../agent');
 const {
   getPositions,
@@ -526,7 +526,7 @@ async function handleCommand(chatId, text) {
       const ladder  = Array.isArray(cfg.tpLadder) && cfg.tpLadder.length
         ? cfg.tpLadder.map((t, i) => `  T${i + 1}: +${(t.roi * 100).toFixed(0)}% → jual ${(t.fraction * 100).toFixed(0)}%`).join('\n')
         : '  disabled';
-      return send([
+      const lines = [
         `*Config Aktif* | Profil: \`${profile}\`${isDryRun ? ' | DRY-RUN' : ''}`,
         '',
         `*Risk:* max ${cfg.maxPositions} posisi | modal maks ${formatIDR(cfg.maxDeploymentIDR)}`,
@@ -540,7 +540,13 @@ async function handleCommand(chatId, text) {
         `*Cooldown:* SL ${cfg.cooldownAfterSlMinutes}m | TP ${cfg.cooldownAfterTpMinutes}m`,
         `*Screener:* setiap ${cfg.screenerIntervalMinutes}m | min score ${cfg.minEntryScore} | vol min ${formatIDR(cfg.minVolume24hIDR)}`,
         `*Exit mode:* ${cfg.exitStrategyMode}`,
-      ].join('\n'));
+      ];
+      const muts = loadUserConfig()._mutations || {};
+      const mutKeys = Object.keys(muts);
+      if (mutKeys.length) {
+        lines.push('', `⚙️ *Lessons overrides:* ${mutKeys.map((k) => `\`${k}\` (${muts[k].ts?.slice(0, 10)})`).join(', ')}`);
+      }
+      return send(lines.join('\n'));
     }
 
     // /profile NAMA | ganti trading profile

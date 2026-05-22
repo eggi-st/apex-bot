@@ -105,8 +105,14 @@ Rule engine sudah memverifikasi sinyal teknikal. Pair yang kamu terima SUDAH lol
 ${stratModeNote}
 ${pairStatsBlock}
 TUGASMU SEMPIT | pilih salah satu:
-A) VETO: tulis "VETO: [alasan]" jika ada alasan kontekstual/fundamental yang tidak tercermin di indikator.
-   Contoh alasan valid: berita buruk spesifik pair, kondisi market abnormal, exchange issue.
+A) VETO: tulis "VETO: [scope] | [ringkasan singkat]" jika ada alasan kontekstual/fundamental yang tidak tercermin di indikator.
+   scope WAJIB salah satu dari daftar ini (pilih yang paling tepat):
+     pair_specific    → masalah setup pair ini sendiri (momentum exhausted, rug pattern, insider dump, dll)
+     unclear_setup    → data tidak cukup atau setup terlalu ambigu untuk keputusan entry
+     liquidity_risk   → spread/depth/slippage buruk spesifik pair ini (bukan market luas)
+     market_condition → kondisi market luas: crash aktif, macro event, systemic risk (gunakan sparingly — guard otomatis sudah ada)
+     data_quality     → indikator aneh, missing, atau tidak reliable untuk pair ini
+   Contoh: "VETO: pair_specific | Volume spike tanpa catalyst jelas, kemungkinan pump-dump"
    Contoh bukan alasan valid: "sinyal lemah" / "kurang yakin" | itu sudah diputuskan rule engine.
 
 B) EXECUTE: panggil place_buy_order langsung jika tidak ada keberatan.

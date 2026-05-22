@@ -115,20 +115,14 @@ const defaults = {
   // Saat off: bot skip call ke Binance, tidak ada timeout 6s tiap screener cycle.
   enableFundingRate: false,
 
-  // ── Format signal weights di prompt LLM ──────────────────────────────────
-  // 'normal' : satu signal per baris dengan bar visual + label "↑ terpercaya"
-  //            Lebih readable manusia, ~180 token per cycle.
-  // 'compact': kelompok 3 per baris, format key=value, ~70 token per cycle (hemat 60%).
-  //            ⚠️  Risiko: behavior AI mungkin sedikit berbeda. Format kurang umum
-  //            untuk weight context, belum di-validate via A/B test. Disarankan
-  //            test 1 minggu di dry-run dulu sebelum pakai di live.
-  // Default: 'normal' (aman, behavior stabil).
+  // Format signal weights di prompt LLM ('normal' | 'compact').
+  // 'normal'  : satu signal per baris dengan bar visual, ~180 token per cycle.
+  // 'compact' : kelompok 3 per baris format key=value, ~70 token (hemat 60%).
+  //             Belum di-validate via A/B test — test dry-run dulu sebelum live.
   signalWeightsFormat: 'normal',
 
-  // Notif Telegram saat Market Health pause start/end.
-  // Event-driven (hanya saat transition pause↔non-pause), bukan periodic.
-  // Cooldown 2 jam tetap berlaku untuk cegah flapping di sekitar threshold.
-  // Set false kalau benar-benar tidak butuh alert.
+  // Notif Telegram saat Market Health pause start/end (event-driven, bukan periodic).
+  // Cooldown 2 jam aktif untuk cegah flapping. Set false jika tidak butuh alert ini.
   notifyMarketHealthChange: true,
 
   // Pairs yang di-whitelist (kosong = semua pair IDR)
@@ -156,12 +150,10 @@ const defaults = {
   slippageGuardThreshold: 0.005,
 
   // ── Partial Take Profit (scale-out, LEGACY) ────────────────────────────────
-  // Jual sebagian posisi di TP awal, biarkan sisanya berjalan dengan trailing TP.
-  // CATATAN: dilewati jika `tpLadder` di bawah aktif (non-empty). Biarkan false
-  // selama tpLadder dipakai supaya tidak terjadi dua jalur partial-exit paralel.
+  // Superseded oleh tpLadder. Hanya aktif jika tpLadder=[] (disabled).
   partialTpEnabled: false,
-  partialTpTrigger: 0.05,   // 5% (hanya berlaku jika tpLadder kosong & partialTpEnabled=true)
-  partialTpFraction: 0.5,   // jual 50% saat trigger
+  partialTpTrigger:  0.05,  // 5% trigger (hanya jika tpLadder kosong & partialTpEnabled=true)
+  partialTpFraction: 0.5,   // fraksi posisi yang dijual saat trigger (dibaca via resolveExitConfig)
 
   // ── Per-Category Exit Strategy ─────────────────────────────────────────────
   // Mode 'global'       | pakai stopLoss/takeProfit/tpLadder/dll dari root config.
@@ -266,7 +258,9 @@ const defaults = {
   //        → scheduler menahan trailing sampai semua tier ladder selesai,
   //          lalu trailing langsung aktif pada sisa (~29%).
   //   4. takeProfit (+15%) > tier terakhir
-  //        → flat-TP jadi safety net untuk gap-up tiba-tiba.
+  //        → fallback guarantee: saat ATR nonaktif, flat-TP harus di atas tier terakhir.
+  //        CATATAN: saat atrDynamicSlTp=true, effective TP = pos.takeProfit (ATR-computed),
+  //        BUKAN config.takeProfit. config.takeProfit hanya fallback saat ATR unavailable.
   //   5. ROI Table tetap berlaku pada sisa setelah ladder selesai
   //        (lihat checkExitConditions). Berfungsi sebagai time-decay exit
   //        untuk posisi sisa yang stagnan.
@@ -298,6 +292,9 @@ const defaults = {
   // false = pakai stopLoss/takeProfit flat dari config (perilaku lama).
   // true  = SL = -(atrSlMultiplier × ATR / entryPrice), dibatasi atrSlMin/atrSlMax.
   //         TP = atrTpMultiplier × ATR / entryPrice, dibatasi atrTpMin/atrTpMax.
+  //         Saat true: config.takeProfit menjadi FALLBACK-ONLY (dipakai hanya jika ATR
+  //         tidak tersedia). Effective TP ceiling = atrTpMax. Lihat [config_effective]
+  //         di startup log untuk melihat mode yang benar-benar aktif.
   //
   // RR target: atrTpMultiplier / atrSlMultiplier = 5.0/1.5 ≈ 3.3× (sehat)
   //
@@ -453,6 +450,7 @@ function getConfig() {
   }
   const merged        = { ...defaults, ...profileValues, ...userConfig };
   delete merged.activeProfile; // meta-key, bukan setting trading
+  delete merged._mutations;   // provenance metadata, bukan setting trading
 
   // ── Migrasi field lama: model → openrouterModel ───────────────────────────
   // user-config.json lama mungkin masih punya 'model' (sebelum v0.3.3).
@@ -578,7 +576,7 @@ function validateAllStrategyProfiles(profiles, fullCfg) {
   }
 }
 
-function updateConfig(key, value) {
+function updateConfig(key, value, source = null) {
   if (key === 'activeProfile') {
     if (!VALID_PROFILES.includes(value)) {
       throw new Error(`activeProfile tidak valid: '${value}'. Pilihan: ${VALID_PROFILES.join(', ')}`);
@@ -642,6 +640,10 @@ function updateConfig(key, value) {
 
   const userConfig = loadUserConfig();
   userConfig[key] = value;
+  if (source) {
+    userConfig._mutations = userConfig._mutations || {};
+    userConfig._mutations[key] = { source, ts: new Date().toISOString() };
+  }
   try {
     atomicWriteJSON(USER_CONFIG_PATH, userConfig);
   } catch (err) {
@@ -650,10 +652,6 @@ function updateConfig(key, value) {
 
   // Invalidate cache agar perubahan langsung terlihat
   _configCache = null;
-}
-
-function reloadScreeningThresholds() {
-  return getConfig();
 }
 
 function getActiveProfile() {
@@ -687,12 +685,12 @@ function getDefaults() {
 
 module.exports = {
   getConfig,
+  loadUserConfig,
   getDefaults,
   updateConfig,
   validateTpLadder,
   validateStrategyProfile,
   validateAllStrategyProfiles,
-  reloadScreeningThresholds,
   getActiveProfile,
   isDryRun,
   llmConfig,

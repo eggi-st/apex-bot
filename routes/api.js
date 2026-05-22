@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getConfig, getDefaults, updateConfig, isDryRun, PROFILES, VALID_PROFILES, getActiveProfile } = require('../config');
+const { getConfig, loadUserConfig, getDefaults, updateConfig, isDryRun, PROFILES, VALID_PROFILES, getActiveProfile } = require('../config');
 const { getPositions, getPosition, clearSessionLocks, getDailyLoss, isDailyLossLimitHit, getActiveLocks } = require('../state');
 const { getCategoryWithMeta } = require('../utils/category');
 
@@ -200,7 +200,8 @@ router.get('/pnl-calendar', (req, res) => {
 // ─── Config ───────────────────────────────────────────────────────────────────
 
 router.get('/config', (req, res) => {
-  res.json({ ok: true, data: getConfig(), defaults: getDefaults() });
+  const userCfg = loadUserConfig();
+  res.json({ ok: true, data: getConfig(), defaults: getDefaults(), mutations: userCfg._mutations || {} });
 });
 
 router.post('/config', (req, res) => {

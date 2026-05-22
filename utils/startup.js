@@ -10,7 +10,7 @@
 const logger   = require('./logger');
 const { formatIDR } = require('./number');
 const { S }    = require('./banner');
-const { getConfig, isDryRun } = require('../config');
+const { getConfig, isDryRun, loadUserConfig } = require('../config');
 const {
   getPositions,
   getPosition,
@@ -31,6 +31,38 @@ async function runStartupChecks({ notify = null } = {}) {
   const issues  = [];
   let   balIDR  = 0;
   let   exchOk  = false;
+
+  // ── 0. Effective config summary ──────────────────────────────────────────────
+  // Log semantic yang benar-benar aktif, bukan raw config values.
+  // Membedakan dormant config dari operational config secara eksplisit.
+  {
+    const pct = (v) => v != null ? `${(v * 100).toFixed(1)}%` : '?';
+    const tpSrc = config.atrDynamicSlTp
+      ? `ATR(floor=${pct(config.atrTpMin)},ceil=${pct(config.atrTpMax)})`
+      : `flat(${pct(config.takeProfit)})`;
+    const slSrc = config.atrDynamicSlTp
+      ? `ATR(ceil=${pct(config.atrSlMax)},floor=${pct(config.atrSlMin)})`
+      : `flat(${pct(config.stopLoss)})`;
+    const dailyLossEff = config.dailyLossLimitPct > 0
+      ? `${formatIDR(config.dailyLossLimitIDR)}(from_pct_${pct(config.dailyLossLimitPct)})`
+      : `${formatIDR(config.dailyLossLimitIDR)}(flat)`;
+    logger.info(
+      `[config_effective]` +
+      ` tp=${tpSrc}` +
+      ` | sl=${slSrc}` +
+      ` | tpLadder=${config.tpLadder?.length ? `${config.tpLadder.length}-tier` : 'disabled'}` +
+      ` | profiles=${config.exitStrategyMode === 'per_category' ? 'per_category' : 'inactive(global)'}` +
+      ` | dailyLoss=${dailyLossEff}` +
+      ` | exposure=${config.maxPortfolioExposurePct > 0 ? `${pct(config.maxPortfolioExposurePct)}` : 'disabled'}` +
+      ` | equitySizing=${config.equityBasedSizing ? 'on' : 'off'}`
+    );
+    const userCfg = loadUserConfig();
+    const mutations = userCfg._mutations || {};
+    const mutatedKeys = Object.keys(mutations);
+    if (mutatedKeys.length) {
+      logger.info(`[config_effective] lessons_overrides: ${mutatedKeys.map((k) => `${k}@${mutations[k].ts?.slice(0, 10)}`).join(', ')}`);
+    }
+  }
 
   // ── 1. Koneksi exchange ──────────────────────────────────────────────────────
   try {
@@ -162,7 +194,15 @@ async function runStartupChecks({ notify = null } = {}) {
             } else {
               // SELL confirmed: posisi seharusnya TIDAK ada di state.json —
               // jika masih ada, berarti closePosition/partialClosePosition belum jalan sebelum crash.
-              if (existingPos) {
+              //
+              // Exception: partial TP sell — amount_coin jauh lebih kecil dari pos.amountCoin
+              // karena hanya menjual sebagian. Posisi masih aktif adalah state yang benar.
+              // Gap B (accepted): partialClosePosition belum jalan → canary SELL_PARTIAL_FILL
+              // akan mendeteksi anomali di sell berikutnya, tidak perlu manual review.
+              const isLikelyPartial = intent.amount_coin > 0 && existingPos
+                && intent.amount_coin < existingPos.amountCoin * 0.99;
+
+              if (existingPos && !isLikelyPartial) {
                 manualReviewCount++;
                 logger.error(`[startup] ORPHAN SELL: orderId=${matchedOrder.orderId} pair=${intent.pair} — sell tereksekusi tapi posisi masih aktif di state.json`);
                 notify?.(
@@ -172,6 +212,13 @@ async function runStartupChecks({ notify = null } = {}) {
                   `AmountCoin: ${intent.amount_coin ?? '-'}\n` +
                   `*State tidak di-update sebelum crash — verifikasi & tutup posisi manual.*\n` +
                   `Bot di-pause sampai resolved.`
+                );
+              } else if (existingPos && isLikelyPartial) {
+                logger.warn(
+                  `[startup] Partial sell confirmed (orderId=${matchedOrder.orderId} pair=${intent.pair})` +
+                  ` — posisi masih aktif, normal untuk partial TP.` +
+                  ` intentCoin=${intent.amount_coin} posCoin=${existingPos.amountCoin}` +
+                  ` | canary: SELL_PARTIAL_FILL`
                 );
               }
             }

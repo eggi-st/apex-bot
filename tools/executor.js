@@ -215,13 +215,18 @@ async function executeTool(name, args, role) {
         }
       }
 
-      // Validasi TP harus di atas break-even biaya trading
+      // Validasi effective TP floor harus di atas break-even biaya trading.
+      // Saat ATR aktif: runtime menggunakan ATR-computed TP (pos.takeProfit),
+      // bukan config.takeProfit flat. Validasi pakai effective floor yang sesuai:
+      //   ATR aktif  → atrTpMin (minimum ATR TP yang mungkin dihasilkan)
+      //   ATR nonaktif → config.takeProfit (flat value yang akan dipakai)
       const sellFeeType = 'taker'; // exit biasanya market
       const minProfit = breakEvenPercent(buyFeeType, sellFeeType);
-      // Selalu pakai config.takeProfit | AI tidak boleh override setting user
-      const requestedTp = config.takeProfit;
-      if (requestedTp <= minProfit) {
-        return `DITOLAK: Take profit ${formatPercent(requestedTp)} tidak cukup menutupi biaya trading. Minimum: ${formatPercent(minProfit, 4)} (${feeSummaryText(buyFeeType, sellFeeType)})`;
+      const effectiveTpFloor = config.atrDynamicSlTp
+        ? (config.atrTpMin ?? config.takeProfit)
+        : config.takeProfit;
+      if (effectiveTpFloor <= minProfit) {
+        return `DITOLAK: TP floor ${formatPercent(effectiveTpFloor)} tidak cukup menutupi biaya trading. Minimum: ${formatPercent(minProfit, 4)} (${feeSummaryText(buyFeeType, sellFeeType)})`;
       }
 
       const bal = await exchange.getBalance();
@@ -366,6 +371,23 @@ async function executeTool(name, args, role) {
         return `GAGAL: Jumlah coin yang diterima dari exchange tidak valid (${amountCoin}). Cek posisi manual di Indodax.`;
       }
 
+      // ── Fill cross-validation (observability only, tidak block execution) ──────
+      // Cek: receive_coin × fill_price ≈ spent_IDR × (1 - fee)
+      // Hanya jika exchange return amountCoin (bukan fallback kalkulasi — trivially pass).
+      if (order.amountCoin > 0 && !order.dryRun && entryPrice > 0) {
+        const impliedSpent  = order.amountCoin * entryPrice;
+        const expectedSpent = deploymentIDR * (1 - (RATES.buy[buyFeeType] ?? RATES.buy.taker));
+        const deltaPct      = Math.abs(impliedSpent - expectedSpent) / deploymentIDR * 100;
+        if (deltaPct > 1) {
+          logger.warn(
+            `[executor] FILL_XVAL ${args.pair}: receive_coin×price=${Math.round(impliedSpent)} IDR` +
+            ` vs expected=${Math.round(expectedSpent)} IDR | delta=${deltaPct.toFixed(2)}% | executionId=${executionId}`
+          );
+        } else {
+          logger.debug(`[executor] fill_xval ${args.pair}: delta=${deltaPct.toFixed(2)}% OK`);
+        }
+      }
+
       // Fetch indikator SEBELUM addPosition | butuh untuk snapshot & signal weighting
       // Promise.allSettled: semua non-fatal, posisi tetap dibuka meski data partial
       let ind = null, ind4 = null, fgVal = null;
@@ -464,6 +486,9 @@ async function executeTool(name, args, role) {
           buyFeeType,
           sellFeeType,
           indicatorSnapshot,
+          screenerCycleId : args._screenerCycleId  || null,
+          candidateRank   : args._candidateRank    ?? null,
+          ruleScore       : args._ruleScore        ?? null,
         });
         // Posisi berhasil tercatat — intent selesai sepenuhnya
         db.updateOrderIntent(intentId, { status: 'CONFIRMED', exchangeOrderId: order.orderId });
@@ -661,6 +686,7 @@ async function executeTool(name, args, role) {
 
       // Semua kode setelah lockPair dibungkus dalam try-finally agar lock SELALU
       // dilepas, bahkan jika ada exception tak terduga di antara langkah-langkah di bawah.
+      const intendedCoin = pos.amountCoin; // capture sebelum closePosition memodifikasi pos
       let order;
       let closed;
       let fillPrice = 0;  // declared outside try so it's accessible for telegram/return below
@@ -731,6 +757,23 @@ async function executeTool(name, args, role) {
         }
 
         closed = state.closePosition(args.pair, fillPrice, order.orderId);
+
+        // ── Sell fill-ratio logging (observability only, tidak block execution) ──
+        // order.amountCoin = spend_<coin> dari exchange (actual fill).
+        // intendedCoin = pos.amountCoin sebelum sell (intent).
+        if (order.amountCoin > 0 && intendedCoin > 0 && !order.dryRun) {
+          const fillRatio  = order.amountCoin / intendedCoin;
+          const dustCoin   = intendedCoin - order.amountCoin;
+          const dustIDR    = dustCoin * fillPrice;
+          if (fillRatio < 0.99) {
+            logger.warn(
+              `[executor] SELL_PARTIAL_FILL ${args.pair}: ratio=${(fillRatio * 100).toFixed(2)}%` +
+              ` | dust=${dustCoin.toFixed(8)} coin (≈ ${Math.round(dustIDR)} IDR) | executionId=${sellExecutionId}`
+            );
+          } else {
+            logger.debug(`[executor] sell fill_ratio ${args.pair}: ${(fillRatio * 100).toFixed(2)}% OK`);
+          }
+        }
       } finally {
         // Lepaskan lock SELALU | termasuk saat exception tak terduga
         state.unlockPair(args.pair, { executionId: sellExecutionId });

@@ -73,6 +73,7 @@ function addPosition({
   pair, strategy, entryPrice, amountCoin, amountIDR,
   stopLoss, takeProfit, orderId, buyFeeType = 'taker', sellFeeType = 'taker',
   indicatorSnapshot = null,
+  screenerCycleId = null, candidateRank = null, ruleScore = null,
 }) {
   const state = loadState();
   const pos = {
@@ -98,6 +99,9 @@ function addPosition({
     pnlPercent: 0,
     pnlIDR: 0,
     indicatorSnapshot,  // snapshot kondisi pasar saat entry | untuk analitik retroaktif
+    screenerCycleId,    // kausal linkage ke screener_decisions.cycle_id
+    candidateRank,      // posisi di qualified list (1=primary, 2=fallback#1, ...)
+    ruleScore,          // skor rule engine saat dipilih
   };
   state.positions = state.positions || [];
   state.positions.push(pos);

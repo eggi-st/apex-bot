@@ -10,7 +10,7 @@ const { C, version, printLogo } = require('./utils/banner');
 const dataDir = path.join(__dirname, 'data');
 if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir);
 
-const { getConfig, updateConfig, isDryRun } = require('./config');
+const { getConfig, loadUserConfig, updateConfig, isDryRun } = require('./config');
 const { getPositions, clearSessionLocks } = require('./state');
 const { getRecent: getRecentDecisions } = require('./decision-log');
 const { getStats, addLesson } = require('./lessons');
@@ -49,6 +49,7 @@ const COMMANDS = {
   category:  'Manage pair categories (list/add/remove/auto/discover/unmapped/digest)',
   equity:    'Inspect/reset Equity Curve Protection (status|reset)',
   market:    'Market Health status + pause history',
+  decisions: 'Attribution analytics | cascade performance, veto scope, candidate rank, candle age',
   run:       'Jalankan bot dalam mode interactive (CTRL+C untuk stop)',
   help:      'Tampilkan bantuan ini',
 };
@@ -88,6 +89,7 @@ async function main() {
     case 'equity':   return cmdEquity(params[0]);
     case 'market':   return cmdMarket();
     case 'squeeze':  return cmdSqueeze(params[0], params[1]);
+    case 'decisions': return cmdDecisions();
     default:
       print(`[ERR] Perintah tidak dikenal: "${command}"\nJalankan "apex help" untuk daftar perintah.`);
   }
@@ -465,6 +467,98 @@ async function cmdInsights() {
   print('');
 }
 
+async function cmdDecisions() {
+  printHeader('ATTRIBUTION ANALYTICS');
+  const db = require('./utils/db');
+
+  // ── 1. Decision Cadence ──────────────────────────────────────────────────
+  print(`\n  ${C.bold}${C.cyan}Keputusan Screener${C.reset}`);
+  const cadence = db.getDecisionCadence();
+  if (!cadence || cadence.total === 0) {
+    print(`  ${C.dim}Belum ada data. Screener perlu dijalankan minimal sekali.${C.reset}`);
+  } else {
+    print(`  ${C.dim}Total: ${cadence.total} keputusan${C.reset}`);
+    for (const r of cadence.byVerdict) {
+      const pct = ((r.n / cadence.total) * 100).toFixed(0);
+      const clr = r.verdict === 'approve' ? C.green : r.verdict === 'veto' ? C.red : C.dim;
+      print(`    ${clr}${(r.verdict || 'lain').padEnd(8)}${C.reset}  ${C.white}${String(r.n).padStart(4)}${C.reset}  ${C.dim}${pct}%${C.reset}`);
+    }
+    const approves = cadence.byCascade.filter((r) => r.verdict === 'approve');
+    if (approves.length) {
+      print(`\n  ${C.dim}Cascade depth (approve):${C.reset}`);
+      for (const r of approves) {
+        const label = r.cascade_index === 0 ? 'primary' : `fallback #${r.cascade_index}`;
+        print(`    ${C.dim}depth ${r.cascade_index}${C.reset}  ${C.white}${String(r.n).padStart(3)}${C.reset}  ${C.dim}(${label})${C.reset}`);
+      }
+    }
+  }
+
+  // ── 2. Veto Scope ────────────────────────────────────────────────────────
+  print(`\n  ${C.bold}${C.cyan}Veto Scope Breakdown${C.reset}`);
+  const scopes = db.getVetoScopeBreakdown();
+  if (!scopes.length) {
+    print(`  ${C.dim}Belum ada veto dengan scope tercatat.${C.reset}`);
+  } else {
+    const CASCADE_SCOPES = new Set(['pair_specific', 'unclear_setup', 'liquidity_risk']);
+    const totalVeto = scopes.reduce((s, r) => s + r.n, 0);
+    for (const r of scopes) {
+      const pct = ((r.n / totalVeto) * 100).toFixed(0);
+      const tag = CASCADE_SCOPES.has(r.scope) ? `${C.green}[cascade✓]${C.reset}` : `${C.red}[stop]${C.reset}`;
+      print(`    ${C.white}${(r.scope || 'unknown').padEnd(18)}${C.reset}  ${String(r.n).padStart(3)}  ${C.dim}${pct}%${C.reset}  ${tag}`);
+    }
+  }
+
+  // ── 3. Candidate Rank Performance ────────────────────────────────────────
+  print(`\n  ${C.bold}${C.cyan}Performa per Rank Kandidat${C.reset}`);
+  const ranks = db.getCandidateRankPerformance();
+  if (!ranks.length) {
+    print(`  ${C.dim}Belum ada trade dengan lineage screener.${C.reset}`);
+    print(`  ${C.dim}Tersedia setelah trade pertama dengan cascade aktif.${C.reset}`);
+  } else {
+    print(`  ${C.dim}  Rank          Trades  WinRate  AvgPnL${C.reset}`);
+    for (const r of ranks) {
+      const label   = r.candidate_rank === 1 ? 'primary  ' : `fallback#${r.candidate_rank - 1}`;
+      const pnlClr  = (r.avg_pnl_pct ?? 0) >= 0 ? C.green : C.red;
+      const pnlSign = (r.avg_pnl_pct ?? 0) >= 0 ? '+' : '';
+      const wrClr   = (r.win_rate_pct ?? 0) >= 50 ? C.green : C.red;
+      print(`    ${C.dim}R${r.candidate_rank}${C.reset} ${C.dim}(${label})${C.reset}  ${String(r.n).padStart(6)}  ${wrClr}${String(r.win_rate_pct ?? 0).padStart(5)}%${C.reset}  ${pnlClr}${pnlSign}${(r.avg_pnl_pct ?? 0).toFixed(2)}%${C.reset}`);
+    }
+  }
+
+  // ── 4. Missed Opportunities ──────────────────────────────────────────────
+  print(`\n  ${C.bold}${C.cyan}Missed Opportunities${C.reset}  ${C.dim}(primary diveto → fallback trade)${C.reset}`);
+  const missed = db.getMissedOpportunities(10);
+  if (!missed.length) {
+    print(`  ${C.dim}Belum ada data. Butuh: primary veto + fallback trade dalam satu siklus.${C.reset}`);
+  } else {
+    for (const r of missed) {
+      const ts      = (r.timestamp || '').slice(5, 16).replace('T', ' ');
+      const pnlClr  = (r.pnl_pct ?? 0) >= 0 ? C.green : C.red;
+      const pnlSign = (r.pnl_pct ?? 0) >= 0 ? '+' : '';
+      const summary = r.veto_summary ? ` ${C.dim}| ${r.veto_summary.slice(0, 38)}${C.reset}` : '';
+      print(`    ${C.dim}${ts}${C.reset}  ${C.red}✕${C.reset} ${C.white}${r.vetoed_pair}${C.reset} ${C.dim}(${r.veto_scope || '?'})${C.reset}${summary}`);
+      print(`          ${C.dim}→${C.reset} ${C.white}${r.fallback_pair}${C.reset}  ${pnlClr}${pnlSign}${(r.pnl_pct ?? 0).toFixed(2)}%${C.reset}  ${C.dim}${r.outcome || ''}${C.reset}`);
+    }
+  }
+
+  // ── 5. Candle Age Distribution ───────────────────────────────────────────
+  print(`\n  ${C.bold}${C.cyan}Candle Age 1H saat Entry${C.reset}`);
+  const candle = db.getCandleAgeDistribution();
+  if (!candle.length) {
+    print(`  ${C.dim}Belum ada data candle age di indicator_snapshot.${C.reset}`);
+  } else {
+    for (const r of candle) {
+      const pnlClr  = (r.avg_pnl ?? 0) >= 0 ? C.green : C.red;
+      const pnlSign = (r.avg_pnl ?? 0) >= 0 ? '+' : '';
+      print(`    ${C.white}${(r.bucket || '').padEnd(8)}${C.reset}  ${C.dim}${String(r.n).padStart(3)} trade${C.reset}  avg PnL ${pnlClr}${pnlSign}${(r.avg_pnl ?? 0).toFixed(2)}%${C.reset}`);
+    }
+  }
+
+  print('');
+  print(`  ${C.dim}Data tumbuh seiring trade. Revisit setelah 20-30 trade dengan lineage.${C.reset}`);
+  print('');
+}
+
 async function cmdLessons(sub, rest) {
   // apex lessons add <teks> | apex lessons [filter]
   if (sub === 'add') {
@@ -586,6 +680,14 @@ async function cmdConfig(key, value) {
           display = String(val ?? '|');
         }
         print(`    ${C.dim}${k.padEnd(32)}${C.reset}${C.white}${display}${C.reset}`);
+      }
+    }
+    const muts = loadUserConfig()._mutations || {};
+    const mutKeys = Object.keys(muts);
+    if (mutKeys.length) {
+      print(`\n  ${C.bold}${C.yellow}Lessons Overrides${C.reset}`);
+      for (const k of mutKeys) {
+        print(`    ${C.dim}${k.padEnd(32)}${C.reset}${C.yellow}[lessons @ ${muts[k].ts?.slice(0, 10)}]${C.reset}`);
       }
     }
     print('');
@@ -896,6 +998,7 @@ async function cmdRun() {
         case 'category': await cmdCategory(rest[0], rest[1], rest[2]); break;
         case 'equity':   await cmdEquity(rest[0]); break;
         case 'market':   await cmdMarket(); break;
+        case 'decisions': await cmdDecisions(); break;
         case 'help':     printRunHelp(); break;
         default:         await cmdAsk(full); break;
       }
@@ -1064,6 +1167,8 @@ function printHelp() {
         ['status',                'Posisi aktif dan ringkasan portfolio'],
         ['balance',               'Saldo IDR dan koin di Indodax'],
         ['stats',                 'Win rate, total P&L, lessons tersimpan'],
+        ['insights',              'Analisis pola entry | jam, RSI, MA, Fear&Greed'],
+        ['decisions',             'Attribution analytics | cascade, veto scope, candidate rank'],
         ['today',                 'Summary P&L hari ini (WIB)'],
         ['history [n]',           'Decision log (default: 10 terakhir)'],
         ['lessons [filter]',      'Semua lessons tersimpan'],
@@ -1170,6 +1275,7 @@ function printHelp() {
     ['history / h',         'Log keputusan terakhir'],
     ['stats   / ss',        'Statistik trading'],
     ['insights / ins',      'Analisis pola entry'],
+    ['decisions',           'Attribution analytics | cascade, veto scope, rank'],
     ['circuit / cb',        'Status semua circuit breaker'],
     ['cooldown / cd',       'Pair yang masih cooldown'],
     ['blacklist / bl',      'Auto-blacklist'],

@@ -111,21 +111,48 @@ function _scoreToAmount(score, config) {
   return min;
 }
 
+// ─── Veto scope parser ────────────────────────────────────────────────────────
+// Hanya token scope yang diparsing — summary dianggap opaque telemetry text.
+// Scope → cascade: apakah veto ini pair-local (cascade OK) atau market-wide (stop cascade).
+function _parseVetoScope(text) {
+  const match   = text.match(/^VETO:\s*([a-z_]+)/im);
+  const scope   = match ? match[1].toLowerCase() : 'unclear_setup';
+  const cascade = ['pair_specific', 'unclear_setup', 'liquidity_risk'].includes(scope);
+  return { scope, cascade };
+}
+
 // ─── SCREENER: hardcoded data collection, LLM hanya untuk keputusan ──────────
 async function runScreenerDirect(config, extraContext = '') {
   const { detectMarketRegime, getIndicators, formatIndicatorsForLLM } = require('./tools/indicators');
   const { getBTCFundingRate } = require('./tools/sentiment');
   const { getPairStatsRecent } = require('./lessons');
 
+  const cycleStartMs  = Date.now();
+  const timing        = { preStep: 0, candidates: 0, indicators: 0, rules: 0, llm: 0, execution: 0 };
+  let llmCallCount    = 0;
+  let cascadeDepth    = 0; // ci value at approve/exhaust (0=primary approved, 1=fallback#1, ...)
+  let indicatorPairs  = 0;
+  const _logTEarly = (exit) => logger.info(
+    `[screener_timing] exit=${exit}` +
+    ` | preStepMs=${timing.preStep}` +
+    ` | candidatesMs=${timing.candidates}` +
+    ` | indicatorsMs=${timing.indicators}` +
+    ` | indicatorPairs=${indicatorPairs}` +
+    ` | rulesMs=${timing.rules}` +
+    ` | totalMs=${Date.now() - cycleStartMs}`
+  );
+
   // ── Pre-step: paralel | regime 1D + BTC 1H momentum + funding rate (optional)
   const { getConfig } = require('./config');
   const fundingOn = !!getConfig().enableFundingRate;
   logger.info(`[screener] Pre-step: regime, BTC 1H${fundingOn ? ', funding rate' : ''}`);
+  const _preT = Date.now();
   const [regimeResult, btc1hResult, fundingResult] = await Promise.allSettled([
     detectMarketRegime('BTC/IDR'),
     getIndicators('BTC/IDR', '1h'),
     getBTCFundingRate(),  // sudah self-aware feature flag (return null bila disabled)
   ]);
+  timing.preStep = Date.now() - _preT;
 
   const regime  = regimeResult.status  === 'fulfilled' ? regimeResult.value  : { regime: 'UNKNOWN', reason: 'fetch gagal' };
   const btc1h   = btc1hResult.status   === 'fulfilled' ? btc1hResult.value   : null;
@@ -145,10 +172,12 @@ async function runScreenerDirect(config, extraContext = '') {
   if (btc1hCrash) {
     const info = `RSI=${btc1h.rsi.toFixed(1)}, MA=${btc1h.maSignal}, MACD=${btc1h.macd?.trend || 'N/A'}`;
     logger.warn(`[screener] BTC 1H crash guard aktif (${info}) | semua entry diblokir`);
+    _logTEarly('btc_crash');
     return `SCREENER skip: BTC/IDR 1H downtrend kuat (${info}). Entry semua pair ditahan | tunggu BTC stabil.`;
   }
   if (fundingBlock) {
     logger.warn(`[screener] Funding rate block aktif (${funding.ratePercent}) | risiko long squeeze tinggi`);
+    _logTEarly('funding_block');
     return `SCREENER skip: Funding rate BTC ${funding.ratePercent} (${funding.signal}). ${funding.advice}`;
   }
 
@@ -163,12 +192,16 @@ async function runScreenerDirect(config, extraContext = '') {
   // Langkah 1: ambil kandidat
   logger.info('[screener] Langkah 1: ambil top candidates');
   let candidatesRaw;
+  const _candT = Date.now();
   try {
     candidatesRaw = await executeTool('get_top_candidates', { limit: 5, regime1D: regime.regime }, 'SCREENER');
   } catch (err) {
+    timing.candidates = Date.now() - _candT;
     logger.error(`[screener] get_top_candidates gagal: ${err.message}`);
+    _logTEarly('candidates_error');
     return 'Gagal ambil kandidat.';
   }
+  timing.candidates = Date.now() - _candT;
 
   // Parse nama pair dari hasil (format: "1. XRP/IDR\n   Harga...")
   const pairMatches = [...String(candidatesRaw).matchAll(/\d+\.\s+(\S+\/IDR)/g)];
@@ -189,12 +222,15 @@ async function runScreenerDirect(config, extraContext = '') {
       }
     } catch { /* fallback ke default */ }
     logger.info(`[screener] Skip cycle: ${reason}`);
+    _logTEarly('no_candidates');
     return `Tidak ada kandidat: ${reason}.`;
   }
 
   // Langkah 2: ambil indikator 1H dan 4H untuk tiap pair
   logger.info(`[screener] Langkah 2: ambil indikator 1H+4H untuk ${topPairs.join(', ')}`);
+  indicatorPairs = topPairs.length;
   const indicatorResults = [];
+  const _indT = Date.now();
   for (const pair of topPairs) {
     let ind1h = null;
     let ind4h = null;
@@ -212,6 +248,7 @@ async function runScreenerDirect(config, extraContext = '') {
     }
     indicatorResults.push({ pair, ind1h, ind4h });
   }
+  timing.indicators = Date.now() - _indT;
 
   // ── Kelly sizing helper ──────────────────────────────────────────────────────
   function _kellySuggest(pair) {
@@ -250,6 +287,7 @@ async function runScreenerDirect(config, extraContext = '') {
   const regimePenalty = regime.regime === 'BEAR' ? 1 : 0;
   const threshold     = (config.minEntryScore ?? 5) + regimePenalty;
 
+  const _ruleT = Date.now();
   const scored = indicatorResults.map(({ pair, ind1h, ind4h }) => ({
     pair, ind1h, ind4h, entryScore: calcEntryScore(ind1h, ind4h),
   }));
@@ -261,153 +299,228 @@ async function runScreenerDirect(config, extraContext = '') {
   const qualified = scored
     .filter(({ entryScore }) => entryScore.total >= threshold)
     .sort((a, b) => b.entryScore.total - a.entryScore.total);
+  timing.rules = Date.now() - _ruleT;
 
   if (!qualified.length) {
     const summary = scored.map(({ pair, entryScore }) => `${pair}:${entryScore.total}pts`).join(' | ');
     logger.info(`[screener] Tidak ada pair lolos rule engine (threshold ${threshold}) | skip`);
+    _logTEarly('no_qualified');
     return `SCREENER skip: tidak ada kandidat yang memenuhi skor entry (threshold: ${threshold}/15). [${summary}]`;
   }
 
-  // ── Langkah 4: LLM veto check | hanya untuk pair terbaik ────────────────────
-  const best    = qualified[0];
-  const kelly   = _kellySuggest(best.pair);
-  // HINDARI: WR < 40% | pakai minimum deployment, bukan score-based (score bisa tinggi walau WR rendah)
-  const amount  = kelly?.label === 'HINDARI'
-    ? (config.minDeploymentIDR || Math.round(config.maxDeploymentIDR * 0.5))
-    : (kelly?.amount ?? _scoreToAmount(best.entryScore.total, config));
-
-  const kellyInfo = kelly
-    ? `Kelly: ${kelly.label} (WR ${(kelly.wr * 100).toFixed(0)}%, n=${kelly.n}, dampener=${kelly.dampener})`
-    : 'Kelly: belum cukup data historis';
-
-  const fundingLine = funding
-    ? `Funding Rate BTC: ${funding.ratePercent} (${funding.signal}) | ${funding.advice}`
-    : '';
-
-  const vetoPrompt = `PAIR LOLOS RULE ENGINE | VETO CHECK
-
-Pair   : ${best.pair}
-Skor   : ${best.entryScore.total}/${best.entryScore.max} (threshold: ${threshold})
-Sinyal : ${best.entryScore.breakdown.join(' | ')}
-Regime : ${regime.regime} | ${regime.reason}
-${fundingLine}
-${kellyInfo} → amount: Rp ${amount.toLocaleString('id-ID')}
-
-INDIKATOR 1H:
-${best.ind1h && !best.ind1h.error ? formatIndicatorsForLLM(best.ind1h) : '1H: N/A'}
-
-INDIKATOR 4H:
-${best.ind4h && !best.ind4h.error ? formatIndicatorsForLLM(best.ind4h) : '4H: N/A'}
-
-TUGASMU (pilih salah satu):
-1. Ada alasan kontekstual/fundamental untuk TIDAK entry? → tulis "VETO: [alasan singkat]" dan BERHENTI.
-2. Tidak ada keberatan → LANGSUNG panggil place_buy_order:
-   - pair: "${best.pair}"
-   - amount_idr: ${amount}
-   - reasoning: jelaskan sinyal yang terlihat (min 20 karakter)
-   JANGAN isi stop_loss_percent atau take_profit_percent.`;
-
-  const systemPrompt   = buildSystemPrompt('SCREENER', extraContext);
-  const tools          = getToolsForRole('SCREENER').filter((t) => t.name === 'place_buy_order');
-  const messages       = [{ role: 'user', content: vetoPrompt }];
-  const sessionLocks   = new Set();
+  // ── Langkah 4: LLM veto check dengan fallback cascade ───────────────────────
+  const MAX_CASCADE  = 3;
+  const systemPrompt = buildSystemPrompt('SCREENER', extraContext);
+  const tools        = getToolsForRole('SCREENER').filter((t) => t.name === 'place_buy_order');
 
   const crypto         = require('crypto');
   const promptHash     = crypto.createHash('sha256').update(systemPrompt).digest('hex').slice(0, 8);
   const cycleId        = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
   const allCandidatesJ = JSON.stringify(qualified.map((q) => ({ pair: q.pair, score: q.entryScore.total })));
+  const _logT = (extra = '') => logger.info(
+    `[screener_timing] cycle=${cycleId}` +
+    ` | preStepMs=${timing.preStep}` +
+    ` | candidatesMs=${timing.candidates}` +
+    ` | indicatorsMs=${timing.indicators}` +
+    ` | indicatorPairs=${indicatorPairs}` +
+    ` | rulesMs=${timing.rules}` +
+    ` | llmMs=${timing.llm}` +
+    ` | llmCalls=${llmCallCount}` +
+    ` | cascadeDepth=${cascadeDepth}` +
+    ` | executionMs=${timing.execution}` +
+    ` | totalMs=${Date.now() - cycleStartMs}` +
+    (extra ? ` | ${extra}` : '')
+  );
 
-  function _logDecision({ verdict, reasoning = null, errorType = null, callCount = 1 }) {
+  function _logDecision({ candidatePair, candidateScore, verdict, reasoning = null, vetoScope = null, vetoSummary = null, errorType = null, callCount = 1, cascadeIndex = 0 }) {
     const rowId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     try {
       insertScreenerDecision({
-        id              : rowId,
-        cycleId,
-        candidatePair   : best.pair,
-        candidateScore  : best.entryScore.total,
-        allCandidates   : allCandidatesJ,
+        id: rowId, cycleId,
+        candidatePair, candidateScore, allCandidates: allCandidatesJ,
         verdict,
-        reasoning       : reasoning ? String(reasoning).slice(0, 500) : null,
-        errorType       : errorType  ? String(errorType).slice(0, 200) : null,
-        llmCallCount    : callCount,
-        promptHash,
-        templateVersion : PROMPT_VERSION,
+        reasoning    : reasoning    ? String(reasoning).slice(0, 500)    : null,
+        vetoScope,
+        vetoSummary  : vetoSummary  ? String(vetoSummary).slice(0, 200)  : null,
+        errorType    : errorType    ? String(errorType).slice(0, 200)    : null,
+        llmCallCount : callCount,
+        promptHash, templateVersion: PROMPT_VERSION,
+        cascadeIndex,
       });
     } catch (e) {
       logger.warn(`[agent] screener_decision log gagal: ${e.message}`);
     }
   }
 
-  logger.info(`[screener] Langkah 4: LLM veto check | ${best.pair} (score ${best.entryScore.total}/${best.entryScore.max})`);
+  let lastReturn      = 'SCREENER selesai.';
+  let cascadeComplete = false;
+  let prevVeto        = null; // { pair, scope, summary } — context minimal untuk kandidat berikutnya
 
-  for (let iteration = 1; iteration <= 2; iteration++) {
-    let response;
-    try {
-      response = await callLLM({ systemPrompt, messages, tools, config });
-    } catch (err) {
-      logger.error(`[screener] LLM error iterasi ${iteration}: ${err.message}`);
-      const isRateLimit = err?.response?.status === 429;
-      if (isRateLimit) {
-        // 429 = rate limited — retry 2 detik tidak akan membantu, skip cycle ini
-        logger.warn('[screener] LLM rate limited (429) — skip cycle, coba lagi di screener berikutnya');
-        _logDecision({ verdict: 'skip_rate_limit', errorType: '429 rate limited', callCount: iteration });
-        return 'SCREENER skip: LLM rate limited, coba lagi di cycle berikutnya';
-      }
-      if (iteration >= 2) {
-        _logDecision({ verdict: 'error', errorType: err.message, callCount: iteration });
-        return `SCREENER gagal: ${err.message}`;
-      }
-      await sleep(2000);
-      continue;
-    }
+  for (let ci = 0; ci < Math.min(qualified.length, MAX_CASCADE) && !cascadeComplete; ci++) {
+    const candidate = qualified[ci];
+    // HINDARI: WR < 40% | pakai minimum deployment, bukan score-based
+    const kelly     = _kellySuggest(candidate.pair);
+    const amount    = kelly?.label === 'HINDARI'
+      ? (config.minDeploymentIDR || Math.round(config.maxDeploymentIDR * 0.5))
+      : (kelly?.amount ?? _scoreToAmount(candidate.entryScore.total, config));
+    const kellyInfo = kelly
+      ? `Kelly: ${kelly.label} (WR ${(kelly.wr * 100).toFixed(0)}%, n=${kelly.n}, dampener=${kelly.dampener})`
+      : 'Kelly: belum cukup data historis';
+    const fundingLine = funding
+      ? `Funding Rate BTC: ${funding.ratePercent} (${funding.signal}) | ${funding.advice}`
+      : '';
 
-    const { content = [] } = response;
-    const textBlocks = content.filter((b) => b.type === 'text');
-    const toolBlocks = content.filter((b) => b.type === 'tool_use');
+    // Context minimal: hanya pair, scope, satu baris — hindari anchoring terlalu kuat
+    const cascadeCtx = prevVeto
+      ? `\nCASCADE: ${prevVeto.pair} diveto [${prevVeto.scope}]: "${prevVeto.summary}". Evaluasi kandidat alternatif.\n`
+      : '';
 
-    for (const block of textBlocks) {
-      if (block.text?.trim()) logger.info(`[screener] LLM: ${block.text.slice(0, 200)}`);
-    }
+    const vetoPrompt = `PAIR LOLOS RULE ENGINE | VETO CHECK${ci > 0 ? ` (CASCADE #${ci + 1})` : ''}
+${cascadeCtx}
+Pair   : ${candidate.pair}
+Skor   : ${candidate.entryScore.total}/${candidate.entryScore.max} (threshold: ${threshold})
+Sinyal : ${candidate.entryScore.breakdown.join(' | ')}
+Regime : ${regime.regime} | ${regime.reason}
+${fundingLine}
+${kellyInfo} → amount: Rp ${amount.toLocaleString('id-ID')}
 
-    // LLM memilih VETO | tidak ada tool call
-    if (!toolBlocks.length) {
-      const finalText = textBlocks.filter((b) => b.text).map((b) => b.text.trim()).join('\n').trim();
-      logger.info(`[screener] VETO / skip: ${finalText.length > 200 ? finalText.slice(0, 200) + '…' : finalText}`);
-      _logDecision({ verdict: 'veto', reasoning: finalText, callCount: iteration });
-      return finalText;
-    }
+INDIKATOR 1H:
+${candidate.ind1h && !candidate.ind1h.error ? formatIndicatorsForLLM(candidate.ind1h) : '1H: N/A'}
 
-    messages.push({ role: 'assistant', content });
+INDIKATOR 4H:
+${candidate.ind4h && !candidate.ind4h.error ? formatIndicatorsForLLM(candidate.ind4h) : '4H: N/A'}
 
-    const toolResults = [];
-    for (const tool of toolBlocks) {
-      if (tool.name === 'place_buy_order') {
-        const pair = tool.input?.pair;
-        if (pair && sessionLocks.has(`buy_${pair}`)) {
-          toolResults.push({ type: 'tool_result', tool_use_id: tool.id, content: `DITOLAK: buy ${pair} sudah dilakukan` });
-          continue;
-        }
-        if (pair) sessionLocks.add(`buy_${pair}`);
-      }
-      if (tool.name === 'place_buy_order') {
-        tool.input = { ...tool.input, _promptHash: promptHash, _templateVersion: PROMPT_VERSION };
-        _logDecision({ verdict: 'approve', reasoning: tool.input.reasoning, callCount: iteration });
-      }
-      const inputStr = JSON.stringify(tool.input || {});
-      logger.info(`[screener] Tool: ${tool.name}(${inputStr.length > 80 ? inputStr.slice(0, 80) + '…' : inputStr})`);
-      let result;
+TUGASMU (pilih salah satu):
+1. Ada alasan kontekstual/fundamental untuk TIDAK entry? → tulis "VETO: [scope] | [ringkasan]" dan BERHENTI.
+   scope wajib salah satu: pair_specific | unclear_setup | liquidity_risk | market_condition | data_quality
+2. Tidak ada keberatan → LANGSUNG panggil place_buy_order:
+   - pair: "${candidate.pair}"
+   - amount_idr: ${amount}
+   - reasoning: jelaskan sinyal yang terlihat (min 20 karakter)
+   JANGAN isi stop_loss_percent atau take_profit_percent.`;
+
+    const messages     = [{ role: 'user', content: vetoPrompt }];
+    const sessionLocks = new Set();
+    let toolExecuted   = false;
+
+    logger.info(`[screener] Langkah 4: LLM veto check | ${candidate.pair} (score ${candidate.entryScore.total}/${candidate.entryScore.max})${ci > 0 ? ` [cascade #${ci + 1}]` : ''}`);
+    cascadeDepth = ci;
+
+    for (let iteration = 1; iteration <= 2; iteration++) {
+      let response;
+      const _llmCallT = Date.now();
       try {
-        result = await executeTool(tool.name, tool.input || {}, 'SCREENER');
+        llmCallCount++;
+        response = await callLLM({ systemPrompt, messages, tools, config });
+        timing.llm += Date.now() - _llmCallT;
       } catch (err) {
-        result = `Error: ${err.message}`;
+        timing.llm += Date.now() - _llmCallT;
+        logger.error(`[screener] LLM error iterasi ${iteration}: ${err.message}`);
+        const isRateLimit = err?.response?.status === 429;
+        if (isRateLimit) {
+          logger.warn('[screener] LLM rate limited (429) — skip cycle, coba lagi di screener berikutnya');
+          _logDecision({ candidatePair: candidate.pair, candidateScore: candidate.entryScore.total, verdict: 'skip_rate_limit', errorType: '429 rate limited', callCount: iteration, cascadeIndex: ci });
+          _logT('exit=rate_limit');
+          return 'SCREENER skip: LLM rate limited, coba lagi di cycle berikutnya';
+        }
+        if (iteration >= 2) {
+          _logDecision({ candidatePair: candidate.pair, candidateScore: candidate.entryScore.total, verdict: 'error', errorType: err.message, callCount: iteration, cascadeIndex: ci });
+          _logT('exit=llm_error');
+          return `SCREENER gagal: ${err.message}`;
+        }
+        await sleep(2000);
+        continue;
       }
-      logger.info(`[screener] Result: ${String(result).slice(0, 150)}`);
-      toolResults.push({ type: 'tool_result', tool_use_id: tool.id, content: String(result) });
+
+      const { content = [] } = response;
+      const textBlocks = content.filter((b) => b.type === 'text');
+      const toolBlocks = content.filter((b) => b.type === 'tool_use');
+
+      for (const block of textBlocks) {
+        if (block.text?.trim()) logger.info(`[screener] LLM: ${block.text.slice(0, 200)}`);
+      }
+
+      // Text-only response: veto (jika belum ada tool) atau konfirmasi post-eksekusi
+      if (!toolBlocks.length) {
+        const finalText = textBlocks.filter((b) => b.text).map((b) => b.text.trim()).join('\n').trim();
+
+        if (toolExecuted) {
+          // Konfirmasi setelah place_buy_order — bukan veto, cascade sudah selesai
+          lastReturn = finalText || lastReturn;
+          cascadeComplete = true;
+          break;
+        }
+
+        // Actual veto
+        const vetoInfo    = _parseVetoScope(finalText);
+        const vetoSummary = finalText.replace(/^VETO:\s*[a-z_]+\s*[|:]?\s*/i, '').slice(0, 200);
+
+        logger.info(`[screener] VETO ${candidate.pair}: scope=${vetoInfo.scope} | ${vetoSummary.slice(0, 100)}`);
+        _logDecision({ candidatePair: candidate.pair, candidateScore: candidate.entryScore.total, verdict: 'veto', reasoning: finalText, vetoScope: vetoInfo.scope, vetoSummary, callCount: iteration, cascadeIndex: ci });
+        lastReturn = finalText;
+
+        if (!vetoInfo.cascade) {
+          logger.info(`[screener] Cascade stop: scope=${vetoInfo.scope} (market-wide) — tidak cascade ke kandidat lain`);
+          cascadeComplete = true;
+        } else {
+          const remaining = Math.min(qualified.length, MAX_CASCADE) - ci - 1;
+          if (remaining <= 0) {
+            logger.info(`[screener] Cascade exhausted: ${ci + 1} kandidat dievaluasi, semua diveto`);
+          } else {
+            prevVeto = { pair: candidate.pair, scope: vetoInfo.scope, summary: vetoSummary };
+            logger.info(`[screener] Cascade lanjut: ${candidate.pair} [${vetoInfo.scope}] → ${qualified[ci + 1].pair} (#${ci + 2})`);
+          }
+        }
+        break; // keluar retry loop
+      }
+
+      // Tool call | LLM memilih EXECUTE
+      messages.push({ role: 'assistant', content });
+
+      const toolResults = [];
+      for (const tool of toolBlocks) {
+        if (tool.name === 'place_buy_order') {
+          const pair = tool.input?.pair;
+          if (pair && sessionLocks.has(`buy_${pair}`)) {
+            toolResults.push({ type: 'tool_result', tool_use_id: tool.id, content: `DITOLAK: buy ${pair} sudah dilakukan` });
+            continue;
+          }
+          if (pair) sessionLocks.add(`buy_${pair}`);
+        }
+        if (tool.name === 'place_buy_order') {
+          tool.input = {
+            ...tool.input,
+            _promptHash       : promptHash,
+            _templateVersion  : PROMPT_VERSION,
+            _screenerCycleId  : cycleId,
+            _candidateRank    : ci + 1,                    // 1-indexed: primary=1, fallback=2,3
+            _ruleScore        : candidate.entryScore.total,
+          };
+          _logDecision({ candidatePair: candidate.pair, candidateScore: candidate.entryScore.total, verdict: 'approve', reasoning: tool.input.reasoning, cascadeIndex: ci, callCount: iteration });
+          const depthLabel = ci === 0 ? 'primary' : `cascade depth=${ci}`;
+          logger.info(`[screener] Approved (${depthLabel}): ${candidate.pair}`);
+          toolExecuted    = true;
+          cascadeComplete = true;
+        }
+        const inputStr = JSON.stringify(tool.input || {});
+        logger.info(`[screener] Tool: ${tool.name}(${inputStr.length > 80 ? inputStr.slice(0, 80) + '…' : inputStr})`);
+        let result;
+        try {
+          const _execT = Date.now();
+          result = await executeTool(tool.name, tool.input || {}, 'SCREENER');
+          if (tool.name === 'place_buy_order') timing.execution = Date.now() - _execT;
+        } catch (err) {
+          result = `Error: ${err.message}`;
+        }
+        logger.info(`[screener] Result: ${String(result).slice(0, 150)}`);
+        toolResults.push({ type: 'tool_result', tool_use_id: tool.id, content: String(result) });
+      }
+      messages.push({ role: 'user', content: toolResults });
     }
-    messages.push({ role: 'user', content: toolResults });
   }
 
-  return 'SCREENER selesai.';
+  _logT();
+  return lastReturn;
 }
 
 async function runAgent(role = 'GENERAL', userMessage = '', extraContext = '') {

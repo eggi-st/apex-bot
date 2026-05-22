@@ -147,7 +147,10 @@ function _migrate(db) {
       candidate_score  INTEGER,
       all_candidates   TEXT,              -- JSON [{pair, score}] semua pair yang lolos rule engine
       verdict          TEXT NOT NULL,     -- 'approve' | 'veto' | 'error'
-      reasoning        TEXT,             -- LLM text, max 500 char
+      reasoning        TEXT,             -- LLM text mentah, max 500 char
+      veto_scope       TEXT,             -- taxonomy: pair_specific|unclear_setup|liquidity_risk|market_condition|data_quality
+      veto_summary     TEXT,             -- ringkasan veto (tanpa scope token), max 200 char
+      cascade_index    INTEGER NOT NULL DEFAULT 0, -- 0=primary, 1=fallback#1, 2=fallback#2
       error_type       TEXT,             -- isi jika verdict='error'
       llm_call_count   INTEGER NOT NULL DEFAULT 1,
       prompt_hash      TEXT,
@@ -155,9 +158,22 @@ function _migrate(db) {
     );
 
     CREATE INDEX IF NOT EXISTS idx_sd_timestamp ON screener_decisions(timestamp);
-    CREATE INDEX IF NOT EXISTS idx_sd_verdict    ON screener_decisions(verdict);
-    CREATE INDEX IF NOT EXISTS idx_sd_pair       ON screener_decisions(candidate_pair);
+    CREATE INDEX IF NOT EXISTS idx_sd_verdict   ON screener_decisions(verdict);
+    CREATE INDEX IF NOT EXISTS idx_sd_pair      ON screener_decisions(candidate_pair);
   `);
+
+  // Migrasi kolom baru untuk DB yang sudah ada (ALTER TABLE IF NOT EXISTS tidak ada di SQLite).
+  // PENTING: index pada kolom baru harus dibuat SETELAH ALTER TABLE — bukan di blok exec() di atas,
+  // karena CREATE INDEX gagal jika kolom belum ada dan akan melempar exception ke getDb() catch.
+  const migrations = [
+    `ALTER TABLE screener_decisions ADD COLUMN veto_scope    TEXT`,
+    `ALTER TABLE screener_decisions ADD COLUMN veto_summary  TEXT`,
+    `ALTER TABLE screener_decisions ADD COLUMN cascade_index INTEGER NOT NULL DEFAULT 0`,
+    `CREATE INDEX IF NOT EXISTS idx_sd_cascade_index ON screener_decisions(cascade_index)`,
+  ];
+  for (const sql of migrations) {
+    try { db.exec(sql); } catch { /* kolom/index sudah ada — normal */ }
+  }
 }
 
 // ─── Trade CRUD ───────────────────────────────────────────────────────────────
@@ -170,17 +186,22 @@ function insertTrade(record) {
     _ensureColumns(db, 'trades', [
       { name: 'exit_reason',        def: 'TEXT' },
       { name: 'indicator_snapshot', def: 'TEXT' },
+      { name: 'screener_cycle_id',  def: 'TEXT' },
+      { name: 'candidate_rank',     def: 'INTEGER' },
+      { name: 'rule_score',         def: 'INTEGER' },
     ]);
 
     const stmt = db.prepare(`
       INSERT OR IGNORE INTO trades
         (id, pair, strategy, entry_price, exit_price, pnl_percent, pnl_idr,
          hold_hours, outcome, exit_reason, stop_loss, take_profit,
-         entry_time, closed_at, indicator_snapshot)
+         entry_time, closed_at, indicator_snapshot,
+         screener_cycle_id, candidate_rank, rule_score)
       VALUES
         (@id, @pair, @strategy, @entry_price, @exit_price, @pnl_percent, @pnl_idr,
          @hold_hours, @outcome, @exit_reason, @stop_loss, @take_profit,
-         @entry_time, @closed_at, @indicator_snapshot)
+         @entry_time, @closed_at, @indicator_snapshot,
+         @screener_cycle_id, @candidate_rank, @rule_score)
     `);
     stmt.run({
       id                 : record.id,
@@ -200,6 +221,9 @@ function insertTrade(record) {
       indicator_snapshot : record.indicatorSnapshot
                              ? JSON.stringify(record.indicatorSnapshot)
                              : null,
+      screener_cycle_id  : record.screenerCycleId || null,
+      candidate_rank     : record.candidateRank   ?? null,
+      rule_score         : record.ruleScore       ?? null,
     });
     return record.id;
   } catch (err) {
@@ -517,20 +541,21 @@ function getIndicatorAnalytics() {
 
 // ─── Screener Decisions ───────────────────────────────────────────────────────
 
-function insertScreenerDecision({ id, cycleId, candidatePair, candidateScore, allCandidates, verdict, reasoning, errorType, llmCallCount, promptHash, templateVersion }) {
+function insertScreenerDecision({ id, cycleId, candidatePair, candidateScore, allCandidates, verdict, reasoning, vetoScope, vetoSummary, errorType, llmCallCount, promptHash, templateVersion, cascadeIndex }) {
   const db = getDb();
   if (!db) return null;
   try {
     db.prepare(`
       INSERT INTO screener_decisions
         (id, cycle_id, timestamp, candidate_pair, candidate_score, all_candidates,
-         verdict, reasoning, error_type, llm_call_count, prompt_hash, template_version)
+         verdict, reasoning, veto_scope, veto_summary, cascade_index,
+         error_type, llm_call_count, prompt_hash, template_version)
       VALUES
-        (?, ?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (?, ?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id, cycleId, candidatePair, candidateScore ?? null, allCandidates ?? null,
-      verdict, reasoning ?? null, errorType ?? null,
-      llmCallCount ?? 1, promptHash ?? null, templateVersion ?? null,
+      verdict, reasoning ?? null, vetoScope ?? null, vetoSummary ?? null, cascadeIndex ?? 0,
+      errorType ?? null, llmCallCount ?? 1, promptHash ?? null, templateVersion ?? null,
     );
     return id;
   } catch (err) {
@@ -662,6 +687,134 @@ function getScreenerDecisionStats(days = 14) {
   }
 }
 
+// ─── Attribution Analytics ────────────────────────────────────────────────────
+
+/** Distribusi verdict + cascade per kedalaman. */
+function getDecisionCadence() {
+  const db = getDb();
+  if (!db) return null;
+  try {
+    const byVerdict = db.prepare(`
+      SELECT verdict, COUNT(*) as n
+      FROM screener_decisions
+      GROUP BY verdict
+      ORDER BY n DESC
+    `).all();
+
+    const byCascade = db.prepare(`
+      SELECT cascade_index, verdict, COUNT(*) as n
+      FROM screener_decisions
+      WHERE verdict IN ('approve', 'veto') AND cascade_index IS NOT NULL
+      GROUP BY cascade_index, verdict
+      ORDER BY cascade_index, verdict
+    `).all();
+
+    const total = byVerdict.reduce((s, r) => s + r.n, 0);
+    return { byVerdict, byCascade, total };
+  } catch (err) {
+    logger.error(`[db] getDecisionCadence gagal: ${err.message}`);
+    return null;
+  }
+}
+
+/** Distribusi veto_scope dari semua keputusan veto. */
+function getVetoScopeBreakdown() {
+  const db = getDb();
+  if (!db) return [];
+  try {
+    return db.prepare(`
+      SELECT COALESCE(veto_scope, 'unknown') as scope, COUNT(*) as n
+      FROM screener_decisions
+      WHERE verdict = 'veto'
+      GROUP BY veto_scope
+      ORDER BY n DESC
+    `).all();
+  } catch (err) {
+    logger.error(`[db] getVetoScopeBreakdown gagal: ${err.message}`);
+    return [];
+  }
+}
+
+/** Win rate dan avg PnL per candidate_rank (dari trades dengan lineage). */
+function getCandidateRankPerformance() {
+  const db = getDb();
+  if (!db) return [];
+  try {
+    return db.prepare(`
+      SELECT
+        candidate_rank,
+        COUNT(*) as n,
+        ROUND(AVG(pnl_percent) * 100, 2) as avg_pnl_pct,
+        SUM(CASE WHEN pnl_percent > 0 THEN 1 ELSE 0 END) as wins,
+        ROUND(SUM(CASE WHEN pnl_percent > 0 THEN 1.0 ELSE 0 END) / COUNT(*) * 100, 0) as win_rate_pct
+      FROM trades
+      WHERE candidate_rank IS NOT NULL
+      GROUP BY candidate_rank
+      ORDER BY candidate_rank
+    `).all();
+  } catch (err) {
+    logger.error(`[db] getCandidateRankPerformance gagal: ${err.message}`);
+    return [];
+  }
+}
+
+/**
+ * Siklus di mana kandidat utama (rank 1) diveto, tapi fallback masuk → link ke trade outcome.
+ * Menjawab: "Apakah keputusan veto primary terlalu agresif?"
+ */
+function getMissedOpportunities(limit = 20) {
+  const db = getDb();
+  if (!db) return [];
+  try {
+    return db.prepare(`
+      SELECT
+        sd.candidate_pair  as vetoed_pair,
+        sd.veto_scope,
+        sd.veto_summary,
+        t.pair             as fallback_pair,
+        t.candidate_rank   as fallback_rank,
+        ROUND(t.pnl_percent * 100, 2) as pnl_pct,
+        t.outcome,
+        sd.timestamp
+      FROM screener_decisions sd
+      JOIN trades t ON t.screener_cycle_id = sd.cycle_id AND t.candidate_rank > 1
+      WHERE sd.verdict = 'veto' AND sd.cascade_index = 0
+      ORDER BY sd.timestamp DESC
+      LIMIT ?
+    `).all(limit);
+  } catch (err) {
+    logger.error(`[db] getMissedOpportunities gagal: ${err.message}`);
+    return [];
+  }
+}
+
+/** Distribusi candle age 1H saat entry (dari indicator_snapshot di trades). */
+function getCandleAgeDistribution() {
+  const db = getDb();
+  if (!db) return [];
+  try {
+    return db.prepare(`
+      SELECT
+        CASE
+          WHEN CAST(json_extract(indicator_snapshot, '$.candle_age_1h_min') AS REAL) < 30  THEN '0–30m'
+          WHEN CAST(json_extract(indicator_snapshot, '$.candle_age_1h_min') AS REAL) < 60  THEN '30–60m'
+          WHEN CAST(json_extract(indicator_snapshot, '$.candle_age_1h_min') AS REAL) < 90  THEN '60–90m'
+          WHEN CAST(json_extract(indicator_snapshot, '$.candle_age_1h_min') AS REAL) < 120 THEN '90–120m'
+          ELSE '≥120m'
+        END as bucket,
+        COUNT(*) as n,
+        ROUND(AVG(pnl_percent) * 100, 2) as avg_pnl
+      FROM trades
+      WHERE json_extract(indicator_snapshot, '$.candle_age_1h_min') IS NOT NULL
+      GROUP BY bucket
+      ORDER BY MIN(CAST(json_extract(indicator_snapshot, '$.candle_age_1h_min') AS REAL))
+    `).all();
+  } catch (err) {
+    logger.error(`[db] getCandleAgeDistribution gagal: ${err.message}`);
+    return [];
+  }
+}
+
 module.exports = {
   getDb,
   insertScreenerDecision,
@@ -680,4 +833,9 @@ module.exports = {
   getManualReviewIntents,
   getRecentScreenerDecisions,
   getScreenerDecisionStats,
+  getDecisionCadence,
+  getVetoScopeBreakdown,
+  getCandidateRankPerformance,
+  getMissedOpportunities,
+  getCandleAgeDistribution,
 };

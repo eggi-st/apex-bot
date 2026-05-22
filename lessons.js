@@ -142,7 +142,7 @@ function recordTradeOutcome(closedPosition) {
     return null;
   }
   const data = load();
-  const { pair, strategy, entryPrice, exitPrice, pnlPercent, pnlIDR, entryTime, exitTime, stopLoss, takeProfit, exitReason, indicatorSnapshot } = closedPosition;
+  const { pair, strategy, entryPrice, exitPrice, pnlPercent, pnlIDR, entryTime, exitTime, stopLoss, takeProfit, exitReason, indicatorSnapshot, screenerCycleId, candidateRank, ruleScore } = closedPosition;
 
   // Required field validation
   if (!pair || typeof pair !== 'string') {
@@ -177,6 +177,10 @@ function recordTradeOutcome(closedPosition) {
     // Snapshot kondisi indikator saat entry | untuk analitik retroaktif
     // null untuk trade lama yang belum punya data ini
     indicatorSnapshot: indicatorSnapshot || null,
+    // Kausal linkage ke screener session yang membuka posisi ini
+    screenerCycleId: screenerCycleId || null,
+    candidateRank:   candidateRank   ?? null,
+    ruleScore:       ruleScore       ?? null,
   };
 
   // Simpan ke SQLite (primary) | non-blocking, tidak blok alur utama jika gagal
@@ -308,7 +312,7 @@ function analyzeEntryPatterns(data, { skipConfigWrite = false } = {}) {
 
     if (JSON.stringify(newHours) !== JSON.stringify(existing)) {
       // BUG-15 FIX: skip config write jika dipanggil dari learnFromBacktest (data simulasi)
-      if (!skipConfigWrite) updateConfig('noEntryHoursWIB', newHours);
+      if (!skipConfigWrite) updateConfig('noEntryHoursWIB', newHours, 'lessons');
       const addedHours   = badHours.filter((h) => !existing.includes(h));
       const removedHours = goodHours.filter((h) => existing.includes(h));
       if (addedHours.length) {
@@ -427,15 +431,18 @@ function recalculateWeightsInData(data) {
 }
 
 function generateAutoLesson(trade, data) {
+  const strategy = trade.strategy?.trim() || null;
+  if (!strategy) return;
+
   let content = '';
 
   if (trade.outcome === 'GREAT') {
-    content = `PREFER: ${trade.pair} dengan strategi ${trade.strategy} | menghasilkan +${(trade.pnlPercent * 100).toFixed(1)}% dalam ${trade.holdHours.toFixed(1)} jam.`;
+    content = `PREFER: ${trade.pair} dengan strategi ${strategy} | menghasilkan +${(trade.pnlPercent * 100).toFixed(1)}% dalam ${trade.holdHours.toFixed(1)} jam.`;
     addLessonToData(data, { content, role: 'SCREENER', pinned: false });
   }
 
   if (trade.outcome === 'BAD') {
-    content = `AVOID: ${trade.pair} dengan strategi ${trade.strategy} | menghasilkan ${(trade.pnlPercent * 100).toFixed(1)}% dalam ${trade.holdHours.toFixed(1)} jam. Evaluasi ulang kondisi entry.`;
+    content = `AVOID: ${trade.pair} dengan strategi ${strategy} | menghasilkan ${(trade.pnlPercent * 100).toFixed(1)}% dalam ${trade.holdHours.toFixed(1)} jam. Evaluasi ulang kondisi entry.`;
     addLessonToData(data, { content, role: 'SCREENER', pinned: false });
   }
 }
@@ -484,7 +491,7 @@ function evolveThresholds(data) {
       config.minVolume24hIDR,
       userBase * 3
     );
-    updateConfig('minVolume24hIDR', Math.round(newMinVolume));
+    updateConfig('minVolume24hIDR', Math.round(newMinVolume), 'lessons');
     changes.push(`minVolume24hIDR naik 15% ke ${Math.round(newMinVolume).toLocaleString('id-ID')}`);
   } else if (winRate >= 0.6 && config.minVolume24hIDR > userBase * 1.1) {
     // Win rate bagus dan threshold sudah naik → turunkan 10% ke arah base (recovery)
@@ -493,7 +500,7 @@ function evolveThresholds(data) {
       userBase,                  // tidak turun di bawah base
       config.minVolume24hIDR     // tidak naik
     );
-    updateConfig('minVolume24hIDR', Math.round(newMinVolume));
+    updateConfig('minVolume24hIDR', Math.round(newMinVolume), 'lessons');
     changes.push(`minVolume24hIDR turun 10% ke ${Math.round(newMinVolume).toLocaleString('id-ID')} (win rate ${(winRate * 100).toFixed(0)}%)`);
   }
 
