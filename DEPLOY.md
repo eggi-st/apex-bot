@@ -248,44 +248,36 @@ chmod 600 ~/apex/.env
 
 ## 6. Konfigurasi Bot (user-config.json)
 
-Buat file konfigurasi trading di VPS:
+Salin file contoh yang sudah berisi semua parameter lengkap:
 
 ```bash
+cp ~/apex/user-config.example.json ~/apex/user-config.json
 nano ~/apex/user-config.json
 ```
 
-Isi minimal yang perlu disesuaikan:
+`user-config.example.json` berisi **semua key** yang tersedia, dikelompokkan per fungsi, dengan nilai yang sudah direkomendasikan. Sesuaikan bagian berikut sebelum menjalankan bot:
 
-```json
-{
-  "maxPositions": 3,
-  "maxDeploymentIDR": 100000,
-  "minBalanceReserve": 50000,
+### Yang wajib disesuaikan
 
-  "stopLoss": -0.08,
-  "takeProfit": 0.10,
-  "trailingTpTrigger": 0.05,
-  "breakevenTrigger": 0.03,
-  "maxHoldDurationHours": 48,
+| Key | Keterangan |
+|---|---|
+| `maxDeploymentIDR` | Modal per posisi. Lihat tabel tier di bawah. |
+| `minDeploymentIDR` | Batas bawah deploy (default 100k). |
+| `maxPortfolioExposurePct` | Maks % equity yang boleh terbuka serentak. |
+| `dailyLossLimitIDR` | Fallback kalau equity belum tercatat (startup pertama). |
+| `blacklistPairs` | Sesuaikan dengan pair stablecoin yang ada di exchange. |
 
-  "screenerIntervalMinutes": 15,
-  "managerIntervalMinutes": 2,
-  "healthCheckIntervalMinutes": 60,
+### Tier modal yang disarankan
 
-  "blacklistPairs": ["USDT/IDR", "USDC/IDR", "BUSD/IDR"],
-  "correlationGroups": [
-    ["BTC/IDR", "ETH/IDR"]
-  ],
+| Modal | `maxDeploymentIDR` | `maxPortfolioExposurePct` | Risk/trade |
+|---|---|---|---|
+| ~Rp1,5 juta | 150.000 | 0.30 | ~0,4% |
+| ~Rp3 juta *(default file)* | 400.000 | 0.40 | ~0,5% |
+| ~Rp5 juta | 600.000 | 0.50 | ~0,5% |
 
-  "equityCurveDrawdownLimit": 0.20,
-  "stoplossGuardMaxHits": 3,
-  "stoplossGuardWindowHours": 1
-}
-```
-
-> Nilai yang tidak ada di sini otomatis pakai default dari `config.js`.
-> Semua nilai bisa diubah kapan saja **via web dashboard** (Config page) atau edit file langsung | tidak perlu restart bot.
-> Fitur lanjutan (TP Ladder, ROI Table, ATR Dynamic SL/TP, Correlation Groups) bisa di-setup via visual editor di Config page.
+> Nilai yang tidak ditulis di `user-config.json` otomatis pakai default dari `config.js`.
+> Perubahan aktif dalam 5 detik — tidak perlu restart bot.
+> Bisa juga diubah via Telegram `/setcfg KEY VALUE` atau CLI `apex config KEY VALUE`.
 
 ---
 
