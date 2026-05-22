@@ -1,10 +1,31 @@
 # APEX Bot | Roadmap & Backlog
 
-**Last updated:** 2026-05-19
-**Current version:** 0.3.3
+**Last updated:** 2026-05-22
+**Current version:** 0.3.4
 
 Dokumen ini melacak fitur/sprint yang sudah selesai dan yang masih pending.
 Untuk arsitektur teknis aktual, lihat [ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
+## ✅ Sudah Selesai (v0.3.4) — Config Audit, Recovery Semantics, Mutation Provenance
+
+### Config Audit (5-phase Control Plane)
+- **Validator drift fix** (`executor.js`): gate 12 sekarang mengecek `effectiveTpFloor` — `atrTpMin` saat ATR aktif, bukan `config.takeProfit` yang dormant saat `atrDynamicSlTp=true`
+- **[config_effective] startup log** (`startup.js`): log semantic yang benar-benar aktif saat restart — tp/sl source (ATR vs flat), tpLadder state, dailyLoss source (pct vs flat), equitySizing
+- **Comment rewrite** (`config.js`): tpLadder rule 4 (flat TP = fallback guarantee bukan independent trigger), atrDynamicSlTp section (config.takeProfit menjadi fallback-only saat aktif)
+- **Dead function removed** (`config.js`): `reloadScreeningThresholds()` dihapus — confirmed zero consumers (alias getConfig() tanpa efek)
+
+### Recovery Semantics — Gap A Fix
+- **Partial TP false ORPHAN_SELL** (`startup.js`): `isLikelyPartial` heuristic — sell intent dengan `amount_coin < pos.amountCoin × 0.99` tidak salah trigger `ORPHAN_SELL`. Partial TP sell sekarang log canary `SELL_PARTIAL_FILL` dan lanjutkan tanpa pause bot
+
+### Mutation Provenance (Lessons Observability)
+- **`updateConfig(key, value, source)` param baru** (`config.js`): ketika `source='lessons'`, tulis `_mutations[key]={source, ts}` ke `user-config.json` berdampingan dengan nilai
+- **`getConfig()` strip metadata** (`config.js`): `_mutations` di-delete dari merged object sebelum return — consumer tidak terpapar
+- **`loadUserConfig` exported** (`config.js`): akses langsung ke provenance tanpa melalui getConfig()
+- **`evolveThresholds` + `analyzeEntryPatterns`** (`lessons.js`): semua `updateConfig` calls sekarang pass `source='lessons'`
+- **`generateAutoLesson` null guard** (`lessons.js`): skip lesson generation jika `trade.strategy` null/empty — mencegah noise "strategi undefined" di corpus LLM
+- **Surface exposure**: `GET /api/config` mengembalikan field `mutations`; Telegram `/config` menampilkan "Lessons overrides" jika ada; `apex config` menampilkan section "Lessons Overrides" jika ada; `[config_effective]` startup log menampilkan `lessons_overrides: key@date`
 
 ---
 

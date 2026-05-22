@@ -247,7 +247,9 @@ Setiap `place_buy_order` melewati gate berlapis:
 9. Session lock           → kalau pair sudah dieksekusi siklus ini, REJECT
 10. Amount cap            → kalau amount > maxDeploymentIDR, REJECT
 11. Balance check         → kalau saldo - amount < minBalanceReserve, REJECT
-12. TP minimum            → kalau TP < break-even fee, REJECT
+12. TP minimum            → kalau effectiveTpFloor < break-even fee, REJECT
+                            effectiveTpFloor = atrTpMin (saat ATR aktif) atau config.takeProfit (flat mode)
+                            — config.takeProfit dormant saat atrDynamicSlTp=true
 ```
 
 Setiap `place_sell_order` melewati:
@@ -549,6 +551,7 @@ Setiap 5 trade:
 - Kalau lossRate > 50% dalam 20 trade terakhir → naikkan 15% (max 3× base)
 - Kalau winRate ≥ 60% DAN sudah di atas base × 1.1 → turunkan 10% (recovery)
 - Base = 500 juta IDR (floor konstanta | tidak akan turun di bawah)
+- Setiap mutasi ditulis ke `user-config.json` dengan `source='lessons'` → disimpan di `_mutations.minVolume24hIDR`
 
 **Hold duration analysis:**
 - Kalau avg loss hold < 2 jam DAN avg winner hold > 2× → tambah lesson "hindari exit terlalu cepat"
@@ -561,6 +564,7 @@ Setiap 10 trade:
 - Hanya trade dalam 90 hari terakhir yang dihitung — mencegah permanent block karena jam yang pernah buruk tidak dapat update WR baru
 - Jam dengan ≥10 trade & winRate < 30% → masuk `noEntryHoursWIB`
 - Jam yang win rate sudah pulih ≥ 40% → keluar dari `noEntryHoursWIB`
+- Setiap mutasi ditulis ke `user-config.json` dengan `source='lessons'` → disimpan di `_mutations.noEntryHoursWIB`
 
 **RSI bucket analysis:**
 - Bucket: `<30`, `30-40`, `40-50`, `50-60`, `60-70`, `>70`
@@ -581,7 +585,22 @@ System prompt menyertakan max 15 lessons:
 
 ## 6. Konfigurasi
 
-`config.js` merge defaults + `user-config.json`. Edit via web UI (Config page) atau langsung file.
+`config.js` merge `defaults → profileValues → user-config.json`. Edit via web UI (Config page), Telegram `/setcfg`, CLI `apex config`, atau langsung file.
+
+**Mutation provenance (`_mutations`):**
+`user-config.json` bisa mengandung `_mutations` — metadata yang mencatat key mana yang diubah oleh sistem adaptif (lessons) vs operator:
+```json
+"_mutations": {
+  "minVolume24hIDR": { "source": "lessons", "ts": "2026-05-22T10:30:00.000Z" }
+}
+```
+`getConfig()` strips `_mutations` sebelum return — downstream consumers tidak terpapar. Provenance visible via:
+- `[config_effective]` startup log: baris `lessons_overrides: minVolume24hIDR@2026-05-22`
+- `GET /api/config` → field `mutations`
+- Telegram `/config` → section "Lessons overrides" (hanya tampil jika ada)
+- `apex config` → section "Lessons Overrides" (hanya tampil jika ada)
+
+**Semantics:** `_mutations` adalah mutation history (append-only), bukan ownership claim. Operator yang manual override tidak otomatis clear entri lama.
 
 ### Risk Management
 ```js
@@ -720,7 +739,13 @@ DEBUG=                          # set ke "1" untuk stack trace
 ```
 App start (server.js / index.js)
   │
-  ├─ runStartupChecks() | exchange OK, posisi aktif valid, locks cleared
+  ├─ runStartupChecks()
+  │    ├─ [config_effective] log: tp/sl source (ATR vs flat), tpLadder, dailyLoss source, equitySizing
+  │    │    └─ [config_effective] lessons_overrides: key@date (hanya jika lessons pernah mutate config)
+  │    ├─ Exchange check + balance
+  │    ├─ Order intent reconciliation (PENDING/UNKNOWN → CONFIRMED/CANCELLED/MANUAL_REVIEW)
+  │    ├─ Posisi aktif saat restart
+  │    └─ Circuit breaker + StoplossGuard status
   ├─ initTelegramOptional()
   └─ createScheduler().start()
        │
