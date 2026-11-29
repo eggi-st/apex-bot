@@ -1,0 +1,239 @@
+{
+  "__MODAL_DAN_RISIKO__": "─────────────────────────────────────────────",
+  "maxPositions": 3,
+  "minBalanceReserve": 50000,
+  "minDeploymentIDR": 100000,
+  "maxDeploymentIDR": 300000,
+  "maxPortfolioExposurePct": 0.4,
+  "equityBasedSizing": true,
+  "riskPerTradePct": 0.01,
+  "__CIRCUIT_BREAKER__": "─────────────────────────────────────────────",
+  "dailyLossLimitPct": 0.05,
+  "dailyLossLimitIDR": 100000,
+  "equityCurveDrawdownLimit": 0.2,
+  "stoplossGuardMaxHits": 3,
+  "stoplossGuardWindowHours": 1,
+  "__EXIT_GLOBAL__": "─────────────────────────────────────────────",
+  "stopLoss": -0.04,
+  "takeProfit": 0.15,
+  "trailingTpTrigger": 0.08,
+  "trailingTpRetracement": 0.025,
+  "breakevenTrigger": 0.025,
+  "maxHoldDurationHours": 48,
+  "tpLadder": [
+    {
+      "roi": 0.03,
+      "fraction": 0.3
+    },
+    {
+      "roi": 0.06,
+      "fraction": 0.3
+    },
+    {
+      "roi": 0.1,
+      "fraction": 0.4
+    }
+  ],
+  "roiTable": [
+    {
+      "minutes": 60,
+      "roi": 0.1
+    },
+    {
+      "minutes": 180,
+      "roi": 0.07
+    },
+    {
+      "minutes": 360,
+      "roi": 0.05
+    },
+    {
+      "minutes": 720,
+      "roi": 0.03
+    }
+  ],
+  "partialTpEnabled": false,
+  "partialTpTrigger": 0.05,
+  "partialTpFraction": 0.5,
+  "__EXIT_PER_KATEGORI__": "─────────────────────────────────────────────",
+  "exitStrategyMode": "per_category",
+  "strategyProfiles": {
+    "large_cap": {
+      "stopLoss": -0.03,
+      "takeProfit": 0.08,
+      "breakevenTrigger": 0.015,
+      "trailingTpTrigger": 0.05,
+      "trailingTpRetracement": 0.02,
+      "maxHoldDurationHours": 24,
+      "tpLadder": [
+        {
+          "roi": 0.02,
+          "fraction": 0.3
+        },
+        {
+          "roi": 0.04,
+          "fraction": 0.3
+        },
+        {
+          "roi": 0.06,
+          "fraction": 0.4
+        }
+      ],
+      "atrSlMax": -0.02,
+      "atrTpMin": 0.08
+    },
+    "mid_cap": {
+      "stopLoss": -0.04,
+      "takeProfit": 0.15,
+      "breakevenTrigger": 0.025,
+      "trailingTpTrigger": 0.08,
+      "trailingTpRetracement": 0.025,
+      "maxHoldDurationHours": 24,
+      "tpLadder": [
+        {
+          "roi": 0.03,
+          "fraction": 0.3
+        },
+        {
+          "roi": 0.06,
+          "fraction": 0.3
+        },
+        {
+          "roi": 0.1,
+          "fraction": 0.4
+        }
+      ],
+      "atrSlMax": -0.025,
+      "atrTpMin": 0.12
+    },
+    "small_cap": {
+      "stopLoss": -0.05,
+      "takeProfit": 0.2,
+      "breakevenTrigger": 0.03,
+      "trailingTpTrigger": 0.1,
+      "trailingTpRetracement": 0.03,
+      "maxHoldDurationHours": 18,
+      "tpLadder": [
+        {
+          "roi": 0.04,
+          "fraction": 0.3
+        },
+        {
+          "roi": 0.08,
+          "fraction": 0.3
+        },
+        {
+          "roi": 0.14,
+          "fraction": 0.4
+        }
+      ],
+      "atrSlMax": -0.03,
+      "atrTpMin": 0.16
+    },
+    "memecoin": {
+      "stopLoss": -0.06,
+      "takeProfit": 0.3,
+      "breakevenTrigger": 0.04,
+      "trailingTpTrigger": 0.15,
+      "trailingTpRetracement": 0.04,
+      "maxHoldDurationHours": 12,
+      "tpLadder": [
+        {
+          "roi": 0.05,
+          "fraction": 0.4
+        },
+        {
+          "roi": 0.12,
+          "fraction": 0.35
+        },
+        {
+          "roi": 0.2,
+          "fraction": 0.4
+        }
+      ],
+      "atrSlMax": -0.04,
+      "atrTpMin": 0.22
+    }
+  },
+  "__ATR_DYNAMIC_SL_TP__": "─────────────────────────────────────────────",
+  "atrDynamicSlTp": true,
+  "atrSlMultiplier": 1.5,
+  "atrTpMultiplier": 5.0,
+  "atrSlMin": -0.12,
+  "atrSlMax": -0.025,
+  "atrTpMin": 0.12,
+  "atrTpMax": 0.35,
+  "atrChaosMultiplier": 2.5,
+  "atrChaosDeployPct": 0.5,
+  "__SCREENING__": "─────────────────────────────────────────────",
+  "minEntryScore": 6,
+  "minVolume24hIDR": 1000000000,
+  "maxSpread": 0.003,
+  "minVolatilityDay": 0.005,
+  "maxVolatilityDay": 0.08,
+  "minPriceChangePercent": 0.008,
+  "maxVolumeSpike": 4,
+  "maxDailyPriceChange": 0.25,
+  "maxDailyPriceDrop": -0.15,
+  "minMarketCapUSD": 250000000,
+  "maxMarketCapUSD": 0,
+  "noEntryHoursWIB": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "__COOLDOWN_DAN_BLACKLIST__": "─────────────────────────────────────────────",
+  "cooldownAfterSlMinutes": 90,
+  "cooldownAfterTpMinutes": 15,
+  "autoBlacklistMinTrades": 5,
+  "autoBlacklistMaxWinRate": 0.25,
+  "__ORDER__": "─────────────────────────────────────────────",
+  "limitOrderEntry": true,
+  "limitOrderSlipCap": 0.003,
+  "slippageGuardThreshold": 0.004,
+  "__PAIR_DAN_KORELASI__": "─────────────────────────────────────────────",
+  "exchange": "indodax",
+  "whitelistPairs": [],
+  "blacklistPairs": [
+    "USDT/IDR",
+    "USDC/IDR",
+    "BUSD/IDR"
+  ],
+  "correlationGroups": [
+    [
+      "BTC/IDR",
+      "ETH/IDR",
+      "SOL/IDR",
+      "BNB/IDR",
+      "AVAX/IDR",
+      "MATIC/IDR",
+      "ARB/IDR",
+      "OP/IDR"
+    ],
+    [
+      "USDT/IDR",
+      "USDC/IDR",
+      "BUSD/IDR"
+    ]
+  ],
+  "maxPerCorrelationGroup": 1,
+  "__NOTIFIKASI__": "─────────────────────────────────────────────",
+  "notifyMarketHealthChange": true,
+  "enableFundingRate": false,
+  "signalWeightsFormat": "normal",
+  "gridStopLossPercent": 0.08,
+  "__JADWAL__": "─────────────────────────────────────────────",
+  "managerIntervalMinutes": 1,
+  "screenerIntervalMinutes": 15,
+  "healthCheckIntervalMinutes": 60,
+  "__LLM__": "─────────────────────────────────────────────",
+  "sumopodModel": "gpt-4o-mini",
+  "sumopodFallbackModel": "",
+  "openrouterModel": "openai/gpt-oss-120b:free",
+  "fallbackModel": "google/gemma-4-31b-it:free",
+  "temperature": 0.3,
+  "maxTokens": 4096,
+  "maxIterations": 15,
+  "activeProfile": "balanced"
+}

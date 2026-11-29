@@ -234,6 +234,15 @@ function partialClosePosition(pair, fraction, exitPrice, exitOrderId, {
     throw new FatalStateError(`partialClosePosition: hasil amountCoin negatif (${pos.amountCoin - soldCoin}) untuk ${pair}`, ctx);
   }
 
+  // Akumulasi PnL fee-adjusted porsi yang dijual, untuk saldo virtual dry-run.
+  // closePosition nanti hanya menghitung PnL sisa posisi, jadi porsi partial harus tercatat terpisah.
+  const realizedPartial = calcFeeAdjustedPnl(
+    pos.entryPrice, exitPrice, soldCoin, soldIDR,
+    pos.buyFeeType || 'taker', pos.sellFeeType || 'taker'
+  );
+  const prevPartialPnl = Number(pos.realizedPartialPnlIDR);
+  pos.realizedPartialPnlIDR = (Number.isFinite(prevPartialPnl) ? prevPartialPnl : 0) + (realizedPartial.pnlIDR || 0);
+
   pos.amountCoin         = pos.amountCoin - soldCoin;
   pos.amountIDR          = pos.amountIDR  - soldIDR;
   pos.partialTpExitPrice = exitPrice;

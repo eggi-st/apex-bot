@@ -5,7 +5,8 @@ const { withRetry }               = require('../utils/retry');
 const { toFloat }                 = require('../utils/number');
 const { publicLimiter, privateLimiter } = require('../utils/rateLimiter');
 const logger   = require('../utils/logger');
-const { isDryRun, exchangeConfig } = require('../config');
+const { isDryRun, dryRunVirtualIDR, exchangeConfig } = require('../config');
+const { isVirtualBalanceEnabled, applyVirtualBalance } = require('../utils/virtualBalance');
 const v2 = require('./indodaxV2');
 
 const PUBLIC_BASE  = 'https://indodax.com/api';
@@ -347,34 +348,52 @@ async function privateRequestV2(httpMethod, path, params = {}) {
   }, { label: `privateRequestV2(${httpMethod} ${path})` });
 }
 
+function overlayVirtualBalance(real) {
+  // Hanya overlay IDR saat dry-run + anggaran > 0. Live tidak berubah.
+  // Tetap memanggil API akun (di atas) untuk cek koneksi dan saldo koin nyata;
+  // tidak menempatkan order.
+  if (!isVirtualBalanceEnabled({ isDryRun, virtualIDR: dryRunVirtualIDR })) {
+    return real;
+  }
+  const { getPositions } = require('../state');
+  return applyVirtualBalance(real, {
+    enabled: true,
+    budget: dryRunVirtualIDR,
+    positions: getPositions(),
+  });
+}
+
 async function getBalance() {
+  let real;
   if (isV2()) {
     const data = await privateRequestV2('GET', '/api/v2/account');
-    return v2.mapAccount(data);
+    real = v2.mapAccount(data);
+  } else {
+    const data          = await privateRequestV1('getInfo');
+    const balance       = data.balance      || {};
+    const balanceFrozen = data.balance_hold || {};
+
+    // Gabung kunci dari balance DAN balance_hold | coin bisa ada di frozen tapi bukan di available
+    const allCoinKeys = new Set([
+      ...Object.keys(balance),
+      ...Object.keys(balanceFrozen),
+    ]);
+    allCoinKeys.delete('idr');
+
+    real = {
+      idr      : toFloat(balance.idr),
+      idrFrozen: toFloat(balanceFrozen.idr),
+      coins    : [...allCoinKeys].reduce((acc, k) => {
+        acc[k.toUpperCase()] = {
+          available: toFloat(balance[k]       || 0),
+          frozen   : toFloat(balanceFrozen[k] || 0),
+        };
+        return acc;
+      }, {}),
+    };
   }
 
-  const data          = await privateRequestV1('getInfo');
-  const balance       = data.balance      || {};
-  const balanceFrozen = data.balance_hold || {};
-
-  // Gabung kunci dari balance DAN balance_hold | coin bisa ada di frozen tapi bukan di available
-  const allCoinKeys = new Set([
-    ...Object.keys(balance),
-    ...Object.keys(balanceFrozen),
-  ]);
-  allCoinKeys.delete('idr');
-
-  return {
-    idr      : toFloat(balance.idr),
-    idrFrozen: toFloat(balanceFrozen.idr),
-    coins    : [...allCoinKeys].reduce((acc, k) => {
-      acc[k.toUpperCase()] = {
-        available: toFloat(balance[k]       || 0),
-        frozen   : toFloat(balanceFrozen[k] || 0),
-      };
-      return acc;
-    }, {}),
-  };
+  return overlayVirtualBalance(real);
 }
 
 async function getOpenOrders(pair) {

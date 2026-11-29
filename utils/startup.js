@@ -9,6 +9,7 @@
 
 const logger   = require('./logger');
 const { formatIDR } = require('./number');
+const { idrCaption } = require('./virtualBalance');
 const { S }    = require('./banner');
 const { getConfig, isDryRun, loadUserConfig } = require('../config');
 const {
@@ -70,10 +71,14 @@ async function runStartupChecks({ notify = null } = {}) {
     const bal = await getBalance();
     balIDR = bal.idr;
     exchOk = true;
-    logger.info(`[startup] ${S.ok} Exchange | IDR: ${formatIDR(balIDR)}`);
+    if (bal.virtual) {
+      logger.info(`[startup] ${S.ok} Exchange | ${idrCaption(bal)}: ${formatIDR(balIDR)} | nyata: ${formatIDR(bal.realIdr || 0)}`);
+    } else {
+      logger.info(`[startup] ${S.ok} Exchange | IDR: ${formatIDR(balIDR)}`);
+    }
 
     if (balIDR < (config.minBalanceReserve || 50000)) {
-      const msg = `Saldo ${formatIDR(balIDR)} di bawah minimum reserve ${formatIDR(config.minBalanceReserve)}`;
+      const msg = `Saldo${bal.virtual ? ' virtual' : ''} ${formatIDR(balIDR)} di bawah minimum reserve ${formatIDR(config.minBalanceReserve)}`;
       issues.push(`⚠️ ${msg}`);
       logger.warn(`[startup] ${msg}`);
     }

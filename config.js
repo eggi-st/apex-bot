@@ -2,6 +2,7 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const { atomicWriteJSON } = require('./utils/atomicWrite');
+const { parseDryRunVirtualIDR } = require('./utils/virtualBalance');
 
 const USER_CONFIG_PATH = path.join(__dirname, 'user-config.json');
 
@@ -661,6 +662,9 @@ function getActiveProfile() {
 }
 
 const isDryRun = process.env.DRY_RUN === 'true';
+// Hanya dipakai saat DRY_RUN=true dan nilainya > 0. Diabaikan di live.
+const dryRunVirtualIDR = parseDryRunVirtualIDR(process.env.DRY_RUN_VIRTUAL_IDR);
+
 
 const llmConfig = {
   customApiKey:  process.env.LLM_API_KEY,
@@ -695,6 +699,7 @@ module.exports = {
   validateAllStrategyProfiles,
   getActiveProfile,
   isDryRun,
+  dryRunVirtualIDR,
   llmConfig,
   exchangeConfig,
   telegramConfig,

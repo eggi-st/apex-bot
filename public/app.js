@@ -398,8 +398,9 @@ async function loadDashboard() {
   state.isDryRun = isDry;
   const minReserve = status.ok ? (status.minBalanceReserve || 50000) : 50000;
   const availableIdr = balance.ok ? balance.data.idr : 0;
+  const isVirtual = !!(balance.ok && balance.data && balance.data.virtual);
 
-  // Badge: REAL vs SIMULASI
+  // Badge: REAL vs VIRTUAL vs SIMULASI
   const idrBadge      = document.getElementById('stat-idr-badge');
   const deployedBadge = document.getElementById('stat-deployed-badge');
   const deployedLabel = document.getElementById('stat-deployed-label');
@@ -407,13 +408,22 @@ async function loadDashboard() {
   const deployedCard  = document.getElementById('stat-deployed-card');
 
   if (isDry) {
-    if (idrBadge) idrBadge.innerHTML      = '<span class="badge badge-green" style="font-size:0.6rem;padding:1px 5px">REAL</span>';
+    if (idrBadge) {
+      idrBadge.innerHTML = isVirtual
+        ? '<span class="badge badge-yellow" style="font-size:0.6rem;padding:1px 5px">VIRTUAL</span>'
+        : '<span class="badge badge-green" style="font-size:0.6rem;padding:1px 5px">REAL</span>';
+    }
     if (deployedBadge) deployedBadge.innerHTML = '<span class="badge badge-yellow" style="font-size:0.6rem;padding:1px 5px">SIMULASI</span>';
     if (deployedLabel) deployedLabel.textContent = 'Simulasi Terpakai';
     if (deployedCard) deployedCard.style.setProperty('--stat-accent', '#6b7280');
     const statDeployed = document.getElementById('stat-deployed');
     if (statDeployed) statDeployed.className = 'stat-value text-gray-400';
-    if (deployedNote) { deployedNote.classList.remove('hidden'); deployedNote.textContent = 'Tidak mengurangi saldo nyata'; }
+    if (deployedNote) {
+      deployedNote.classList.remove('hidden');
+      deployedNote.textContent = isVirtual
+        ? 'Mengurangi saldo virtual, bukan saldo nyata Indodax'
+        : 'Tidak mengurangi saldo nyata';
+    }
   } else {
     if (idrBadge) idrBadge.innerHTML      = '';
     if (deployedBadge) deployedBadge.innerHTML = '<span class="badge badge-green" style="font-size:0.6rem;padding:1px 5px">REAL</span>';
@@ -426,8 +436,10 @@ async function loadDashboard() {
 
   if (balance.ok) {
     document.getElementById('stat-idr').textContent = formatIDR(availableIdr);
-    document.getElementById('stat-idr-sub').textContent = isDry ? 'saldo nyata Indodax' : 'tersedia';
-    if (isDry) document.getElementById('stat-idr-bar-wrap').classList.add('hidden');
+    document.getElementById('stat-idr-sub').textContent = isVirtual
+      ? 'saldo virtual'
+      : (isDry ? 'saldo nyata Indodax' : 'tersedia');
+    if (isDry && !isVirtual) document.getElementById('stat-idr-bar-wrap').classList.add('hidden');
   }
   if (status.ok) {
     document.getElementById('stat-positions').textContent = `${status.positions} / ${status.maxPositions}`;
@@ -502,8 +514,8 @@ async function loadDashboard() {
     document.getElementById('stat-deployed').textContent = formatIDR(deployed);
     document.getElementById('stat-deployed-sub').textContent = `${posRes.data.length} posisi${isDry ? ' (simulasi)' : ''}`;
 
-    // Usage bar saldo | hanya live mode
-    if (!isDry && balance.ok) {
+    // Usage bar saldo | live, atau dry-run dengan saldo virtual (kas simulasi ikut berkurang)
+    if ((!isDry || isVirtual) && balance.ok) {
       const total = availableIdr + deployed;
       const usedPct  = total > 0 ? Math.round(deployed / total * 100) : 0;
       const availPct = 100 - usedPct;
@@ -532,7 +544,7 @@ async function loadDashboard() {
     document.getElementById('stat-deployed').textContent = formatIDR(0);
     document.getElementById('stat-deployed-sub').textContent = 'tidak ada posisi';
 
-    if (!isDry && balance.ok) {
+    if ((!isDry || isVirtual) && balance.ok) {
       const nearMin = availableIdr <= minReserve * 1.5;
       const atMin   = availableIdr <= minReserve;
       const barWrap = document.getElementById('stat-idr-bar-wrap');

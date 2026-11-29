@@ -13,6 +13,7 @@ const { getStats, addLesson } = require('../lessons');
 const { getBalance } = require('../tools/exchange');
 const { executeTool } = require('../tools/executor');
 const { formatIDR, formatPercent } = require('../utils/number');
+const { idrCaption } = require('../utils/virtualBalance');
 const logger = require('../utils/logger');
 
 // BUG-T1 FIX: escape karakter Markdown v1 pada nilai dinamis (pair, strategy, dsb.)
@@ -223,7 +224,8 @@ async function handleCommand(chatId, text) {
             : v.available;
           return `  ${k}: ${amt}`;
         });
-      return send([`IDR: *${formatIDR(bal.idr)}*`, ...coinLines].join('\n'));
+      const idrLine = `${idrCaption(bal)}: *${formatIDR(bal.idr)}*`;
+      return send([idrLine, ...coinLines].join('\n'));
     }
 
     if (text === '/stats') {

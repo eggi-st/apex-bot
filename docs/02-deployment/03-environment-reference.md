@@ -39,8 +39,11 @@ File ini berisi data sensitif. **Jangan pernah commit ke git.**
 | Variable | Wajib | Default | Keterangan |
 |---|---|---|---|
 | `DRY_RUN` | Tidak | `true` | `true` = simulasi, `false` = live trading |
+| `DRY_RUN_VIRTUAL_IDR` | Tidak | `0` (mati) | Anggaran saldo IDR virtual. Hanya aktif jika `DRY_RUN=true` dan nilai `> 0`. `getBalance` mengembalikan anggaran dikurangi modal posisi simulasi terbuka, ditambah PnL bersih fee-adjusted posisi yang sudah ditutup. Diabaikan di live. Dashboard/Telegram menandai saldo ini sebagai **virtual**. `minBalanceReserve` tetap berlaku. |
 | `DAILY_LOSS_LIMIT_IDR` | Tidak | — | Fallback batas kerugian harian (IDR). Diabaikan jika `dailyLossLimitPct > 0` di user-config |
 | `BOT_SCHEDULER` | Tidak | `false` | `true` = jalankan bot bersama web server (`npm run web:bot`) |
+
+Rencana setelan dry-run (saldo virtual, filter likuiditas, keputusan fitur): [05-dry-run-settings.md](./05-dry-run-settings.md).
 
 ### Web Dashboard
 
