@@ -430,6 +430,9 @@ require('./test-indodax-v2')(test, assert);
 // ─── Test: Dry-run virtual IDR (tanpa jaringan) ───────────────────────────────
 require('./test-virtual-balance')(test, assert);
 
+// ─── Test: entry setup / StochRSI / fee-aware exit (tanpa jaringan) ───────────
+require('./test-entry-setup')(test, assert);
+
 // ─── Summary ──────────────────────────────────────────────────────────────────
 
 console.log(`\n${'─'.repeat(40)}`);

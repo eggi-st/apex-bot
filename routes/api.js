@@ -214,7 +214,7 @@ router.post('/config', (req, res) => {
   try {
     const stringKeys = ['model', 'sumopodModel', 'sumopodFallbackModel', 'openrouterModel', 'fallbackModel', 'exchange', 'exitStrategyMode', 'signalWeightsFormat'];
     const arrayKeys  = ['whitelistPairs', 'blacklistPairs', 'noEntryHoursWIB', 'roiTable', 'correlationGroups', 'tpLadder', 'strategyProfiles'];
-    const boolKeys   = ['atrDynamicSlTp', 'partialTpEnabled', 'limitOrderEntry', 'enableFundingRate', 'equityCurveCheckInDryRun', 'notifyMarketHealthChange', 'equityBasedSizing'];
+    const boolKeys   = ['atrDynamicSlTp', 'partialTpEnabled', 'limitOrderEntry', 'enableFundingRate', 'equityCurveCheckInDryRun', 'notifyMarketHealthChange', 'equityBasedSizing', 'entrySetupEnabled', 'stochRsiEnabled', 'pairRegimeEnabled', 'bbPercentBEnabled', 'antiPumpFilterEnabled', 'regimeEntryRulesEnabled', 'mtfConfirmEnabled', 'crashGuardRelStrengthEnabled'];
 
     // Bounds untuk nilai numerik yang bisa berbahaya jika diset sembarangan
     const numericBounds = {
@@ -228,6 +228,18 @@ router.post('/config', (req, res) => {
       maxPositions          : { min: 1,     max: 20 },
       maxHoldDurationHours  : { min: 1,     max: 720 },
       minEntryScore         : { min: 1,     max: 15 },
+      stochRsiOversold      : { min: 0,     max: 50 },
+      stochRsiOverbought    : { min: 50,    max: 100 },
+      antiPumpLookbackBars  : { min: 1,     max: 48 },
+      antiPumpMaxReturn     : { min: 0.01,  max: 0.50 },
+      antiPumpMaxPercentB   : { min: 0.5,   max: 1 },
+      sidewaysPercentBMin   : { min: 0,     max: 0.5 },
+      sidewaysPercentBMax   : { min: 0.3,   max: 1 },
+      trendPullbackPercentBMax: { min: 0.1, max: 1 },
+      crashGuardRsi         : { min: 20,    max: 50 },
+      crashGuardRsBars      : { min: 1,     max: 48 },
+      crashGuardRsMin       : { min: 0,     max: 0.20 },
+      crashGuardMaxPercentB : { min: 0,     max: 0.5 },
       dailyLossLimitIDR     : { min: 0,     max: 100000000 },
       dailyLossLimitPct     : { min: 0,     max: 0.5 },
       equityCurveDrawdownLimit : { min: 0,  max: 0.9 },
