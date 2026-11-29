@@ -42,9 +42,26 @@ function isGitAvailable() {
   return run('git --version') !== null;
 }
 
+const APEX_PM2_APPS = ['apex', 'apex-cli', 'apex-bot'];
+
+function getRunningApexApps() {
+  const raw = run('pm2 jlist');
+  if (raw) {
+    try {
+      const list = JSON.parse(raw);
+      return list
+        .filter((proc) => APEX_PM2_APPS.includes(proc.name) && proc.pm2_env && proc.pm2_env.status !== 'stopped')
+        .map((proc) => proc.name);
+    } catch {
+      // fallback ke output tabel
+    }
+  }
+  const text = run('pm2 list 2>/dev/null || pm2 list') || '';
+  return APEX_PM2_APPS.filter((name) => new RegExp(`\\b${name}\\b`).test(text));
+}
+
 function isPm2Running() {
-  const result = run('pm2 list 2>/dev/null || pm2 list');
-  return result && result.includes('apex-bot');
+  return getRunningApexApps().length > 0;
 }
 
 function confirm(question) {
@@ -177,18 +194,21 @@ async function main() {
 
   // ─── Step N: Restart ─────────────────────────────────────────────────────────
   printStep(TOTAL_STEPS, TOTAL_STEPS, 'Restart bot...');
-  if (isPm2Running()) {
-    const restart = await confirm('  Bot PM2 sedang berjalan. Restart sekarang?');
+  const runningApps = getRunningApexApps();
+  if (runningApps.length) {
+    const restart = await confirm(`  Bot PM2 sedang berjalan (${runningApps.join(', ')}). Restart sekarang?`);
     if (restart) {
-      run('pm2 restart apex-bot');
-      printOk('Bot di-restart via PM2');
-      printInfo('Pantau log: pm2 logs apex-bot');
+      for (const name of runningApps) {
+        run(`pm2 restart ${name}`);
+      }
+      printOk(`Bot di-restart via PM2: ${runningApps.join(', ')}`);
+      printInfo(`Pantau log: pm2 logs ${runningApps[0]}`);
     } else {
-      printWarn('Bot BELUM di-restart. Jalankan: pm2 restart apex-bot');
+      printWarn(`Bot BELUM di-restart. Jalankan: pm2 restart ${runningApps.join(' ')}`);
     }
   } else {
     printInfo('Bot tidak sedang berjalan via PM2.');
-    printInfo('Jalankan kembali dengan: npm run web:bot:dry');
+    printInfo('Jalankan kembali dengan: pm2 start ecosystem.config.js --env dry');
   }
 
   // ─── Summary ─────────────────────────────────────────────────────────────────

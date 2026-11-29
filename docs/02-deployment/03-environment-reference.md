@@ -12,8 +12,9 @@ File ini berisi data sensitif. **Jangan pernah commit ke git.**
 
 | Variable | Wajib | Default | Keterangan |
 |---|---|---|---|
-| `INDODAX_API_KEY` | Ya | — | API key dari akun Indodax |
-| `INDODAX_API_SECRET` | Ya | — | API secret dari akun Indodax |
+| `INDODAX_API_KEY` | Ya | — | API key Trade API V2 dari akun Indodax |
+| `INDODAX_API_SECRET` | Ya | — | API secret Trade API V2 dari akun Indodax |
+| `INDODAX_API_VERSION` | Tidak | `2` | `2` = TAPI v2 (default). `1` hanya untuk kunci TAPI v1 lama |
 
 ### LLM Provider
 

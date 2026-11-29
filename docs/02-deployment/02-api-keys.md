@@ -16,36 +16,50 @@ Panduan lengkap untuk mendapatkan semua API key yang dibutuhkan APEX Bot.
 
 ---
 
-## 1. Indodax API Key
+## 1. Indodax API Key (Trade API V2)
+
+Apex memakai **Trade API V2**. Pembuatan kunci Trade API V1 sudah ditutup oleh Indodax. Kunci V1 tidak bisa dipakai di V2, dan sebaliknya.
+
+Dokumentasi resmi:
+- Private: [INDODAX-TradeAPI-2-Private.md](https://github.com/btcid/indodax-official-api-docs/blob/master/INDODAX-TradeAPI-2-Private.md)
+- Public: [INDODAX-TradeAPI-2-Public.md](https://github.com/btcid/indodax-official-api-docs/blob/master/INDODAX-TradeAPI-2-Public.md)
+- Pembuatan kunci: [indodax.com/trade_api](https://indodax.com/trade_api)
 
 ### Langkah-langkah
 
-1. Login ke [indodax.com](https://indodax.com)
-2. Klik avatar profil → **API Management** (atau langsung ke `/trade_api`)
-3. Klik **+ Create API Key**
-4. Beri nama yang jelas, misal `apex-bot-dry` atau `apex-bot-live`
-5. Atur permission sesuai fase:
+1. Login ke [indodax.com](https://indodax.com) lewat **website** (bukan aplikasi mobile)
+2. Menu → **Trade API**, atau langsung ke [`/trade_api`](https://indodax.com/trade_api)
+3. Pilih tab **Trade API V2**, lalu buat kunci baru
+4. Beri label yang jelas, misal `apex-bot-dry` atau `apex-bot-live`
+5. Atur izin sesuai fase:
 
-| Fase | Get Info | Trade | Withdraw |
+| Fase | View / Enable Reading | Spot Trading | IDR & Crypto Withdrawal |
 |---|---|---|---|
 | **Dry-run** | ✅ Centang | ❌ Jangan | ❌ Jangan |
 | **Live trading** | ✅ Centang | ✅ Centang | ❌ **JANGAN PERNAH** |
 
-6. Salin `API Key` dan `Secret Key` — simpan di tempat aman, secret hanya ditampilkan sekali
-7. (Opsional tapi sangat direkomendasikan) Isi **IP Whitelist** dengan IP VPS kamu
+6. Setujui syarat, masukkan PIN, lalu konfirmasi lewat email yang dikirim Indodax
+7. Salin `API Key` dan `Secret Key` — simpan di tempat aman, secret hanya ditampilkan sekali
+
+> **Pembatas IP:** dokumen resmi V2 menyatakan IP Permission hanya tersedia (dan wajib) jika izin Withdrawal ikut dipilih. **Jangan nyalakan Withdraw hanya untuk mengunci IP.** Jika kolom IP tetap muncul tanpa Withdraw, isi IP VPS. Jika tidak muncul, kunci tetap bisa dipakai tanpa pembatas IP.
 
 ### Setup di `.env`
 
 ```env
 INDODAX_API_KEY=isi_api_key_indodax
 INDODAX_API_SECRET=isi_api_secret_indodax
+INDODAX_API_VERSION=2
 ```
+
+`INDODAX_API_VERSION` default-nya `2`. Set `1` hanya jika masih memakai kunci TAPI v1 lama.
+
+Jalankan bot lewat `pm2 start ecosystem.config.js --env dry` (simulasi). Mode live hanya dengan `--env live` dan perintah yang disengaja.
 
 ### Workflow Aman Dry-Run → Live
 
-1. Buat API key **baru** (bukan edit yang lama) dengan permission: Get Info + Trade
+1. Buat API key **baru** (bukan edit yang lama) dengan izin: View + Spot Trading — tanpa Withdrawal
 2. Update `.env` VPS dengan key baru
-3. Set `DRY_RUN=false`, restart bot
+3. Set `DRY_RUN=false` atau `pm2 start ecosystem.config.js --env live`, restart bot
 4. Setelah stable, **revoke/delete** API key lama (yang View-only)
 
 > **Kenapa buat key baru?** Karena kalau kamu edit permission key yang sama, ada jeda saat permission lama masih aktif. Lebih aman buat fresh key.
