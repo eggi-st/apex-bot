@@ -9,6 +9,7 @@ const state = require('../state');
 const decisionLog = require('../decision-log');
 const lessons = require('../lessons');
 const { formatIDR, formatPercent } = require('../utils/number');
+const { idrCaption } = require('../utils/virtualBalance');
 const { resolveExitConfig } = require('../utils/resolveExitConfig');
 const { feeTypeFromOrder, breakEvenPercent, feeSummaryText, calcFeeAdjustedPnl, RATES } = require('../utils/fees');
 const logger = require('../utils/logger');
@@ -80,7 +81,10 @@ async function executeTool(name, args, role) {
       const coinLines = Object.entries(bal.coins)
         .filter(([, v]) => v.available > 0)
         .map(([k, v]) => `  ${k}: ${v.available} (frozen: ${v.frozen})`);
-      return [`IDR tersedia: ${formatIDR(bal.idr)}`, ...coinLines].join('\n');
+      const idrLine = bal.virtual
+        ? `${idrCaption(bal)} tersedia: ${formatIDR(bal.idr)}`
+        : `IDR tersedia: ${formatIDR(bal.idr)}`;
+      return [idrLine, ...coinLines].join('\n');
     }
 
     case 'place_buy_order': {

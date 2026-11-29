@@ -15,6 +15,7 @@ const { getPositions, clearSessionLocks } = require('./state');
 const { getRecent: getRecentDecisions } = require('./decision-log');
 const { getStats, addLesson } = require('./lessons');
 const { formatIDR, formatPercent } = require('./utils/number');
+const { idrCaption } = require('./utils/virtualBalance');
 const logger = require('./utils/logger');
 
 // Suppress logger ke console saat CLI berjalan interaktif (kecuali verbose mode)
@@ -166,8 +167,14 @@ async function cmdBalance() {
 
   try {
     const bal = await getBalance();
-    print(`IDR Tersedia : ${formatIDR(bal.idr)}`);
-    print(`IDR Frozen   : ${formatIDR(bal.idrFrozen)}`);
+    if (bal.virtual) {
+      print(`${idrCaption(bal)} tersedia : ${formatIDR(bal.idr)}`);
+      print(`Anggaran virtual  : ${formatIDR(bal.virtualBudget || 0)}`);
+      print(`IDR nyata Indodax : ${formatIDR(bal.realIdr || 0)}`);
+    } else {
+      print(`IDR Tersedia : ${formatIDR(bal.idr)}`);
+      print(`IDR Frozen   : ${formatIDR(bal.idrFrozen)}`);
+    }
 
     const coins = Object.entries(bal.coins).filter(([, v]) => v.available > 0 || v.frozen > 0);
     if (coins.length) {

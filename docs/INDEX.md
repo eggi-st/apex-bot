@@ -34,6 +34,7 @@ Panduan lengkap setup, deployment, operasional, dan troubleshooting APEX CEX Bot
 | [02-api-keys.md](02-deployment/02-api-keys.md) | Cara dapat dan setup API key: Indodax, OpenRouter, SumoPod, Telegram |
 | [03-environment-reference.md](02-deployment/03-environment-reference.md) | Referensi semua variabel `.env` dan `user-config.json` |
 | [04-upgrade-guide.md](02-deployment/04-upgrade-guide.md) | Cara update bot, rollback, dan migrasi antar versi |
+| [05-dry-run-settings.md](02-deployment/05-dry-run-settings.md) | Rencana setelan dry-run merpex, saldo virtual, dan audit filter |
 
 ---
 

@@ -96,10 +96,11 @@ test('updateConfig key tidak dikenal throw', () => {
 // ─── Test: State ──────────────────────────────────────────────────────────────
 console.log('\n[State]');
 
-// Reset state dulu
-fs.writeFileSync(path.join(dataDir, 'state.json'), JSON.stringify({ positions: [], cooldowns: {}, sessionLocks: [] }, null, 2));
-
+// Reset state dulu. getConfig() di atas bisa sudah me-load state.js (equity peak),
+// jadi file dikosongkan lalu cache di-invalidate agar tes tidak ketularan state lama.
 const state = require('../state');
+fs.writeFileSync(path.join(dataDir, 'state.json'), JSON.stringify({ positions: [], cooldowns: {}, sessionLocks: [] }, null, 2));
+state.invalidateStateCache();
 
 test('addPosition & getPosition', () => {
   const pos = state.addPosition({
@@ -324,6 +325,10 @@ test('dampener tidak apply ke n<5 (return null sebelum sampai formula)', () => {
 // ─── Test: partialClosePosition actual fill ───────────────────────────────────
 console.log('\n[partialClosePosition actual fill]');
 
+// Isolasi dari posisi tes sebelumnya / cache yang terisi lewat getConfig()
+fs.writeFileSync(path.join(dataDir, 'state.json'), JSON.stringify({ positions: [], cooldowns: {}, sessionLocks: [] }, null, 2));
+state.invalidateStateCache();
+
 function makeTestPos(pair, amountCoin, amountIDR) {
   state.addPosition({
     pair, strategy: 'TEST', entryPrice: 1000,
@@ -421,6 +426,9 @@ test('reasoning di-truncate ke max 500 char dari agent', () => {
 
 // ─── Test: Indodax TAPIv2 (signing + mapping, tanpa jaringan) ─────────────────
 require('./test-indodax-v2')(test, assert);
+
+// ─── Test: Dry-run virtual IDR (tanpa jaringan) ───────────────────────────────
+require('./test-virtual-balance')(test, assert);
 
 // ─── Summary ──────────────────────────────────────────────────────────────────
 
