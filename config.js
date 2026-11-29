@@ -116,6 +116,31 @@ const defaults = {
   // Saat off: bot skip call ke Binance, tidak ada timeout 6s tiap screener cycle.
   enableFundingRate: false,
 
+  // Setup entry ala indikator operator (StochRSI / rezim pair / %B / anti-pump).
+  // Semua default OFF sampai ada bukti backtest fee-aware yang konsisten
+  // (lihat docs/02-deployment/06-entry-setup-evidence.md). Jangan nyalakan
+  // di live tanpa meninjau ulang angka.
+  entrySetupEnabled: false,
+  stochRsiEnabled: false,
+  pairRegimeEnabled: false,
+  bbPercentBEnabled: false,
+  antiPumpFilterEnabled: false,
+  regimeEntryRulesEnabled: false,
+  mtfConfirmEnabled: false,
+  crashGuardRelStrengthEnabled: false,
+  stochRsiOversold: 25,
+  stochRsiOverbought: 75,
+  antiPumpLookbackBars: 6,
+  antiPumpMaxReturn: 0.08,
+  antiPumpMaxPercentB: 0.85,
+  sidewaysPercentBMin: 0.10,
+  sidewaysPercentBMax: 0.55,
+  trendPullbackPercentBMax: 0.50,
+  crashGuardRsi: 38,
+  crashGuardRsBars: 12,
+  crashGuardRsMin: 0.01,
+  crashGuardMaxPercentB: 0.25,
+
   // Format signal weights di prompt LLM ('normal' | 'compact').
   // 'normal'  : satu signal per baris dengan bar visual, ~180 token per cycle.
   // 'compact' : kelompok 3 per baris format key=value, ~70 token (hemat 60%).

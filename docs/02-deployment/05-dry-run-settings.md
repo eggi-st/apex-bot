@@ -108,7 +108,7 @@ Sudah diketahui sebelumnya (tidak diubah di PR ini, kecuali yang disebut):
 
 Temuan tambahan:
 
-- `scripts/backtest.js` **tidak memotong fee** dan entry di setiap candle (overlap). Jangan dipakai sebagai bukti edge. Probe di dokumen ini memakai fee + non-overlap.
+- `scripts/backtest.js` sekarang memotong fee PRO + slippage (default on; `--no-fees` untuk perilaku lama) tetapi entry setiap candle masih overlap kecuali `--non-overlap`. Jangan pakai hasil overlap sebagai bukti edge. Audit gerbang/setup: `docs/02-deployment/06-entry-setup-evidence.md` dan `node scripts/research-entry-gates.js`.
 - `getConfig()` me-load `state.js` (equity peak). Tes yang tidak meng-invalidate cache bisa ketularan `state.json` lama — isolasi tes sudah diperbaiki.
 - Tanpa kunci LLM, veto AI tidak jalan; setelah crash guard reda, siklus screener bisa error/berhenti.
 - Ekuitas (`getTotalEquity`) memakai `harga × qty` tanpa potong fee jual (sedikit overstated).

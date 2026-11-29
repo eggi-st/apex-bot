@@ -1875,6 +1875,40 @@ function renderConfigForm(config, defaults = {}) {
       ],
     },
 
+    // ── 2b. SETUP ENTRY (indikator, default mati) ─────────────────────────────
+    {
+      title: 'Setup Entry (indikator)',
+      desc: 'StochRSI, rezim pair, %B, dan anti-pump. Semua default mati — hanya nyalakan setelah meninjau bukti di docs/02-deployment/06-entry-setup-evidence.md. Tidak mengubah crash guard BTC kecuali pengecualian RS diaktifkan.',
+      fields: [
+        { key: 'entrySetupEnabled', label: 'Aktifkan setup entry', type: 'bool',
+          tip: 'Master switch. Jika mati, filter StochRSI/rezim/%B/anti-pump tidak memblokir entry (nilai tetap muncul di log).' },
+        { key: 'stochRsiEnabled', label: 'Filter StochRSI', type: 'bool',
+          tip: 'Blokir overbought / minta konfirmasi oversold sesuai aturan rezim. Rumus 14/14/3/3 (TradingView / Meridian).' },
+        { key: 'pairRegimeEnabled', label: 'Klasifikasi rezim pair', type: 'bool',
+          tip: 'Tandai pair sebagai TREND_UP / TREND_DOWN / SIDEWAYS dari MA, MACD, ADX, dan lebar Bollinger.' },
+        { key: 'bbPercentBEnabled', label: 'Filter %B Bollinger', type: 'bool',
+          tip: 'Pakai posisi harga di pita Bollinger (%B) untuk zona entry sideways / pullback tren.' },
+        { key: 'antiPumpFilterEnabled', label: 'Filter anti-pump', type: 'bool',
+          tip: 'Tolak pair yang sudah naik tajam dalam beberapa jam atau menempel pita atas.' },
+        { key: 'regimeEntryRulesEnabled', label: 'Aturan entry per rezim', type: 'bool',
+          tip: 'Sideways: dekat mid/lower BB + konfirmasi Stoch/RSI. Tren naik: pullback. Tren turun: skip long.' },
+        { key: 'mtfConfirmEnabled', label: 'Konfirmasi multi-TF (setup)', type: 'bool',
+          tip: 'Veto tambahan di modul setup jika 1D dan 4H sama-sama bearish. Filter MTF di screening tetap jalan terpisah.' },
+        { key: 'crashGuardRelStrengthEnabled', label: 'Pengecualian crash guard (RS)', type: 'bool', danger: true,
+          tip: 'Jika nyala, crash guard BTC 1H tidak memblokir semua pair — hanya yang gagal tes relative strength vs BTC + mean reversion %B. Audit historis tidak mendukung; biarkan mati kecuali Anda sadar risikonya.' },
+        { key: 'stochRsiOversold', label: 'StochRSI oversold', type: 'number',
+          tip: 'Ambang %K oversold (default 25).' },
+        { key: 'stochRsiOverbought', label: 'StochRSI overbought', type: 'number',
+          tip: 'Ambang %K overbought (default 75).' },
+        { key: 'antiPumpLookbackBars', label: 'Anti-pump lookback (bar 1H)', type: 'number',
+          tip: 'Jumlah candle 1H untuk ukur lonjakan harga (default 6).' },
+        { key: 'antiPumpMaxReturn', label: 'Anti-pump maks return', type: 'pct',
+          tip: 'Tolak jika kenaikan dalam lookback melebihi nilai ini (default 8%).' },
+        { key: 'crashGuardRsi', label: 'Crash guard RSI BTC', type: 'number',
+          tip: 'Crash guard aktif jika MA BTC 1H bearish dan RSI di bawah nilai ini (default 38).' },
+      ],
+    },
+
     // ── 3. DAFTAR PAIR & KORELASI ─────────────────────────────────────────────
     {
       title: 'Daftar Pair & Korelasi',

@@ -10,16 +10,18 @@
  *   5. Print ringkasan ke console
  *
  * Keterbatasan (by design, bukan bug):
- *   - Tidak simulasikan spread/slippage
- *   - Entry selalu di open candle berikutnya (tidak market impact)
- *   - checkExitConditions menggunakan close price tiap candle sebagai proxy "current price"
- *   - Tidak menangkap intra-candle low/high secara akurat (open/high/low/close walk)
+ *   - Entry di open candle i, exit di intra-candle SL/TP (SL didahulukan) atau close
+ *   - Default sekarang MEMOTONG biaya PRO maker (limit) + slippage estimasi
+ *   - Default entry-every=1 menghasilkan trade yang overlap — jangan dipakai sebagai
+ *     bukti edge. Pakai --non-overlap agar posisi berikutnya menunggu exit sebelumnya.
+ *   - Untuk audit gerbang/setup fee-aware: node scripts/research-entry-gates.js
  *   - Untuk insight, bukan untuk keputusan produksi
  *
  * Penggunaan:
  *   node scripts/backtest.js --pair BTC/IDR --tf 1h --candles 200
  *   node scripts/backtest.js --pair SOL/IDR --tf 4h --candles 300 --sl -0.08 --tp 0.12
  *   node scripts/backtest.js --pair ETH/IDR --tf 1h --entry-every 3
+ *   node scripts/backtest.js --pair BTC/IDR --tf 1h --candles 500 --non-overlap
  *
  * Options:
  *   --pair         Pair yang ditest (default: BTC/IDR)
@@ -28,6 +30,10 @@
  *   --sl           Stop loss threshold, angka negatif (default: dari config)
  *   --tp           Take profit threshold (default: dari config)
  *   --entry-every  Entry tiap N candle, bukan setiap candle (default: 1)
+ *   --non-overlap  Tunggu posisi sebelumnya exit sebelum entry baru
+ *   --no-fees      Matikan potongan biaya + slippage (perilaku lama, jangan untuk bukti edge)
+ *   --taker        Pakai fee taker (market) bukan maker (limit)
+ *   --slip         Slippage desimal per sisi (default: 0.0005 BTC/ETH, 0.0015 lainnya)
  *   --no-roi-table Disable ROI table, pakai TP flat saja
  *   --no-trailing  Disable trailing TP
  *   --quiet        Hanya print summary, tidak print per-trade
@@ -39,6 +45,7 @@ const { getOHLCV } = require('../tools/exchange');
 const { checkExitConditions } = require('../state');
 const { getConfig }           = require('../config');
 const { C }                   = require('../utils/banner');
+const { feeAdjustedReturn, RATES } = require('../utils/entrySetup');
 
 // ─── Parse CLI args ──────────────────────────────────────────────────────────
 
@@ -53,6 +60,10 @@ function parseArgs(argv) {
     roiTable:   true,
     trailing:   true,
     quiet:      false,
+    nonOverlap: false,
+    fees:       true,
+    taker:      false,
+    slip:       null,
   };
 
   for (let i = 2; i < argv.length; i++) {
@@ -66,6 +77,10 @@ function parseArgs(argv) {
       case '--no-roi-table': args.roiTable   = false; break;
       case '--no-trailing':  args.trailing   = false; break;
       case '--quiet':        args.quiet      = true; break;
+      case '--non-overlap':  args.nonOverlap = true; break;
+      case '--no-fees':      args.fees       = false; break;
+      case '--taker':        args.taker      = true; break;
+      case '--slip':         args.slip       = parseFloat(argv[++i]); break;
     }
   }
   return args;
@@ -106,6 +121,11 @@ function makeVirtualPosition(candle, config, overrides = {}) {
  */
 function calcPnl(entryPrice, exitPrice) {
   return (exitPrice - entryPrice) / entryPrice;
+}
+
+function defaultSlip(pair) {
+  const p = String(pair || '').toUpperCase();
+  return (p.startsWith('BTC') || p.startsWith('ETH')) ? 0.0005 : 0.0015;
 }
 
 /**
@@ -161,8 +181,10 @@ async function runBacktest(args) {
   const tfMs    = { '15m': 900000, '1h': 3600000, '4h': 14400000, '1d': 86400000 };
   const candleMs = tfMs[args.tf] || 3600000;
 
+  let nextFree = 0;
   // Iterasi setiap candle sebagai titik entry
   for (let i = 0; i < candles.length - 1; i += args.entryEvery) {
+    if (args.nonOverlap && i < nextFree) continue;
     const entryCandle = candles[i];
     if (!entryCandle.open || entryCandle.open <= 0) continue;
 
@@ -221,7 +243,14 @@ async function runBacktest(args) {
       exitCandle = last;
     }
 
-    const pnl      = calcPnl(entryCandle.open, exitPrice);
+    const rawPnl   = calcPnl(entryCandle.open, exitPrice);
+    const pnl      = args.fees
+      ? feeAdjustedReturn(entryCandle.open, exitPrice, {
+          buyFee: args.taker ? RATES.buy.taker : RATES.buy.maker,
+          sellFee: args.taker ? RATES.sell.taker : RATES.sell.maker,
+          slip: args.slip != null ? args.slip : defaultSlip(args.pair),
+        })
+      : rawPnl;
     const holdMs   = exitCandle.time - entryCandle.time;
     const holdHrs  = holdMs / 3600000;
 
@@ -233,7 +262,13 @@ async function runBacktest(args) {
       pnl,
       holdHours: holdHrs,
       reason:     exitReason,
+      rawPnl,
     });
+
+    if (args.nonOverlap) {
+      const exitIdx = candles.indexOf(exitCandle);
+      if (exitIdx >= 0) nextFree = exitIdx + 1;
+    }
 
     if (!args.quiet) {
       const col = pnl >= 0 ? C.green : C.red;
@@ -257,6 +292,11 @@ function printReport(args, trades, btConfig) {
     console.log(`${C.yellow}[backtest] Tidak ada trade yang dihasilkan.${C.reset}`);
     return;
   }
+
+  const feeNote = args.fees
+    ? `PnL sudah potong fee ${args.taker ? 'taker' : 'maker'} PRO + slippage`
+    : 'PnL KOTOR (tanpa fee) — jangan dipakai sebagai bukti edge';
+  console.log(`${C.dim}[backtest] ${feeNote}${args.nonOverlap ? ' | non-overlap' : ' | overlap (entry-every=' + args.entryEvery + ')'}${C.reset}`);
 
   const wins      = trades.filter((t) => t.pnl > 0);
   const losses    = trades.filter((t) => t.pnl <= 0);

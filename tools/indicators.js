@@ -1,6 +1,7 @@
 const ti = require('technicalindicators');
 const { getOHLCV } = require('./exchange');
 const { toFloat } = require('../utils/number');
+const { stochRsi, percentB, classifyPairRegime } = require('../utils/entrySetup');
 
 async function getIndicators(pair, timeframe = '1h') {
   const candles = await getOHLCV(pair, timeframe, 100);
@@ -111,6 +112,29 @@ async function getIndicators(pair, timeframe = '1h') {
   const maSignal = (ma20 && ma50) ? (lastClose > ma20 && ma20 > ma50 ? 'bullish' : lastClose < ma20 && ma20 < ma50 ? 'bearish' : 'mixed') : 'N/A';
   const volSignal = volRatio > 1.5 ? 'volume tinggi (konfirmasi kuat)' : volRatio < 0.7 ? 'volume rendah (sinyal lemah)' : 'volume normal';
 
+
+  // StochRSI 14/14/3/3, %B, rezim pair, return 6h/12h — selalu dihitung untuk log/UI;
+  // filter entry hanya aktif jika flag config menyala (lihat agent.js / entrySetup).
+  const sr = stochRsi(closes);
+  const lastK = sr.k[sr.k.length - 1];
+  const lastD = sr.d[sr.d.length - 1];
+  const pb = bb ? percentB(lastClose, bb.lower, bb.upper) : null;
+  const retN = (n) => (closes.length > n && closes[closes.length - 1 - n] > 0)
+    ? (lastClose - closes[closes.length - 1 - n]) / closes[closes.length - 1 - n]
+    : null;
+  const ret6 = retN(6);
+  const ret12 = retN(12);
+  const bbWidths = (bbValues || []).map((x) => (x && x.middle > 0) ? (x.upper - x.lower) / x.middle : null).filter((v) => v != null);
+  const widthSlice = bbWidths.slice(-50).sort((a, b) => a - b);
+  const widthMed = widthSlice.length ? widthSlice[Math.floor(widthSlice.length / 2)] : null;
+  const pairRegime = classifyPairRegime({
+    adx: adx?.adx,
+    maSignal: maSignal === 'N/A' ? null : maSignal,
+    macdHist: macd ? macd.histogram : null,
+    bbWidth: bb && bb.middle > 0 ? (bb.upper - bb.lower) / bb.middle : null,
+    bbWidthMedian: widthMed,
+  });
+
   return {
     pair,
     timeframe,
@@ -147,6 +171,14 @@ async function getIndicators(pair, timeframe = '1h') {
     vwapSignal,
     adx,
     adxSignal,
+    stochRsi: {
+      k: lastK != null ? toFloat(lastK) : null,
+      d: lastD != null ? toFloat(lastD) : null,
+    },
+    percentB: pb != null ? toFloat(pb) : null,
+    pairRegime,
+    ret6h: ret6 != null ? toFloat(ret6) : null,
+    ret12h: ret12 != null ? toFloat(ret12) : null,
   };
 }
 
@@ -207,6 +239,9 @@ function formatIndicatorsForLLM(ind) {
     `- ${bb}`,
     `- ${macd}`,
     `- Volume: ${ind.volume?.ratio != null ? ind.volume.ratio.toFixed(2) + 'x' : 'N/A'} MA | ${ind.volume?.signal ?? 'N/A'}`,
+    `- StochRSI(14,14,3,3): K=${ind.stochRsi?.k != null ? ind.stochRsi.k.toFixed(1) : 'N/A'} | D=${ind.stochRsi?.d != null ? ind.stochRsi.d.toFixed(1) : 'N/A'}`,
+    `- %B: ${ind.percentB != null ? ind.percentB.toFixed(2) : 'N/A'} | rezim pair: ${ind.pairRegime || 'N/A'}`,
+    `- Return 6h: ${ind.ret6h != null ? ((ind.ret6h >= 0 ? '+' : '') + (ind.ret6h * 100).toFixed(1) + '%') : 'N/A'} | 12h: ${ind.ret12h != null ? ((ind.ret12h >= 0 ? '+' : '') + (ind.ret12h * 100).toFixed(1) + '%') : 'N/A'}`,
     ind.suggestedStopLoss ? `- Stop Loss Dinamis (ATR×2): Rp ${ind.suggestedStopLoss.toLocaleString('id-ID')}` : '',
     categoryLine,
   ].filter(Boolean).join('\n');

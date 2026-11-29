@@ -169,11 +169,19 @@ async function runScreenerDirect(config, extraContext = '') {
     && btc1h.rsi != null && btc1h.rsi < 38;
   const fundingBlock = funding && funding.signal === 'VERY_POSITIVE'; // >0.03% = pump bubble
 
+  // Pengecualian RS vs BTC + mean reversion hanya jika crashGuardRelStrengthEnabled
+  // (default OFF — audit historis tidak mendukung, lihat 06-entry-setup-evidence.md).
+  const crashExOn = !!config.crashGuardRelStrengthEnabled;
+  let btcCrashActive = false;
   if (btc1hCrash) {
     const info = `RSI=${btc1h.rsi.toFixed(1)}, MA=${btc1h.maSignal}, MACD=${btc1h.macd?.trend || 'N/A'}`;
-    logger.warn(`[screener] BTC 1H crash guard aktif (${info}) | semua entry diblokir`);
-    _logTEarly('btc_crash');
-    return `SCREENER skip: BTC/IDR 1H downtrend kuat (${info}). Entry semua pair ditahan | tunggu BTC stabil.`;
+    if (!crashExOn) {
+      logger.warn(`[screener] BTC 1H crash guard aktif (${info}) | semua entry diblokir`);
+      _logTEarly('btc_crash');
+      return `SCREENER skip: BTC/IDR 1H downtrend kuat (${info}). Entry semua pair ditahan | tunggu BTC stabil.`;
+    }
+    btcCrashActive = true;
+    logger.warn(`[screener] BTC 1H crash guard aktif (${info}) | pengecualian RS/%B aktif, filter per pair`);
   }
   if (fundingBlock) {
     logger.warn(`[screener] Funding rate block aktif (${funding.ratePercent}) | risiko long squeeze tinggi`);
@@ -288,15 +296,63 @@ async function runScreenerDirect(config, extraContext = '') {
   const threshold     = (config.minEntryScore ?? 5) + regimePenalty;
 
   const _ruleT = Date.now();
+  const { evaluateEntrySetup, crashGuardException } = require('./utils/entrySetup');
+
+  function _barFromInd(ind) {
+    if (!ind || ind.error) return null;
+    return {
+      regime: ind.pairRegime,
+      percentB: ind.percentB,
+      stochK: ind.stochRsi?.k,
+      stochD: ind.stochRsi?.d,
+      rsi: ind.rsi,
+      retLookback: ind.ret6h,
+      ret12: ind.ret12h,
+      maSignal: ind.maSignal === 'N/A' ? null : ind.maSignal,
+      close: ind.lastClose,
+      ma20: ind.ma20,
+      macdHist: ind.macd?.histogram,
+    };
+  }
+
   const scored = indicatorResults.map(({ pair, ind1h, ind4h }) => ({
     pair, ind1h, ind4h, entryScore: calcEntryScore(ind1h, ind4h),
   }));
 
-  scored.forEach(({ pair, entryScore }) =>
-    logger.info(`[screener] ${pair} score: ${entryScore.total}/${entryScore.max} | ${entryScore.breakdown.join(', ')}`),
-  );
+  scored.forEach(({ pair, entryScore, ind1h }) => {
+    const setupBits = [];
+    if (ind1h && !ind1h.error) {
+      if (ind1h.pairRegime) setupBits.push(`rezim=${ind1h.pairRegime}`);
+      if (ind1h.percentB != null) setupBits.push(`%B=${ind1h.percentB.toFixed(2)}`);
+      if (ind1h.stochRsi?.k != null) setupBits.push(`K=${ind1h.stochRsi.k.toFixed(1)}`);
+      if (ind1h.ret6h != null) setupBits.push(`6h=${(ind1h.ret6h * 100).toFixed(1)}%`);
+    }
+    logger.info(`[screener] ${pair} score: ${entryScore.total}/${entryScore.max} | ${entryScore.breakdown.join(', ')}${setupBits.length ? ' | ' + setupBits.join(' ') : ''}`);
+  });
 
-  const qualified = scored
+  const btcBar = _barFromInd(btc1h);
+
+  const afterSetup = scored.filter((row) => {
+    if (btcCrashActive) {
+      const ex = crashGuardException(_barFromInd(row.ind1h) || {}, btcBar, config);
+      if (!ex.allow) {
+        logger.info(`[screener] ${row.pair} ditolak crash guard (tidak lolos RS/mean-reversion: ${ex.reason})`);
+        return false;
+      }
+      logger.info(`[screener] ${row.pair} lolos pengecualian crash guard (${ex.reason})`);
+    }
+    const ev = evaluateEntrySetup(_barFromInd(row.ind1h) || {}, config);
+    if (row.ind1h && !row.ind1h.error && (config.entrySetupEnabled || ev.skipped)) {
+      logger.info(`[screener] ${row.pair} setup: ${ev.reasons.join('; ')}`);
+    }
+    if (!ev.ok) {
+      logger.info(`[screener] ${row.pair} ditolak entry setup: ${ev.blockedBy.join(', ')} | ${ev.reasons.join('; ')}`);
+      return false;
+    }
+    return true;
+  });
+
+  const qualified = afterSetup
     .filter(({ entryScore }) => entryScore.total >= threshold)
     .sort((a, b) => b.entryScore.total - a.entryScore.total);
   timing.rules = Date.now() - _ruleT;
