@@ -6,9 +6,14 @@ const { toFloat }                 = require('../utils/number');
 const { publicLimiter, privateLimiter } = require('../utils/rateLimiter');
 const logger   = require('../utils/logger');
 const { isDryRun, exchangeConfig } = require('../config');
+const v2 = require('./indodaxV2');
 
 const PUBLIC_BASE  = 'https://indodax.com/api';
 const PRIVATE_BASE = 'https://indodax.com/tapi';
+
+function isV2() {
+  return exchangeConfig.apiVersion !== 1;
+}
 
 // ─── Ticker-all cache (semua harga sekaligus, hemat request) ──────────────────
 // Cache ini dipakai oleh screener & getTicker biasa.
@@ -234,10 +239,14 @@ function buildSignature(params) {
   return { body, sign: hmac.update(body).digest('hex') };
 }
 
-async function privateRequest(method, params = {}) {
+function assertKeys() {
   if (!exchangeConfig.apiKey || !exchangeConfig.apiSecret) {
     throw new Error('INDODAX_API_KEY dan INDODAX_API_SECRET belum diset di .env');
   }
+}
+
+async function privateRequestV1(method, params = {}) {
+  assertKeys();
   params.method = method;
 
   await privateLimiter.consume(); // private lebih ketat: 1/detik, burst 5
@@ -268,7 +277,7 @@ async function privateRequest(method, params = {}) {
 
       // 403-equivalent dari API level: IP belum di-whitelist
       if (errMsg.toLowerCase().includes('no permission') || errMsg.toLowerCase().includes('unauthorized')) {
-        throw new Error(`Indodax API error: ${errMsg} | Pastikan IP Anda sudah di-whitelist di customer service Indodax.`);
+        throw new Error(`Indodax API error: ${errMsg} | Pastikan izin kunci dan (jika diatur) IP sudah benar di indodax.com/trade_api.`);
       }
 
       throw new Error(`Indodax API error: ${errMsg}`);
@@ -280,8 +289,71 @@ async function privateRequest(method, params = {}) {
   }, { label: `privateRequest(${method})` });
 }
 
+async function privateRequestV2(httpMethod, path, params = {}) {
+  assertKeys();
+  await privateLimiter.consume();
+  return withRetry(async () => {
+    const { payload, sign } = v2.buildSignedRequest(
+      { ...params, timestamp: Date.now() },
+      exchangeConfig.apiSecret,
+      v2.DEFAULT_RECV_WINDOW,
+    );
+
+    const headers = {
+      'Accept'  : 'application/json',
+      'X-APIKEY': exchangeConfig.apiKey,
+      'Sign'    : sign,
+    };
+
+    const method = httpMethod.toUpperCase();
+    let url = `${v2.V2_BASE}${path}`;
+    const axiosOpts = {
+      headers,
+      timeout: 10000,
+      validateStatus: () => true,
+    };
+
+    let res;
+    if (method === 'POST') {
+      headers['Content-Type'] = 'application/x-www-form-urlencoded';
+      res = await axios.post(url, payload, axiosOpts);
+    } else {
+      url = `${url}?${payload}`;
+      res = await axios.request({ method, url, ...axiosOpts });
+    }
+
+    const data = res.data;
+    if (v2.isV2ErrorBody(data) || (res.status >= 400)) {
+      const code = data?.code;
+      const errMsg = data?.msg || (typeof data === 'string' ? data : JSON.stringify(data || { status: res.status }));
+
+      if (code === -1021 || String(errMsg).toLowerCase().includes('invalid timestamp')) {
+        const tsErr = new Error(`INVALID_TIMESTAMP: ${errMsg}`);
+        tsErr.isInvalidTimestamp = true;
+        throw tsErr;
+      }
+      if (code === -1022 || String(errMsg).toLowerCase().includes('invalid nonce') || String(errMsg).toLowerCase().includes('invalid') && String(errMsg).toLowerCase().includes('signature')) {
+        const sigErr = new Error(`Indodax API error: ${errMsg}`);
+        sigErr.isInvalidSignature = true;
+        throw sigErr;
+      }
+      if (code === -2015 || /no permission|unauthorized|invalid tapi version/i.test(String(errMsg))) {
+        throw new Error(`Indodax API error: ${errMsg} | Cek izin kunci (View/Trade), versi TAPIv2, dan (jika diatur) IP di indodax.com/trade_api.`);
+      }
+      throw new Error(`Indodax API error: ${errMsg}`);
+    }
+
+    return data;
+  }, { label: `privateRequestV2(${httpMethod} ${path})` });
+}
+
 async function getBalance() {
-  const data          = await privateRequest('getInfo');
+  if (isV2()) {
+    const data = await privateRequestV2('GET', '/api/v2/account');
+    return v2.mapAccount(data);
+  }
+
+  const data          = await privateRequestV1('getInfo');
   const balance       = data.balance      || {};
   const balanceFrozen = data.balance_hold || {};
 
@@ -306,14 +378,27 @@ async function getBalance() {
 }
 
 async function getOpenOrders(pair) {
+  if (isV2()) {
+    const params = {};
+    const symbol = v2.normalizeSymbol(pair);
+    if (symbol) params.symbol = symbol;
+    const data = await privateRequestV2('GET', '/api/v2/openOrders', params);
+    return v2.mapOpenOrders(data, pair);
+  }
   const symbol = normalizePairPrivate(pair);
-  const data   = await privateRequest('openOrders', { pair: symbol });
+  const data   = await privateRequestV1('openOrders', { pair: symbol });
   return (data.orders || []).map(parseOrder);
 }
 
 async function getOrderHistory(pair, count = 20) {
+  if (isV2()) {
+    const symbol = v2.normalizeSymbol(pair);
+    const limit  = Math.max(10, Math.min(1000, count || 20));
+    const data   = await privateRequestV2('GET', '/api/v2/order/histories', { symbol, limit });
+    return v2.mapOrderHistory(data, pair);
+  }
   const symbol = normalizePairPrivate(pair);
-  const data   = await privateRequest('orderHistory', { pair: symbol, count });
+  const data   = await privateRequestV1('orderHistory', { pair: symbol, count });
   return (data.orders || []).map(parseOrder);
 }
 
@@ -331,6 +416,15 @@ async function placeBuyOrder({ pair, amountIDR, orderType = 'market', limitPrice
     };
   }
 
+  if (isV2()) {
+    const params = v2.buildCreateOrderParams({
+      pair, side: 'BUY', orderType, amountIDR, limitPrice,
+    });
+    const data = await privateRequestV2('POST', '/api/v2/order', params);
+    logger.info(`[BUY] ${pair} | Rp ${amountIDR} | Order ID: ${data.orderId}`);
+    return v2.mapCreateOrder(data, { pair, type: 'buy', amountIDR, limitPrice });
+  }
+
   const symbol = normalizePairPrivate(pair);
   const params = { pair: symbol, type: 'buy', idr: amountIDR };
 
@@ -340,7 +434,7 @@ async function placeBuyOrder({ pair, amountIDR, orderType = 'market', limitPrice
     params.price = 0; // market order di Indodax: price = 0
   }
 
-  const data = await privateRequest('trade', params);
+  const data = await privateRequestV1('trade', params);
   logger.info(`[BUY] ${pair} | Rp ${amountIDR} | Order ID: ${data.order_id}`);
   return parseTradeResult(data, pair, 'buy');
 }
@@ -363,6 +457,16 @@ async function placeSellOrder({ pair, amountCoin, orderType = 'market', limitPri
 
   // BUG-06: pair tanpa '/' menyebabkan coinSymbol = seluruh string → params API salah
   if (!pair || !pair.includes('/')) throw new Error(`Format pair tidak valid di placeSellOrder: "${pair}"`);
+
+  if (isV2()) {
+    const params = v2.buildCreateOrderParams({
+      pair, side: 'SELL', orderType, amountCoin, limitPrice,
+    });
+    const data = await privateRequestV2('POST', '/api/v2/order', params);
+    logger.info(`[SELL] ${pair} | ${amountCoin} | Order ID: ${data.orderId}`);
+    return v2.mapCreateOrder(data, { pair, type: 'sell', amountCoin, limitPrice });
+  }
+
   const symbol     = normalizePairPrivate(pair);
   const coinSymbol = pair.split('/')[0].toLowerCase();
 
@@ -374,7 +478,7 @@ async function placeSellOrder({ pair, amountCoin, orderType = 'market', limitPri
     params.price = 0;
   }
 
-  const data = await privateRequest('trade', params);
+  const data = await privateRequestV1('trade', params);
   logger.info(`[SELL] ${pair} | ${amountCoin} | Order ID: ${data.order_id}`);
   return parseTradeResult(data, pair, 'sell');
 }
@@ -385,8 +489,17 @@ async function cancelOrder(pair, orderId, orderType) {
     return { dryRun: true, orderId };
   }
 
+  if (isV2()) {
+    const params = {
+      symbol : v2.normalizeSymbol(pair),
+      orderId: v2.extractNumericOrderId(orderId),
+    };
+    const data = await privateRequestV2('DELETE', '/api/v2/order', params);
+    return v2.mapCancelOrder(data);
+  }
+
   const symbol = normalizePairPrivate(pair);
-  return privateRequest('cancelOrder', {
+  return privateRequestV1('cancelOrder', {
     pair    : symbol,
     order_id: orderId,
     type    : orderType,

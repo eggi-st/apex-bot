@@ -419,7 +419,11 @@ test('reasoning di-truncate ke max 500 char dari agent', () => {
   assert(!truncated.includes('B'), 'Truncated string hanya punya karakter awal');
 });
 
+// ─── Test: Indodax TAPIv2 (signing + mapping, tanpa jaringan) ─────────────────
+require('./test-indodax-v2')(test, assert);
+
 // ─── Summary ──────────────────────────────────────────────────────────────────
+
 console.log(`\n${'─'.repeat(40)}`);
 console.log(`  Passed : ${passed}`);
 console.log(`  Failed : ${failed}`);

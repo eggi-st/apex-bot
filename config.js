@@ -672,6 +672,8 @@ const llmConfig = {
 const exchangeConfig = {
   apiKey: process.env.INDODAX_API_KEY,
   apiSecret: process.env.INDODAX_API_SECRET,
+  // '2' (default) = Trade API v2. Set INDODAX_API_VERSION=1 hanya jika masih memakai kunci TAPI v1 lama.
+  apiVersion: process.env.INDODAX_API_VERSION === '1' ? 1 : 2,
 };
 
 const telegramConfig = {

@@ -30,20 +30,21 @@ async function withRetry(fn, options = {}) {
         continue;
       }
 
-      // Invalid nonce: retry sekali dengan nonce yang sudah di-offset
-      if (err.isInvalidNonce) {
+      // Invalid nonce (v1) atau timestamp di luar recvWindow (v2): retry dengan nilai fresh
+      if (err.isInvalidNonce || err.isInvalidTimestamp) {
         if (isLast) throw err;
-        logger.warn(`[retry] ${label} invalid nonce | retry dengan nonce offset`);
+        const kind = err.isInvalidTimestamp ? 'invalid timestamp' : 'invalid nonce';
+        logger.warn(`[retry] ${label} ${kind} | retry dengan nilai baru`);
         await sleep(500);
         continue;
       }
 
-      // 403 HTTP: bisa rate limit (public endpoint) atau IP belum di-whitelist (private endpoint)
+      // 403 HTTP: rate limit (public) atau izin/IP/versi kunci (private)
       const status = err?.response?.status;
       if (status === 403) {
         const isPrivate = label.includes('privateRequest') || label.includes('trade') || label.includes('getInfo');
         if (isPrivate) {
-          logger.error(`[retry] ${label} HTTP 403 | Whitelist IP Anda di customer service Indodax (indodax.com/trade_api)`);
+          logger.error(`[retry] ${label} HTTP 403 | Cek izin kunci, versi TAPI, dan (jika diatur) IP di indodax.com/trade_api`);
         } else {
           logger.warn(`[retry] ${label} HTTP 403 | rate limit sementara dari Indodax, skip`);
         }
